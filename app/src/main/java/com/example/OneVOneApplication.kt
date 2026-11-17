@@ -21,6 +21,7 @@ class AppContainer(application: Application) {
     val tournamentRepository: TournamentRepository = LocalTournamentRepository(database, adminGuard)
     val rewardsRepository: RewardsRepository = LocalRewardsRepository(database, walletRepository, adminGuard)
     val adminRepository: AdminRepository = LocalAdminRepository(database, adminGuard)
+    val messagingRepository: MessagingRepository = LocalMessagingRepository(application, database, adminGuard)
 
     private val initializer = LocalDatabaseInitializer(database)
 

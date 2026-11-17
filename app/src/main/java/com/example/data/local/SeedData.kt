@@ -52,6 +52,42 @@ object SeedData {
         )
     }
 
+    fun officialSupportPlayer(): PlayerAccount {
+        val now = System.currentTimeMillis()
+        val salt = PasswordHasher.generateSaltHex()
+        val hash = PasswordHasher.hashPassword("1V1_OFFICIAL_CHANNEL_LOCKED", salt)
+        return PlayerAccount(
+            id = OFFICIAL_SUPPORT_USER_ID,
+            username = "1V1_SUPPORT",
+            displayNameAr = OFFICIAL_SUPPORT_DISPLAY_NAME,
+            displayNameEn = OFFICIAL_SUPPORT_DISPLAY_NAME,
+            avatarTag = "1V1",
+            level = 99,
+            xp = 99_999,
+            eloRating = 3000,
+            wins = 0,
+            losses = 0,
+            winStreak = 0,
+            lossStreak = 0,
+            isCurrentUser = false,
+            isDemoAccount = false,
+            isBot = false,
+            isSuspended = false,
+            adminRole = AdminRole.NONE,
+            badges = listOf("Verified Official", "Support Channel"),
+            favoriteGame = GameId.BRAIN_DUEL,
+            email = "support@1v1club.local",
+            phone = "",
+            accountStatus = AccountStatus.ACTIVE,
+            referralCode = "1V1-SUPPORT",
+            passwordHash = hash,
+            passwordSalt = salt,
+            recoveryKeyHash = "",
+            createdAt = now,
+            lastLoginAt = now
+        )
+    }
+
     fun initialPlayers(): List<PlayerAccount> = listOf(
         hashedPlayer(
             id = "player_current", username = "KareemX", displayNameAr = "كريم إكس", displayNameEn = "KareemX",

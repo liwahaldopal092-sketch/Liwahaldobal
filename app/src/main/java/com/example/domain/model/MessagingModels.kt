@@ -1,0 +1,282 @@
+package com.example.domain.model
+
+const val OFFICIAL_SUPPORT_USER_ID = "official_1v1_support"
+const val OFFICIAL_SUPPORT_DISPLAY_NAME = "1V1 CLUB SUPPORT"
+
+enum class MessagePrivacyLevel(val titleAr: String, val titleEn: String) {
+    EVERYONE("الجميع", "Everyone"),
+    FRIENDS_ONLY("الأصدقاء فقط", "Friends Only"),
+    NOBODY("لا أحد", "Nobody")
+}
+
+enum class ConversationType {
+    DIRECT,
+    OFFICIAL_SUPPORT,
+    ADMIN_ANNOUNCEMENT
+}
+
+enum class MessageType(val labelAr: String, val labelEn: String) {
+    TEXT("رسالة نصية", "Text"),
+    EMOJI_STICKER("ملصق", "Sticker"),
+    IMAGE("صورة", "Image"),
+    FILE("ملف مرفق", "File"),
+    VOICE("رسالة صوتية", "Voice"),
+    PROFILE_SHARE("مشاركة ملف لاعب", "Player Profile"),
+    CHALLENGE_INVITE("تحدي 1 ضد 1", "1v1 Challenge"),
+    ROOM_LINK("رابط غرفة لعب", "Game Room"),
+    OFFICIAL_BROADCAST("إعلان رسمي", "Official Announcement")
+}
+
+enum class MessageDeliveryStatus {
+    SENT,
+    DELIVERED,
+    READ
+}
+
+enum class FriendshipStatus(val titleAr: String, val titleEn: String) {
+    PENDING("قيد الانتظار", "Pending"),
+    ACCEPTED("أصدقاء", "Friends"),
+    REJECTED("مرفوض", "Rejected"),
+    CANCELLED("ملغى", "Cancelled")
+}
+
+enum class MessageReportStatus(val titleAr: String, val titleEn: String) {
+    PENDING("قيد المراجعة", "Pending Review"),
+    ACTION_TAKEN("تم اتخاذ إجراء", "Action Taken"),
+    DISMISSED("مغلق", "Dismissed")
+}
+
+enum class NotificationCategory(val titleAr: String, val titleEn: String) {
+    NEW_MESSAGE("رسالة جديدة", "New Message"),
+    FRIEND_REQUEST("طلب صداقة", "Friend Request"),
+    FRIEND_ACCEPTED("قبول صداقة", "Friend Accepted"),
+    GAME_CHALLENGE("تحدي 1v1", "1v1 Challenge"),
+    ROOM_INVITE("دعوة غرفة لعب", "Room Invite"),
+    OFFICIAL_ANNOUNCEMENT("إعلان رسمي", "Official Announcement")
+}
+
+data class NotificationPreferences(
+    val newMessages: Boolean = true,
+    val friendRequests: Boolean = true,
+    val friendAccepted: Boolean = true,
+    val gameChallenges: Boolean = true,
+    val roomInvitations: Boolean = true,
+    val officialAnnouncements: Boolean = true,
+    val inAppBanner: Boolean = true,
+    val soundEnabled: Boolean = true
+)
+
+data class UserChatProfile(
+    val userId: String,
+    val isOnline: Boolean = true,
+    val lastSeenAt: Long = System.currentTimeMillis(),
+    val privacyLevel: MessagePrivacyLevel = MessagePrivacyLevel.EVERYONE,
+    val messagingSuspendedUntil: Long = 0L,
+    val messagingSuspendedPermanent: Boolean = false,
+    val suspendReasonAr: String = "",
+    val suspendReasonEn: String = "",
+    val notificationPrefs: NotificationPreferences = NotificationPreferences()
+) {
+    fun isMessagingSuspended(nowMs: Long = System.currentTimeMillis()): Boolean =
+        messagingSuspendedPermanent || messagingSuspendedUntil > nowMs
+}
+
+data class Conversation(
+    val id: String,
+    val type: ConversationType = ConversationType.DIRECT,
+    val participantA: String,
+    val participantB: String,
+    val titleAr: String = "",
+    val titleEn: String = "",
+    val lastMessagePreview: String = "",
+    val lastMessageType: MessageType = MessageType.TEXT,
+    val lastMessageAt: Long = 0L,
+    val lastSenderId: String = "",
+    val unreadCountForA: Int = 0,
+    val unreadCountForB: Int = 0,
+    val pinnedByA: Boolean = false,
+    val pinnedByB: Boolean = false,
+    val deletedByA: Boolean = false,
+    val deletedByB: Boolean = false,
+    val typingUserId: String = "",
+    val typingUpdatedAt: Long = 0L,
+    val isOfficialVerified: Boolean = false
+) {
+    fun otherParticipantId(viewerId: String): String =
+        if (participantA == viewerId) participantB else participantA
+
+    fun unreadCountFor(viewerId: String): Int = when (viewerId) {
+        participantA -> unreadCountForA
+        participantB -> unreadCountForB
+        else -> 0
+    }
+
+    fun isPinnedFor(viewerId: String): Boolean = when (viewerId) {
+        participantA -> pinnedByA
+        participantB -> pinnedByB
+        else -> false
+    }
+
+    fun isDeletedFor(viewerId: String): Boolean = when (viewerId) {
+        participantA -> deletedByA
+        participantB -> deletedByB
+        else -> true
+    }
+
+    fun isOtherTyping(viewerId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        typingUserId.isNotBlank() && typingUserId != viewerId && (nowMs - typingUpdatedAt) in 0L..6_000L
+}
+
+data class ChatMessage(
+    val id: String,
+    val conversationId: String,
+    val senderId: String,
+    val senderUsername: String,
+    val type: MessageType = MessageType.TEXT,
+    val bodyText: String = "",
+    val attachmentPath: String = "",
+    val attachmentName: String = "",
+    val attachmentSizeBytes: Long = 0L,
+    val voiceDurationSec: Int = 0,
+    val stickerCode: String = "",
+    val sharedProfileUserId: String = "",
+    val sharedProfileSummary: String = "",
+    val gameId: GameId? = null,
+    val roomCode: String = "",
+    val replyToMessageId: String = "",
+    val replyToPreview: String = "",
+    val reactions: Map<String, String> = emptyMap(), // userId -> emoji
+    val deliveryStatus: MessageDeliveryStatus = MessageDeliveryStatus.SENT,
+    val deletedBySender: Boolean = false,
+    val hiddenForUserIds: Set<String> = emptySet(),
+    val isReported: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long = 0L
+)
+
+data class FriendshipRecord(
+    val id: String,
+    val requesterId: String,
+    val addresseeId: String,
+    val status: FriendshipStatus,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun otherUserId(viewerId: String): String = if (requesterId == viewerId) addresseeId else requesterId
+}
+
+data class BlockedUserRecord(
+    val id: String,
+    val blockerId: String,
+    val blockedId: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class MessageReport(
+    val id: String,
+    val reporterId: String,
+    val reportedUserId: String,
+    val conversationId: String,
+    val messageId: String,
+    val messageExcerpt: String,
+    val reason: String,
+    val status: MessageReportStatus = MessageReportStatus.PENDING,
+    val adminNote: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val reviewedAt: Long = 0L
+)
+
+data class SocialNotification(
+    val id: String,
+    val targetUserId: String,
+    val category: NotificationCategory,
+    val titleAr: String,
+    val titleEn: String,
+    val bodyAr: String,
+    val bodyEn: String,
+    val referenceId: String = "",
+    val isRead: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class ChatPolicyConfig(
+    val id: String = "global_chat_policy",
+    val messagingEnabled: Boolean = true,
+    val imageSharingEnabled: Boolean = true,
+    val fileAttachmentsEnabled: Boolean = true,
+    val voiceMessagesEnabled: Boolean = true,
+    val maxAttachmentSizeKb: Int = 2048,
+    val rateLimitMaxPerMinute: Int = 20,
+    val minPlayerLevelRequired: Int = 1,
+    val prohibitedWordsCsv: String = "scam,hack,cheat,phishing,spammer",
+    val messageRetentionDays: Int = 90,
+    val spamDuplicateCooldownSec: Int = 4
+)
+
+data class StickerAsset(
+    val code: String,
+    val emoji: String,
+    val labelAr: String,
+    val labelEn: String
+)
+
+object ChatCatalog {
+    val builtInStickers: List<StickerAsset> = listOf(
+        StickerAsset("GG_WP", "🏆", "كفو بطل!", "GG Champion!"),
+        StickerAsset("CHALLENGE_ON", "⚔️", "تحدي مقبول", "Duel Accepted!"),
+        StickerAsset("ON_FIRE", "🔥", "نار يا بطل", "On Fire!"),
+        StickerAsset("TANK_BOOM", "💥", "قذيفة مباشرة", "Direct Hit!"),
+        StickerAsset("ROCKET_LOCK", "🚀", "قفل صاروخي", "Missile Lock!"),
+        StickerAsset("BRAIN_GENIUS", "🧠", "عبقري الساحة", "Arena Genius!"),
+        StickerAsset("SHIELD_UP", "🛡️", "دفاع حديدي", "Iron Defense!"),
+        StickerAsset("SALUTE", "🫡", "تحية المقاتل", "Fighter Salute")
+    )
+
+    val quickReactions: List<String> = listOf("❤️", "🔥", "👍", "🏆", "😂", "⚔️")
+}
+
+object ChatSecurityEngine {
+    fun directConversationId(userA: String, userB: String): String {
+        val sorted = listOf(userA.trim(), userB.trim()).sorted()
+        return "conv_${sorted[0]}__${sorted[1]}"
+    }
+
+    fun supportConversationId(userId: String): String = "conv_support_${userId.trim()}"
+
+    fun parseProhibitedWords(csv: String): List<String> =
+        csv.split(",", ";", "\n")
+            .map { it.trim().lowercase() }
+            .filter { it.length >= 2 }
+
+    fun findProhibitedWord(text: String, policy: ChatPolicyConfig): String? {
+        if (text.isBlank()) return null
+        val lower = text.lowercase()
+        return parseProhibitedWords(policy.prohibitedWordsCsv).firstOrNull { word ->
+            Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(lower) || lower.contains(word)
+        }
+    }
+
+    fun checkRateLimitAndFlood(
+        recentSentMessages: List<ChatMessage>,
+        candidateText: String,
+        policy: ChatPolicyConfig,
+        nowMs: Long = System.currentTimeMillis()
+    ): Result<Unit> {
+        val oneMinAgo = nowMs - 60_000L
+        val sentLastMin = recentSentMessages.count { it.createdAt >= oneMinAgo }
+        if (sentLastMin >= policy.rateLimitMaxPerMinute.coerceAtLeast(1)) {
+            return Result.failure(IllegalStateException("Rate limit reached: max ${policy.rateLimitMaxPerMinute} messages/min"))
+        }
+        val cleanCandidate = candidateText.trim()
+        if (cleanCandidate.isNotEmpty() && policy.spamDuplicateCooldownSec > 0) {
+            val dupCutoff = nowMs - (policy.spamDuplicateCooldownSec * 1000L)
+            val duplicate = recentSentMessages.any {
+                it.createdAt >= dupCutoff && it.bodyText.trim().equals(cleanCandidate, ignoreCase = true)
+            }
+            if (duplicate) {
+                return Result.failure(IllegalStateException("Anti-spam: please avoid repeating the identical message"))
+            }
+        }
+        return Result.success(Unit)
+    }
+}

@@ -54,9 +54,202 @@ class LocalDatabaseInitializer(private val db: OneVOneDatabase) {
                         )
                     )
                 }
+                seedMessagingIfMissing()
             } finally {
                 seededDeferred.complete(Unit)
             }
+        }
+    }
+
+    private suspend fun seedMessagingIfMissing() {
+        val now = System.currentTimeMillis()
+        if (db.messagingDao().getChatPolicyOnce() == null) {
+            db.messagingDao().upsertChatPolicy(ChatPolicyConfigEntity.fromDomain(ChatPolicyConfig()))
+        }
+        if (db.playerDao().getPlayerById(OFFICIAL_SUPPORT_USER_ID) == null) {
+            db.playerDao().upsert(PlayerEntity.fromDomain(SeedData.officialSupportPlayer()))
+        }
+        val players = db.playerDao().getAllOnce().map { it.toDomain() }
+        val existingProfiles = players.mapNotNull { player ->
+            if (db.messagingDao().getChatProfile(player.id) == null) {
+                UserChatProfileEntity.fromDomain(
+                    UserChatProfile(
+                        userId = player.id,
+                        isOnline = player.isCurrentUser || player.id in setOf(OFFICIAL_SUPPORT_USER_ID, "demo_1", "demo_2", "demo_4"),
+                        lastSeenAt = now
+                    )
+                )
+            } else null
+        }
+        if (existingProfiles.isNotEmpty()) {
+            db.messagingDao().insertChatProfiles(existingProfiles)
+        }
+        // Ensure verified official support conversation for all active non-admin players
+        players.filter { !it.isBot && it.adminRole == AdminRole.NONE && it.id != OFFICIAL_SUPPORT_USER_ID }
+            .forEach { player ->
+                val supportConvId = ChatSecurityEngine.supportConversationId(player.id)
+                if (db.messagingDao().getConversationById(supportConvId) == null) {
+                    db.messagingDao().upsertConversation(
+                        ConversationEntity.fromDomain(
+                            Conversation(
+                                id = supportConvId,
+                                type = ConversationType.OFFICIAL_SUPPORT,
+                                participantA = player.id,
+                                participantB = OFFICIAL_SUPPORT_USER_ID,
+                                titleAr = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                                titleEn = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                                lastMessagePreview = "مرحباً بك في 1V1 CLUB SUPPORT الرسمي!",
+                                lastMessageType = MessageType.OFFICIAL_BROADCAST,
+                                lastMessageAt = now - 600_000L,
+                                lastSenderId = OFFICIAL_SUPPORT_USER_ID,
+                                unreadCountForA = 1,
+                                unreadCountForB = 0,
+                                pinnedByA = true,
+                                isOfficialVerified = true
+                            )
+                        )
+                    )
+                    db.messagingDao().upsertMessage(
+                        ChatMessageEntity.fromDomain(
+                            ChatMessage(
+                                id = "msg_sup_welcome_${player.id}",
+                                conversationId = supportConvId,
+                                senderId = OFFICIAL_SUPPORT_USER_ID,
+                                senderUsername = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                                type = MessageType.OFFICIAL_BROADCAST,
+                                bodyText = "مرحباً ${player.username} في قناة 1V1 CLUB SUPPORT الرسمية الموثقة! سنرسل هنا تحديثات البطولات، العروض الخاصة، ورسائل الدعم الفني. | Welcome ${player.username} to verified 1V1 CLUB SUPPORT! Receive official alerts, promos, and direct support here.",
+                                deliveryStatus = MessageDeliveryStatus.DELIVERED,
+                                createdAt = now - 600_000L
+                            )
+                        )
+                    )
+                }
+            }
+
+        // Seed realistic conversations and friendships for default player_current if none exist
+        if (db.messagingDao().getAllConversationsOnce().none { it.typeName == ConversationType.DIRECT.name }) {
+            val linaConvId = ChatSecurityEngine.directConversationId("player_current", "demo_2")
+            db.messagingDao().upsertConversation(
+                ConversationEntity.fromDomain(
+                    Conversation(
+                        id = linaConvId,
+                        type = ConversationType.DIRECT,
+                        participantA = "demo_2",
+                        participantB = "player_current",
+                        lastMessagePreview = "جاهز لجولة قتال الساحة الآن؟ ⚔️",
+                        lastMessageType = MessageType.TEXT,
+                        lastMessageAt = now - 180_000L,
+                        lastSenderId = "demo_2",
+                        unreadCountForA = 0,
+                        unreadCountForB = 1
+                    )
+                )
+            )
+            db.messagingDao().insertMessages(
+                listOf(
+                    ChatMessageEntity.fromDomain(
+                        ChatMessage(
+                            id = "msg_seed_1",
+                            conversationId = linaConvId,
+                            senderId = "player_current",
+                            senderUsername = "KareemX",
+                            type = MessageType.TEXT,
+                            bodyText = "أهلاً لينا! أداء رائع في مبارزة العقول اليوم 👏",
+                            deliveryStatus = MessageDeliveryStatus.READ,
+                            createdAt = now - 420_000L
+                        )
+                    ),
+                    ChatMessageEntity.fromDomain(
+                        ChatMessage(
+                            id = "msg_seed_2",
+                            conversationId = linaConvId,
+                            senderId = "demo_2",
+                            senderUsername = "LinaPulse",
+                            type = MessageType.TEXT,
+                            bodyText = "جاهز لجولة قتال الساحة الآن؟ ⚔️",
+                            reactions = mapOf("player_current" to "🔥"),
+                            deliveryStatus = MessageDeliveryStatus.DELIVERED,
+                            createdAt = now - 180_000L
+                        )
+                    )
+                )
+            )
+            val omarConvId = ChatSecurityEngine.directConversationId("player_current", "demo_3")
+            db.messagingDao().upsertConversation(
+                ConversationEntity.fromDomain(
+                    Conversation(
+                        id = omarConvId,
+                        type = ConversationType.DIRECT,
+                        participantA = "demo_3",
+                        participantB = "player_current",
+                        lastMessagePreview = "⚔️ 1v1 Challenge: TANK_BATTLE",
+                        lastMessageType = MessageType.CHALLENGE_INVITE,
+                        lastMessageAt = now - 900_000L,
+                        lastSenderId = "demo_3",
+                        unreadCountForA = 0,
+                        unreadCountForB = 0
+                    )
+                )
+            )
+            db.messagingDao().upsertMessage(
+                ChatMessageEntity.fromDomain(
+                    ChatMessage(
+                        id = "msg_seed_3",
+                        conversationId = omarConvId,
+                        senderId = "demo_3",
+                        senderUsername = "OmarTank",
+                        type = MessageType.CHALLENGE_INVITE,
+                        bodyText = "تحدي دبابات على خريطة الصحراء! انضم الآن",
+                        gameId = GameId.TANK_BATTLE,
+                        roomCode = "TNK-404",
+                        deliveryStatus = MessageDeliveryStatus.READ,
+                        createdAt = now - 900_000L
+                    )
+                )
+            )
+            // Seed friendships (KareemX <-> LinaPulse ACCEPTED, ZaidOrbit -> KareemX PENDING)
+            db.messagingDao().upsertFriendship(
+                FriendshipEntity.fromDomain(
+                    FriendshipRecord("fr_seed_1", "player_current", "demo_2", FriendshipStatus.ACCEPTED, now - 86_400_000L, now - 86_400_000L)
+                )
+            )
+            db.messagingDao().upsertFriendship(
+                FriendshipEntity.fromDomain(
+                    FriendshipRecord("fr_seed_2", "demo_4", "player_current", FriendshipStatus.PENDING, now - 300_000L, now - 300_000L)
+                )
+            )
+            db.messagingDao().insertNotification(
+                SocialNotificationEntity.fromDomain(
+                    SocialNotification(
+                        id = "notif_seed_1",
+                        targetUserId = "player_current",
+                        category = NotificationCategory.FRIEND_REQUEST,
+                        titleAr = "طلب صداقة جديد",
+                        titleEn = "New Friend Request",
+                        bodyAr = "أرسل لك ZaidOrbit طلب صداقة",
+                        bodyEn = "ZaidOrbit sent you a friend request",
+                        referenceId = "fr_seed_2",
+                        isRead = false,
+                        createdAt = now - 300_000L
+                    )
+                )
+            )
+            db.messagingDao().insertNotification(
+                SocialNotificationEntity.fromDomain(
+                    SocialNotification(
+                        id = "notif_seed_2",
+                        targetUserId = "player_current",
+                        category = NotificationCategory.OFFICIAL_ANNOUNCEMENT,
+                        titleAr = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                        titleEn = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                        bodyAr = "انطلق نظام الرسائل المباشرة والأصدقاء الجديد في 1V1 CLUB!",
+                        bodyEn = "Real-Time Messaging & Friends System is now live in 1V1 CLUB!",
+                        referenceId = ChatSecurityEngine.supportConversationId("player_current"),
+                        isRead = false,
+                        createdAt = now - 600_000L
+                    )
+                )
+            )
         }
     }
 

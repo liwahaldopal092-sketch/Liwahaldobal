@@ -188,6 +188,50 @@ class LocalAuthRepository(
             )
         )
 
+        // Create chat profile & verified 1V1 CLUB SUPPORT thread for newly registered player
+        if (db.playerDao().getPlayerById(OFFICIAL_SUPPORT_USER_ID) == null) {
+            db.playerDao().upsert(PlayerEntity.fromDomain(SeedData.officialSupportPlayer()))
+        }
+        if (db.messagingDao().getChatProfile(OFFICIAL_SUPPORT_USER_ID) == null) {
+            db.messagingDao().upsertChatProfile(UserChatProfileEntity.fromDomain(UserChatProfile(OFFICIAL_SUPPORT_USER_ID, isOnline = true, lastSeenAt = now)))
+        }
+        db.messagingDao().upsertChatProfile(UserChatProfileEntity.fromDomain(UserChatProfile(userId = userId, isOnline = true, lastSeenAt = now)))
+        val supportConvId = ChatSecurityEngine.supportConversationId(userId)
+        db.messagingDao().upsertConversation(
+            ConversationEntity.fromDomain(
+                Conversation(
+                    id = supportConvId,
+                    type = ConversationType.OFFICIAL_SUPPORT,
+                    participantA = userId,
+                    participantB = OFFICIAL_SUPPORT_USER_ID,
+                    titleAr = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                    titleEn = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                    lastMessagePreview = "مرحباً بك في 1V1 CLUB SUPPORT الرسمي!",
+                    lastMessageType = MessageType.OFFICIAL_BROADCAST,
+                    lastMessageAt = now,
+                    lastSenderId = OFFICIAL_SUPPORT_USER_ID,
+                    unreadCountForA = 1,
+                    unreadCountForB = 0,
+                    pinnedByA = true,
+                    isOfficialVerified = true
+                )
+            )
+        )
+        db.messagingDao().upsertMessage(
+            ChatMessageEntity.fromDomain(
+                ChatMessage(
+                    id = "msg_sup_reg_${UUID.randomUUID().toString().take(8)}",
+                    conversationId = supportConvId,
+                    senderId = OFFICIAL_SUPPORT_USER_ID,
+                    senderUsername = OFFICIAL_SUPPORT_DISPLAY_NAME,
+                    type = MessageType.OFFICIAL_BROADCAST,
+                    bodyText = "مرحباً $cleanName في 1V1 CLUB SUPPORT الرسمي! يمكنك التواصل معنا هنا أو استقبال الإعلانات الرسمية والعروض الحصرية. | Welcome $cleanName to verified 1V1 CLUB SUPPORT! Reach support or receive official updates here.",
+                    deliveryStatus = MessageDeliveryStatus.DELIVERED,
+                    createdAt = now
+                )
+            )
+        )
+
         val session = createSession(userId, isAdmin = false, role = AdminRole.NONE)
         logSecurity(userId, cleanName, "ACCOUNT_REGISTERED", "INFO", "تسجيل حساب لاعب جديد", "Registered new player account")
         return Result.success(RegistrationResult(account, session, recoveryKey))
@@ -212,9 +256,12 @@ class LocalAuthRepository(
             return Result.failure(IllegalArgumentException("Invalid credentials"))
         }
 
+        val loginTime = System.currentTimeMillis()
         db.playerDao().clearCurrentUserFlags()
-        db.playerDao().upsert(entity.copy(isCurrentUser = true, lastLoginAt = System.currentTimeMillis()))
+        db.playerDao().upsert(entity.copy(isCurrentUser = true, lastLoginAt = loginTime))
         ensureWalletExists(account.id)
+        val existingChatProfile = db.messagingDao().getChatProfile(account.id)?.toDomain() ?: UserChatProfile(account.id)
+        db.messagingDao().upsertChatProfile(UserChatProfileEntity.fromDomain(existingChatProfile.copy(isOnline = true, lastSeenAt = loginTime)))
 
         val session = createSession(account.id, isAdmin = false, role = AdminRole.NONE)
         logSecurity(account.id, account.username, "LOGIN_SUCCESS", "INFO", "تسجيل دخول ناجح", "Player login succeeded")
@@ -226,6 +273,10 @@ class LocalAuthRepository(
         db.sessionDao().revokeAllPlayerSessions()
         db.playerDao().clearCurrentUserFlags()
         if (current != null) {
+            val existingChatProfile = db.messagingDao().getChatProfile(current.id)?.toDomain() ?: UserChatProfile(current.id)
+            db.messagingDao().upsertChatProfile(
+                UserChatProfileEntity.fromDomain(existingChatProfile.copy(isOnline = false, lastSeenAt = System.currentTimeMillis()))
+            )
             logSecurity(current.id, current.username, "LOGOUT", "INFO", "تسجيل خروج اللاعب", "Player logged out")
         }
     }

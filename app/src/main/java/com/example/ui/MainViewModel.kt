@@ -63,7 +63,16 @@ data class ClubUiState(
     val backupExportPreview: String? = null,
     // V3 Next-Gen Gaming State
     val controlSettings: ControlSettings = ControlSettings(),
-    val graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH
+    val graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH,
+    // V3 Real-Time Chat, Friends & Notifications State
+    val chatPolicy: ChatPolicyConfig = ChatPolicyConfig(),
+    val conversations: List<Conversation> = emptyList(),
+    val userChatProfiles: List<UserChatProfile> = emptyList(),
+    val friendships: List<FriendshipRecord> = emptyList(),
+    val blockedUsers: List<BlockedUserRecord> = emptyList(),
+    val socialNotifications: List<SocialNotification> = emptyList(),
+    val messageReports: List<MessageReport> = emptyList(),
+    val totalMessagesCount: Int = 0
 )
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
@@ -136,15 +145,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         ) { att, sec, recKey, bak, v3 -> Tuple5(att, sec, recKey, bak, v3) }
     ) { cms, media, lkCfg, lkTiers, extra -> Tuple5(cms, media, lkCfg, lkTiers, extra) }
 
+    private val messagingFlow = combine(
+        container.messagingRepository.chatPolicy,
+        container.messagingRepository.conversations,
+        container.messagingRepository.userChatProfiles,
+        container.messagingRepository.friendships,
+        combine(
+            container.messagingRepository.blockedUsers,
+            container.messagingRepository.notifications,
+            container.messagingRepository.messageReports,
+            container.messagingRepository.observeAllMessagesStats()
+        ) { blk, notif, rep, total -> Tuple4(blk, notif, rep, total) }
+    ) { policy, convs, profiles, friends, tail -> Tuple5(policy, convs, profiles, friends, tail) }
+
     val uiState: StateFlow<ClubUiState> = combine(
         baseDataFlow,
         economyDataFlow,
         metaDataFlow,
         systemDataFlow,
-        combine(v2SessionRefFlow, v2CmsLuckFlow) { a, b -> a to b }
+        combine(v2SessionRefFlow, v2CmsLuckFlow, messagingFlow) { a, b, c -> Triple(a, b, c) }
     ) { base, econ, meta, sys, v2 ->
         val sr = v2.first
         val cl = v2.second
+        val msg = v2.third
         ClubUiState(
             language = base.a, currentUser = base.b, allPlayers = base.c, aiBots = base.d, games = base.e,
             upgrades = econ.a, questions = econ.b, wallet = econ.c, transactions = econ.d, packages = econ.e,
@@ -157,11 +180,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             cmsSections = cl.a, mediaAssets = cl.b, luckConfigs = cl.c, luckPrizeTiers = cl.d,
             luckAttempts = cl.e.a, securityEvents = cl.e.b,
             lastRecoveryKeyGenerated = cl.e.c, backupExportPreview = cl.e.d,
-            controlSettings = cl.e.e.first, graphicsQuality = cl.e.e.second
+            controlSettings = cl.e.e.first, graphicsQuality = cl.e.e.second,
+            chatPolicy = msg.a, conversations = msg.b, userChatProfiles = msg.c,
+            friendships = msg.d, blockedUsers = msg.e.a, socialNotifications = msg.e.b,
+            messageReports = msg.e.c, totalMessagesCount = msg.e.d
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClubUiState())
 
     val adminActions = V2ViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner, _backupPreview)
+    val chatActions = ChatViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner)
+
+    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =
+        container.messagingRepository.observeMessages(conversationId)
 
     fun clearBanner() { _statusBanner.value = null }
     fun clearRecoveryKey() { _lastRecoveryKey.value = null }

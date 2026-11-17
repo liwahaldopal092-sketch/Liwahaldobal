@@ -31,9 +31,18 @@ import androidx.room.RoomDatabase
         LuckActivityConfigEntity::class,
         LuckPrizeTierEntity::class,
         LuckAttemptRecordEntity::class,
-        SecurityEventEntity::class
+        SecurityEventEntity::class,
+        // V3 Real-Time Chat & Messaging Entities
+        ConversationEntity::class,
+        ChatMessageEntity::class,
+        FriendshipEntity::class,
+        BlockedUserEntity::class,
+        UserChatProfileEntity::class,
+        MessageReportEntity::class,
+        SocialNotificationEntity::class,
+        ChatPolicyConfigEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class OneVOneDatabase : RoomDatabase() {
@@ -52,6 +61,8 @@ abstract class OneVOneDatabase : RoomDatabase() {
     abstract fun referralDao(): ReferralDao
     abstract fun cmsDao(): CmsDao
     abstract fun luckDao(): LuckDao
+    // Messaging DAO
+    abstract fun messagingDao(): MessagingDao
 
     companion object {
         fun build(context: Context): OneVOneDatabase =

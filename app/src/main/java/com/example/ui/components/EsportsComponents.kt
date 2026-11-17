@@ -173,6 +173,8 @@ fun TopPlayerHudBar(
     points: Int,
     language: AppLanguage,
     avatarMediaPath: String? = null,
+    unreadNotifications: Int = 0,
+    onOpenNotifications: (() -> Unit)? = null,
     onToggleLanguage: () -> Unit,
     onOpenWallet: () -> Unit,
     onOpenProfile: () -> Unit
@@ -251,8 +253,32 @@ fun TopPlayerHudBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (onOpenNotifications != null) {
+                    Box(modifier = Modifier.testTag("hud_notifications_btn")) {
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = if (language == AppLanguage.AR) "الإشعارات" else "Notifications",
+                                tint = if (unreadNotifications > 0) AmberGold else SoftSilver
+                            )
+                        }
+                        if (unreadNotifications > 0) {
+                            Badge(
+                                containerColor = CrimsonAlert,
+                                contentColor = PureWhite,
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            ) {
+                                Text(if (unreadNotifications > 9) "9+" else "$unreadNotifications")
+                            }
+                        }
+                    }
+                }
+
                 Surface(
                     onClick = onOpenWallet,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),

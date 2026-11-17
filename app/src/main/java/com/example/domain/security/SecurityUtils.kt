@@ -23,7 +23,8 @@ enum class AdminPermission(val titleAr: String, val titleEn: String) {
     VIEW_TRANSACTIONS("عرض سجل المعاملات", "View Transaction History"),
     VIEW_REPORTS("عرض الإحصائيات والتقارير", "View Statistics & Reports"),
     MANAGE_SECURITY("إدارة الأمان والصلاحيات", "Manage Security & Permissions"),
-    VIEW_AUDIT_LOGS("عرض سجل التدقيق الإداري", "View Audit Logs")
+    VIEW_AUDIT_LOGS("عرض سجل التدقيق الإداري", "View Audit Logs"),
+    MANAGE_CHAT("إدارة الدردشة والدعم الرسمي", "Manage Chat & Support")
 }
 
 object AdminPermissionMatrix {
@@ -42,7 +43,8 @@ object AdminPermissionMatrix {
         AdminPermission.MANAGE_CMS,
         AdminPermission.VIEW_TRANSACTIONS,
         AdminPermission.VIEW_REPORTS,
-        AdminPermission.VIEW_AUDIT_LOGS
+        AdminPermission.VIEW_AUDIT_LOGS,
+        AdminPermission.MANAGE_CHAT
     )
 
     private val managerPerms = setOf(

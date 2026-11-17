@@ -40,6 +40,10 @@ object Routes {
     const val HOME = "home"
     const val GAMES = "games"
     const val RANKED = "ranked"
+    const val MESSAGES = "messages"
+    const val CHAT_THREAD = "chat_thread/{conversationId}"
+    const val FRIENDS = "friends"
+    const val NOTIFICATIONS = "notifications"
     const val WALLET = "wallet"
     const val REWARDS = "rewards"
     const val PROFILE = "profile"
@@ -124,15 +128,25 @@ fun OneVOneClubRoot(
         NavTab(Routes.HOME, { s.navHome }, Icons.Filled.Home, Icons.Outlined.Home),
         NavTab(Routes.GAMES, { s.navGames }, Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports),
         NavTab(Routes.RANKED, { s.navRanked }, Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents),
+        NavTab(Routes.MESSAGES, { s.navMessages }, Icons.Filled.Chat, Icons.Outlined.Chat),
         NavTab(Routes.WALLET, { s.navWallet }, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
         NavTab(Routes.REWARDS, { s.navRewards }, Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
         NavTab(Routes.PROFILE, { s.navProfile }, Icons.Filled.Person, Icons.Outlined.Person)
     )
 
-    val topLevelRoutes = setOf(Routes.HOME, Routes.GAMES, Routes.RANKED, Routes.WALLET, Routes.REWARDS, Routes.PROFILE)
+    val topLevelRoutes = setOf(Routes.HOME, Routes.GAMES, Routes.RANKED, Routes.MESSAGES, Routes.WALLET, Routes.REWARDS, Routes.PROFILE)
     val isSignedOut = state.allPlayers.isNotEmpty() && state.currentUser == null
     val isAdminRoute = currentRoute == Routes.ADMIN_AUTH || currentRoute == Routes.ADMIN
     val showChrome = currentRoute in topLevelRoutes && !isSignedOut
+    val myId = state.currentUser?.id.orEmpty()
+    val totalUnreadMessages = remember(state.conversations, myId) {
+        state.conversations
+            .filter { !it.isDeletedFor(myId) }
+            .sumOf { it.unreadCountFor(myId) }
+    }
+    val totalUnreadNotifications = remember(state.socialNotifications, myId) {
+        state.socialNotifications.count { it.targetUserId == myId && !it.isRead }
+    }
 
     fun navigateTopTab(route: String) {
         navController.navigate(route) {
@@ -185,10 +199,18 @@ fun OneVOneClubRoot(
                                     onClick = { navigateTopTab(tab.route) },
                                     alwaysShowLabel = true,
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.labelProvider()
-                                        )
+                                        val iconVector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                        if (tab.route == Routes.MESSAGES && totalUnreadMessages > 0) {
+                                            BadgedBox(badge = {
+                                                Badge(containerColor = CrimsonAlert, contentColor = PureWhite) {
+                                                    Text(if (totalUnreadMessages > 9) "9+" else "$totalUnreadMessages")
+                                                }
+                                            }) {
+                                                Icon(imageVector = iconVector, contentDescription = tab.labelProvider())
+                                            }
+                                        } else {
+                                            Icon(imageVector = iconVector, contentDescription = tab.labelProvider())
+                                        }
                                     },
                                     label = {
                                         Text(
@@ -229,10 +251,18 @@ fun OneVOneClubRoot(
                                     selected = selected,
                                     onClick = { navigateTopTab(tab.route) },
                                     icon = {
-                                        Icon(
-                                            if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.labelProvider()
-                                        )
+                                        val iconVector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                        if (tab.route == Routes.MESSAGES && totalUnreadMessages > 0) {
+                                            BadgedBox(badge = {
+                                                Badge(containerColor = CrimsonAlert, contentColor = PureWhite) {
+                                                    Text(if (totalUnreadMessages > 9) "9+" else "$totalUnreadMessages")
+                                                }
+                                            }) {
+                                                Icon(iconVector, contentDescription = tab.labelProvider())
+                                            }
+                                        } else {
+                                            Icon(iconVector, contentDescription = tab.labelProvider())
+                                        }
                                     },
                                     label = { Text(tab.labelProvider(), maxLines = 1) },
                                     modifier = Modifier.testTag("nav_tab_${tab.route}")
@@ -257,6 +287,8 @@ fun OneVOneClubRoot(
                                     points = state.wallet.currentPoints,
                                     language = state.language,
                                     avatarMediaPath = avatarPath,
+                                    unreadNotifications = totalUnreadNotifications,
+                                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                                     onToggleLanguage = { viewModel.toggleLanguage() },
                                     onOpenWallet = { navigateTopTab(Routes.WALLET) },
                                     onOpenProfile = { navigateTopTab(Routes.PROFILE) }
@@ -291,7 +323,8 @@ fun OneVOneClubRoot(
                                             onToggleLanguage = { viewModel.toggleLanguage() },
                                             onClaimDailyLogin = { viewModel.claimDailyLogin() },
                                             onClaimMission = { viewModel.claimMission(it) },
-                                            onRegisterTournament = { viewModel.registerForTournament(it) }
+                                            onRegisterTournament = { viewModel.registerForTournament(it) },
+                                            onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) }
                                         )
                                     }
                                     composable(Routes.GAMES) {
@@ -316,6 +349,61 @@ fun OneVOneClubRoot(
                                         RankedScreen(
                                             state = state,
                                             onRegisterTournament = { viewModel.registerForTournament(it) }
+                                        )
+                                    }
+                                    composable(Routes.MESSAGES) {
+                                        MessagesInboxScreen(
+                                            state = state,
+                                            chatActions = viewModel.chatActions,
+                                            onOpenConversation = { cid -> navController.navigate("chat_thread/$cid") },
+                                            onOpenFriends = { navController.navigate(Routes.FRIENDS) },
+                                            onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) }
+                                        )
+                                    }
+                                    composable(Routes.CHAT_THREAD) { entry ->
+                                        val convId = entry.arguments?.getString("conversationId").orEmpty()
+                                        val msgFlow = remember(convId) { viewModel.observeMessages(convId) }
+                                        ChatThreadScreen(
+                                            conversationId = convId,
+                                            state = state,
+                                            messagesFlow = msgFlow,
+                                            chatActions = viewModel.chatActions,
+                                            onAcceptChallengeOrJoinRoom = { gId, roomCode ->
+                                                val bot = state.aiBots.firstOrNull { it.preferredGame == gId } ?: state.aiBots.firstOrNull()
+                                                viewModel.updateMatchSetup(
+                                                    com.example.ui.MatchSetup(
+                                                        gameId = gId,
+                                                        mode = com.example.domain.model.GameMode.PRACTICE,
+                                                        playStyle = com.example.domain.model.PlayStyle.REAL_TIME,
+                                                        matchmakingKind = com.example.domain.model.MatchmakingKind.PRIVATE_MATCH,
+                                                        bot = bot,
+                                                        inviteCode = roomCode
+                                                    )
+                                                )
+                                                launchGameRoute(gId)
+                                            },
+                                            onOpenFriendOrProfile = { targetId ->
+                                                viewModel.chatActions.openDirectChat(targetId) { cid ->
+                                                    if (cid != convId) navController.navigate("chat_thread/$cid")
+                                                }
+                                            },
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+                                    composable(Routes.FRIENDS) {
+                                        FriendsScreen(
+                                            state = state,
+                                            chatActions = viewModel.chatActions,
+                                            onOpenConversation = { cid -> navController.navigate("chat_thread/$cid") },
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+                                    composable(Routes.NOTIFICATIONS) {
+                                        NotificationsAndPrivacyScreen(
+                                            state = state,
+                                            chatActions = viewModel.chatActions,
+                                            onOpenConversation = { cid -> navController.navigate("chat_thread/$cid") },
+                                            onBack = { navController.popBackStack() }
                                         )
                                     }
                                     composable(Routes.WALLET) {
@@ -377,6 +465,7 @@ fun OneVOneClubRoot(
                                         AdminDashboardScreen(
                                             state = state,
                                             actions = viewModel.adminActions,
+                                            chatActions = viewModel.chatActions,
                                             onRevokeSession = { viewModel.revokeSession(it) },
                                             onExitAdminRole = { viewModel.exitAdminRole() },
                                             onClearBackupPreview = { viewModel.clearBackupPreview() },

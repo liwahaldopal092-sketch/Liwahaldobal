@@ -47,11 +47,15 @@ fun HomeScreen(
     onToggleLanguage: () -> Unit,
     onClaimDailyLogin: () -> Unit,
     onClaimMission: (String) -> Unit,
-    onRegisterTournament: (String) -> Unit
+    onRegisterTournament: (String) -> Unit,
+    onOpenNotifications: (() -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val lang = state.language
     val user = state.currentUser
+    val unreadNotifs = remember(state.socialNotifications, user?.id) {
+        state.socialNotifications.count { it.targetUserId == user?.id && !it.isRead }
+    }
     val division = CompetitionEconomy.resolveDivision(user?.eloRating ?: 1200, state.economyConfig.divisionThresholds)
     val mediaById = remember(state.mediaAssets) { state.mediaAssets.associateBy { it.id } }
     val orderedSections = remember(state.cmsSections) {
@@ -75,6 +79,8 @@ fun HomeScreen(
                 points = state.wallet.currentPoints,
                 language = lang,
                 avatarMediaPath = mediaById[user?.avatarMediaId]?.filePath,
+                unreadNotifications = unreadNotifs,
+                onOpenNotifications = onOpenNotifications,
                 onOpenProfile = onOpenProfile,
                 onOpenWallet = onOpenWallet,
                 onToggleLanguage = onToggleLanguage
@@ -458,6 +464,8 @@ fun HomeProfileSummaryHeader(
     points: Int,
     language: AppLanguage,
     avatarMediaPath: String? = null,
+    unreadNotifications: Int = 0,
+    onOpenNotifications: (() -> Unit)? = null,
     onOpenProfile: () -> Unit,
     onOpenWallet: () -> Unit,
     onToggleLanguage: () -> Unit
@@ -508,7 +516,27 @@ fun HomeProfileSummaryHeader(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onOpenNotifications != null) {
+                    Box(modifier = Modifier.testTag("home_notifications_btn")) {
+                        IconButton(onClick = onOpenNotifications, modifier = Modifier.size(44.dp)) {
+                            Icon(
+                                Icons.Default.Notifications,
+                                contentDescription = if (language == AppLanguage.AR) "الإشعارات" else "Notifications",
+                                tint = if (unreadNotifications > 0) AmberGold else SoftSilver
+                            )
+                        }
+                        if (unreadNotifications > 0) {
+                            Badge(
+                                containerColor = CrimsonAlert,
+                                contentColor = PureWhite,
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            ) {
+                                Text(if (unreadNotifications > 9) "9+" else "$unreadNotifications")
+                            }
+                        }
+                    }
+                }
                 Surface(
                     onClick = onOpenWallet,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),

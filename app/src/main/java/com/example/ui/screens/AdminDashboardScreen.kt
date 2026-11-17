@@ -19,6 +19,7 @@ import com.example.domain.security.AdminPermission
 import com.example.domain.security.AdminPermissionMatrix
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
+import com.example.ui.ChatViewModelActions
 import com.example.ui.ClubUiState
 import com.example.ui.V2ViewModelActions
 import com.example.ui.components.EsportsScreenBackground
@@ -49,13 +50,15 @@ enum class AdminModule(
     REPORTS(13, AdminPermission.VIEW_REPORTS, "التقارير", "Reports", Icons.Default.Assessment),
     SECURITY(14, AdminPermission.MANAGE_SECURITY, "الأمان والصلاحيات", "Security", Icons.Default.Security),
     AUDIT_LOGS(15, AdminPermission.VIEW_AUDIT_LOGS, "سجل التدقيق", "Audit Logs", Icons.Default.FactCheck),
-    ARSENAL(16, AdminPermission.MANAGE_GAME_DEEP_SETTINGS, "الترسانة والمعدات", "Arsenal & Gear", Icons.Default.MilitaryTech)
+    ARSENAL(16, AdminPermission.MANAGE_GAME_DEEP_SETTINGS, "الترسانة والمعدات", "Arsenal & Gear", Icons.Default.MilitaryTech),
+    CHAT_MANAGEMENT(17, AdminPermission.MANAGE_CHAT, "إدارة الدردشة", "Chat Moderation", Icons.Default.Forum)
 }
 
 @Composable
 fun AdminDashboardScreen(
     state: ClubUiState,
     actions: V2ViewModelActions,
+    chatActions: ChatViewModelActions,
     onRevokeSession: (String) -> Unit,
     onExitAdminRole: () -> Unit,
     onClearBackupPreview: () -> Unit,
@@ -173,6 +176,7 @@ fun AdminDashboardScreen(
                             AdminModule.SECURITY -> AdminSecurityModule(state, actions, onRevokeSession)
                             AdminModule.AUDIT_LOGS -> AdminAuditLogsModule(state)
                             AdminModule.ARSENAL -> AdminNextGenGearModule(state, actions)
+                            AdminModule.CHAT_MANAGEMENT -> AdminChatManagementModule(state, chatActions)
                         }
                     }
                 }
