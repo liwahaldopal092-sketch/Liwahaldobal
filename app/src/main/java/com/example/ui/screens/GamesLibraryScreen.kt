@@ -33,14 +33,19 @@ import com.example.ui.theme.*
 fun GamesLibraryScreen(
     state: ClubUiState,
     onPlayGame: (GameCatalogItem) -> Unit,
-    onOpenTankUpgrades: () -> Unit
+    onOpenTankUpgrades: () -> Unit,
+    onOpenArsenalInventory: () -> Unit = onOpenTankUpgrades
 ) {
     val s = LocalStrings.current
     val lang = state.language
     var selectedFilter by remember { mutableStateOf<GameCategory?>(null) }
+    val userLevel = state.currentUser?.level ?: 1
+    val mediaById = remember(state.mediaAssets) { state.mediaAssets.associateBy { it.id } }
 
     val filteredGames = remember(state.games, selectedFilter) {
-        state.games.filter { it.enabled && (selectedFilter == null || it.category == selectedFilter) }
+        state.games
+            .filter { it.enabled && (selectedFilter == null || it.category == selectedFilter) }
+            .sortedBy { it.sortOrder }
     }
 
     LazyColumn(
@@ -51,7 +56,18 @@ fun GamesLibraryScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(s.navGames, style = MaterialTheme.typography.headlineMedium, color = PureWhite)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(s.navGames, style = MaterialTheme.typography.headlineMedium, color = PureWhite)
+                OutlinedButton(
+                    onClick = onOpenArsenalInventory,
+                    border = BorderStroke(1.dp, ElectricCyan),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("open_unified_arsenal_btn")
+                ) {
+                    Icon(Icons.Default.Build, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (lang == AppLanguage.AR) "الترسانة والمخزون" else "Armory & Gear", color = ElectricCyan)
+                }
+            }
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
@@ -79,12 +95,16 @@ fun GamesLibraryScreen(
         }
 
         items(filteredGames, key = { it.id.code }) { game ->
+            val levelMet = userLevel >= game.minLevelRequired
+            val coverPath = mediaById[game.coverMediaId]?.filePath
+            val announcement = if (lang == AppLanguage.AR) game.announcementAr else game.announcementEn
+
             GlassCard(
                 accentColor = if (game.isChanceDemoOnly) AmberGold else ElectricPurple,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("game_card_${game.id.code}"),
-                onClick = { onPlayGame(game) }
+                onClick = { if (levelMet) onPlayGame(game) }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -93,15 +113,24 @@ fun GamesLibraryScreen(
                 ) {
                     GameCoverArtwork(
                         gameId = game.id,
+                        customMediaPath = coverPath,
                         modifier = Modifier
                             .size(width = 112.dp, height = 96.dp)
                             .clip(RoundedCornerShape(14.dp))
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        StatusBadge(
-                            text = if (game.isChanceDemoOnly) s.freeEntertainmentBadge else s.skillDuels,
-                            color = if (game.isChanceDemoOnly) AmberGold else ElectricBlue
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusBadge(
+                                text = if (game.isChanceDemoOnly) s.freeEntertainmentBadge else s.skillDuels,
+                                color = if (game.isChanceDemoOnly) AmberGold else ElectricBlue
+                            )
+                            if (game.minLevelRequired > 1) {
+                                StatusBadge(
+                                    text = "${s.levelLabel} ${game.minLevelRequired}+",
+                                    color = if (levelMet) EmeraldWin else CrimsonAlert
+                                )
+                            }
+                        }
                         Text(
                             text = if (lang == AppLanguage.AR) game.titleAr else game.titleEn,
                             style = MaterialTheme.typography.titleMedium,
@@ -116,9 +145,24 @@ fun GamesLibraryScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (announcement.isNotBlank()) {
+                            Text(
+                                text = "★ $announcement",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "${game.roundsCount} ${if (lang == AppLanguage.AR) "جولات" else "Rounds"} • ${game.roundDurationSec}s • ${if (lang == AppLanguage.AR) "الدخول:" else "Entry:"} ${game.entryFeeDemo} ${s.pointsLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricCyan
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -139,8 +183,9 @@ fun GamesLibraryScreen(
                         }
                     }
                     NeonGradientButton(
-                        text = s.playNow,
+                        text = if (levelMet) s.playNow else "${s.levelLabel} ${game.minLevelRequired}+",
                         icon = Icons.Default.PlayArrow,
+                        enabled = levelMet,
                         onClick = { onPlayGame(game) },
                         modifier = Modifier.weight(1f),
                         testTag = "play_game_${game.id.code}"

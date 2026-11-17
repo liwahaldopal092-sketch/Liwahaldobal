@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,19 +37,78 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.GameId
+import com.example.domain.model.LuckActivityConfig
+import com.example.domain.model.LuckAttemptRecord
+import com.example.domain.model.LuckPrizeTier
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
+import com.example.i18n.v2Strings
 import com.example.ui.ClubUiState
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// 1) GAME 5: NUMBER DRAW (1-80)
+@Composable
+private fun PublishedLuckOddsCard(
+    config: LuckActivityConfig?,
+    tiers: List<LuckPrizeTier>,
+    attempts: List<LuckAttemptRecord>,
+    language: AppLanguage
+) {
+    val s = LocalStrings.current
+    val v2 = v2Strings(language)
+    GlassCard(accentColor = ElectricCyan) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Verified, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                Text(v2.publishedOddsTitle, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+            }
+            StatusBadge(
+                text = if (config?.enabled != false) "ACTIVE" else "PAUSED",
+                color = if (config?.enabled != false) EmeraldWin else CrimsonAlert
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "${v2.attemptCostLabel}: ${config?.entryCostPoints ?: 0} ${s.pointsLabel} • Limit/Day: ${config?.dailyAttemptLimit ?: 5}",
+            style = MaterialTheme.typography.labelSmall,
+            color = AmberGold
+        )
+        Spacer(Modifier.height(6.dp))
+        tiers.filter { it.active }.forEach { tier ->
+            val qtyStr = if (tier.totalQuantity < 0) "∞" else "${tier.remainingQuantity}/${tier.totalQuantity}"
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = if (language == AppLanguage.AR) tier.labelAr else tier.labelEn,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (tier.isGrandPrize) AmberGold else SoftSilver
+                )
+                Text(
+                    text = "+${tier.prizePoints} • ${tier.probabilityPercent}% ($qtyStr)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricCyan
+                )
+            }
+        }
+        if (attempts.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            attempts.take(3).forEach { rec ->
+                Text(
+                    text = "• ${if (language == AppLanguage.AR) rec.prizeLabelAr else rec.prizeLabelEn} (+${rec.prizePoints}) [${rec.outcomeDigest.take(8)}]",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldWin
+                )
+            }
+        }
+    }
+}
+
+// 1) NUMBER DRAW (1-80) with Audited Probability Table
 @Composable
 fun GameNumberDrawScreen(
     state: ClubUiState,
-    onRecordDemo: (summaryAr: String, summaryEn: String, points: Int) -> Unit,
+    onExecuteLuckDraw: (GameId, String, String, (Result<LuckAttemptRecord>) -> Unit) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -56,36 +116,29 @@ fun GameNumberDrawScreen(
     val lang = state.language
     var selectedNumbers by remember { mutableStateOf(setOf<Int>()) }
     var drawnNumbers by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var lastWon by remember { mutableIntStateOf(0) }
+    var lastOutcome by remember { mutableStateOf<LuckAttemptRecord?>(null) }
 
-    val history = remember(state.chanceHistory) {
-        state.chanceHistory.filter { it.gameId == GameId.NUMBER_DRAW }
-    }
+    val cfg = remember(state.luckConfigs) { state.luckConfigs.firstOrNull { it.gameId == GameId.NUMBER_DRAW } }
+    val tiers = remember(state.luckPrizeTiers) { state.luckPrizeTiers.filter { it.gameId == GameId.NUMBER_DRAW } }
+    val history = remember(state.luckAttempts) { state.luckAttempts.filter { it.gameId == GameId.NUMBER_DRAW } }
 
     EsportsScreenBackground {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             SubScreenTopBar(
                 title = if (lang == AppLanguage.AR) "سحب الأرقام (1–80)" else "NUMBER DRAW (1–80)",
-                subtitle = s.freeEntertainmentBadge,
+                subtitle = cfg?.let { if (lang == AppLanguage.AR) it.titleAr else it.titleEn } ?: s.freeEntertainmentBadge,
                 onBack = onBack
             )
 
-            Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassCard(accentColor = AmberGold) {
                     Text(s.numberDrawPickHint, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (selectedNumbers.isEmpty()) "0 / 5" else selectedNumbers.sorted().joinToString(" • "),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ElectricCyan
-                    )
-                    if (drawnNumbers.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (selectedNumbers.isEmpty()) "0 / 5" else selectedNumbers.sorted().joinToString(" • "), style = MaterialTheme.typography.titleMedium, color = ElectricCyan)
+                    lastOutcome?.let { rec ->
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${if (lang == AppLanguage.AR) "السحب:" else "Drawn:"} ${drawnNumbers.joinToString(" • ")}  (+${lastWon} ${s.pointsLabel})",
+                            text = "${drawnNumbers.joinToString(" • ")} → +${rec.prizePoints} ${s.pointsLabel} [${rec.outcomeDigest.take(8)}]",
                             style = MaterialTheme.typography.labelLarge,
                             color = EmeraldWin
                         )
@@ -108,17 +161,11 @@ fun GameNumberDrawScreen(
                             else -> ElevatedNavyCard
                         }
                         Box(
-                            modifier = Modifier
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(bg)
-                                .clickable {
-                                    selectedNumbers = if (isSelected) {
-                                        selectedNumbers - num
-                                    } else if (selectedNumbers.size < 5) {
-                                        selectedNumbers + num
-                                    } else selectedNumbers
-                                },
+                            modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(bg).clickable {
+                                selectedNumbers = if (isSelected) selectedNumbers - num
+                                else if (selectedNumbers.size < 5) selectedNumbers + num
+                                else selectedNumbers
+                            },
                             contentAlignment = Alignment.Center
                         ) {
                             Text("$num", style = MaterialTheme.typography.labelMedium, color = PureWhite)
@@ -134,38 +181,31 @@ fun GameNumberDrawScreen(
 
                     NeonGradientButton(
                         text = s.drawNumbersNow,
-                        enabled = selectedNumbers.size == 5,
+                        enabled = selectedNumbers.size == 5 && (cfg?.enabled != false),
                         onClick = {
-                            val draw = (1..80).shuffled().take(10).sorted()
-                            drawnNumbers = draw
-                            val matches = selectedNumbers.count { it in draw }
-                            val pts = matches * 25
-                            lastWon = pts
-                            onRecordDemo(
-                                "مطابقة $matches/5 أرقام",
-                                "Matched $matches/5 numbers",
-                                pts
-                            )
+                            onExecuteLuckDraw(GameId.NUMBER_DRAW, "سحب الأرقام", "Number Draw") { res ->
+                                res.onSuccess { rec ->
+                                    drawnNumbers = (1..80).shuffled().take(10).sorted()
+                                    lastOutcome = rec
+                                }
+                            }
                         },
                         modifier = Modifier.weight(1.3f),
                         testTag = "number_draw_submit_btn"
                     )
                 }
-
-                if (history.isNotEmpty()) {
-                    Text("${s.historyTitle}: ${history.take(2).joinToString(" | ") { if (lang == AppLanguage.AR) it.summaryAr else it.summaryEn }}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
-                }
-                Spacer(Modifier.height(6.dp))
+                PublishedLuckOddsCard(cfg, tiers, history, lang)
+                Spacer(Modifier.height(4.dp))
             }
         }
     }
 }
 
-// 2) GAME 6: SCRATCHY SCRATCHY
+// 2) SCRATCHY SCRATCHY — Outcome drawn server/repo-side on card reveal
 @Composable
 fun GameScratchyScreen(
     state: ClubUiState,
-    onScratchComplete: (summaryAr: String, summaryEn: String, points: Int) -> Unit,
+    onExecuteLuckDraw: (GameId, String, String, (Result<LuckAttemptRecord>) -> Unit) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -176,15 +216,28 @@ fun GameScratchyScreen(
     var cardId by remember { mutableIntStateOf(0) }
     var scratchPoints by remember(cardId) { mutableStateOf(listOf<Offset>()) }
     var revealed by remember(cardId) { mutableStateOf(false) }
-    val prizeValue = remember(cardId) { listOf(25, 50, 75, 100, 150).random() }
+    var activeOutcome by remember(cardId) { mutableStateOf<LuckAttemptRecord?>(null) }
 
-    val history = remember(state.chanceHistory) { state.chanceHistory.filter { it.gameId == GameId.SCRATCHY } }
+    val cfg = remember(state.luckConfigs) { state.luckConfigs.firstOrNull { it.gameId == GameId.SCRATCHY } }
+    val tiers = remember(state.luckPrizeTiers) { state.luckPrizeTiers.filter { it.gameId == GameId.SCRATCHY } }
+    val history = remember(state.luckAttempts) { state.luckAttempts.filter { it.gameId == GameId.SCRATCHY } }
+
+    fun triggerAuditedReveal() {
+        if (!revealed && (cfg?.enabled != false)) {
+            onExecuteLuckDraw(GameId.SCRATCHY, "بطاقة ${themes[themeIdx].first}", "${themes[themeIdx].first} Scratch") { res ->
+                res.onSuccess { rec ->
+                    activeOutcome = rec
+                    revealed = true
+                }
+            }
+        }
+    }
 
     EsportsScreenBackground {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             SubScreenTopBar(
                 title = if (lang == AppLanguage.AR) "امسح واربح" else "SCRATCHY SCRATCHY",
-                subtitle = "${s.dailyFreeLeft}: ${state.dailyScratchLeft}",
+                subtitle = "Limit/Day: ${cfg?.dailyAttemptLimit ?: 5}",
                 onBack = onBack
             )
 
@@ -207,18 +260,11 @@ fun GameScratchyScreen(
                             .height(190.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(DeepNavySurface)
-                            .pointerInput(cardId, state.dailyScratchLeft) {
+                            .pointerInput(cardId) {
                                 detectDragGestures { change, _ ->
-                                    if (!revealed && state.dailyScratchLeft > 0) {
+                                    if (!revealed) {
                                         scratchPoints = scratchPoints + change.position
-                                        if (scratchPoints.size >= 18) {
-                                            revealed = true
-                                            onScratchComplete(
-                                                "بطاقة ${themes[themeIdx].first}: +$prizeValue",
-                                                "${themes[themeIdx].first} card: +$prizeValue pts",
-                                                prizeValue
-                                            )
-                                        }
+                                        if (scratchPoints.size >= 18) triggerAuditedReveal()
                                     }
                                 }
                             }
@@ -226,8 +272,9 @@ fun GameScratchyScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("1V1 CLUB DEMO PRIZE", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
-                            Text("+$prizeValue ${s.pointsLabel}", style = MaterialTheme.typography.displayLarge, color = AmberGold)
+                            Text("1V1 CLUB AUDITED PRIZE", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+                            Text("+${activeOutcome?.prizePoints ?: 0} ${s.pointsLabel}", style = MaterialTheme.typography.displayLarge, color = AmberGold)
+                            activeOutcome?.let { Text("Digest: ${it.outcomeDigest}", style = MaterialTheme.typography.labelSmall, color = EmeraldWin) }
                         }
                         if (!revealed) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -236,54 +283,37 @@ fun GameScratchyScreen(
                                     drawCircle(DeepNavySurface.copy(alpha = 0.78f), radius = 24.dp.toPx(), center = pt)
                                 }
                             }
-                            Text(
-                                text = if (state.dailyScratchLeft > 0) "SCRATCH HERE" else s.claimed,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = PureWhite
-                            )
+                            Text("SCRATCH HERE", style = MaterialTheme.typography.titleLarge, color = PureWhite)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
-                            onClick = {
-                                if (!revealed && state.dailyScratchLeft > 0) {
-                                    revealed = true
-                                    onScratchComplete("كشف سريع: +$prizeValue", "Quick reveal: +$prizeValue pts", prizeValue)
-                                }
-                            },
-                            enabled = !revealed && state.dailyScratchLeft > 0,
+                            onClick = { triggerAuditedReveal() },
+                            enabled = !revealed && (cfg?.enabled != false),
                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                         ) { Text(if (lang == AppLanguage.AR) "كشف البطاقة" else "Reveal Card") }
 
                         NeonGradientButton(
                             text = s.newCard,
                             icon = Icons.Default.Refresh,
-                            enabled = state.dailyScratchLeft > 0,
                             onClick = { cardId++ },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
-                history.take(5).forEach { h ->
-                    GlassCard {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (lang == AppLanguage.AR) h.summaryAr else h.summaryEn, color = PureWhite)
-                            Text("+${h.demoPointsWon}", color = EmeraldWin, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+                PublishedLuckOddsCard(cfg, tiers, history, lang)
             }
         }
     }
 }
 
-// 3) GAME 7: SPIN WHEEL (Outcome generated BEFORE & independently of animation!)
+// 3) SPIN WHEEL (Outcome computed BEFORE animation via SecureRandom + 100%-validated tiers)
 @Composable
 fun GameSpinWheelScreen(
     state: ClubUiState,
-    onSpinComplete: (summaryAr: String, summaryEn: String, points: Int) -> Unit,
+    onExecuteLuckDraw: (GameId, String, String, (Result<LuckAttemptRecord>) -> Unit) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -291,27 +321,22 @@ fun GameSpinWheelScreen(
     val lang = state.language
     val scope = rememberCoroutineScope()
 
-    val segments = remember {
-        listOf(
-            "25 PTS" to 25,
-            "100 PTS" to 100,
-            "50 PTS" to 50,
-            "200 PTS" to 200,
-            "15 PTS" to 15,
-            "75 PTS" to 75
-        )
+    val cfg = remember(state.luckConfigs) { state.luckConfigs.firstOrNull { it.gameId == GameId.SPIN_WHEEL } }
+    val activeTiers = remember(state.luckPrizeTiers) {
+        state.luckPrizeTiers.filter { it.gameId == GameId.SPIN_WHEEL && it.active }
     }
+    val history = remember(state.luckAttempts) { state.luckAttempts.filter { it.gameId == GameId.SPIN_WHEEL } }
+
     val segmentColors = listOf(ElectricPurple, ElectricBlue, EmeraldWin, AmberGold, ElectricCyan, Color(0xFFE11D48))
     val rotation = remember { Animatable(0f) }
     var spinning by remember { mutableStateOf(false) }
-    var lastOutcomeLabel by remember { mutableStateOf("") }
-    val history = remember(state.chanceHistory) { state.chanceHistory.filter { it.gameId == GameId.SPIN_WHEEL } }
+    var lastOutcome by remember { mutableStateOf<LuckAttemptRecord?>(null) }
 
     EsportsScreenBackground {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             SubScreenTopBar(
-                title = if (lang == AppLanguage.AR) "عجلة الحظ التجريبية" else "SPIN WHEEL (DEMO)",
-                subtitle = "${s.dailyFreeLeft}: ${state.dailySpinsLeft}",
+                title = if (lang == AppLanguage.AR) "عجلة الحظ" else "SPIN WHEEL",
+                subtitle = cfg?.let { if (lang == AppLanguage.AR) it.titleAr else it.titleEn } ?: s.freeEntertainmentBadge,
                 onBack = onBack
             )
             Column(
@@ -325,8 +350,9 @@ fun GameSpinWheelScreen(
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val r = size.minDimension * 0.44f
                                 val center = Offset(size.width / 2f, size.height / 2f)
-                                val sweep = 360f / segments.size
-                                segments.forEachIndexed { idx, _ ->
+                                val count = activeTiers.size.coerceAtLeast(1)
+                                val sweep = 360f / count
+                                for (idx in 0 until count) {
                                     drawArc(
                                         color = segmentColors[idx % segmentColors.size],
                                         startAngle = rotation.value + idx * sweep - 90f,
@@ -338,7 +364,6 @@ fun GameSpinWheelScreen(
                                 }
                                 drawCircle(ObsidianGraphite, radius = r * 0.24f, center = center)
                                 drawCircle(PureWhite, radius = r, center = center, style = Stroke(3.dp.toPx()))
-                                // Pointer triangle at top
                                 val ptr = Path().apply {
                                     moveTo(center.x, center.y - r + 10.dp.toPx())
                                     lineTo(center.x - 10.dp.toPx(), center.y - r - 12.dp.toPx())
@@ -348,28 +373,30 @@ fun GameSpinWheelScreen(
                                 drawPath(ptr, AmberGold)
                             }
                         }
-                        if (lastOutcomeLabel.isNotBlank()) {
-                            Text(lastOutcomeLabel, style = MaterialTheme.typography.titleLarge, color = AmberGold)
+                        lastOutcome?.let { rec ->
+                            Text("+${rec.prizePoints} ${s.pointsLabel} [${rec.outcomeDigest.take(8)}]", style = MaterialTheme.typography.titleMedium, color = AmberGold)
                         }
                         Spacer(Modifier.height(10.dp))
                         NeonGradientButton(
                             text = s.spinNow,
-                            enabled = !spinning && state.dailySpinsLeft > 0,
+                            enabled = !spinning && activeTiers.isNotEmpty() && (cfg?.enabled != false),
                             onClick = {
-                                // Independent server/logic outcome generation BEFORE animation
-                                val winningIndex = segments.indices.random()
-                                val prize = segments[winningIndex]
-                                val sweep = 360f / segments.size
-                                val targetAngle = rotation.value + 1080f + (360f - (winningIndex * sweep + sweep / 2f))
-                                scope.launch {
-                                    spinning = true
-                                    rotation.animateTo(
-                                        targetValue = targetAngle,
-                                        animationSpec = tween(durationMillis = 1600, easing = FastOutSlowInEasing)
-                                    )
-                                    spinning = false
-                                    lastOutcomeLabel = "+${prize.second} ${s.pointsLabel}"
-                                    onSpinComplete("عجلة الحظ: +${prize.second} نقطة", "Spin Wheel: +${prize.second} pts", prize.second)
+                                // Authoritative draw executed BEFORE animation; wheel only animates to result
+                                onExecuteLuckDraw(GameId.SPIN_WHEEL, "عجلة الحظ", "Spin Wheel") { res ->
+                                    res.onSuccess { rec ->
+                                        val winningIdx = activeTiers.indexOfFirst { it.id == rec.prizeTierId }.coerceAtLeast(0)
+                                        val sweep = 360f / activeTiers.size.coerceAtLeast(1)
+                                        val targetAngle = rotation.value + 1080f + (360f - (winningIdx * sweep + sweep / 2f))
+                                        scope.launch {
+                                            spinning = true
+                                            rotation.animateTo(
+                                                targetValue = targetAngle,
+                                                animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing)
+                                            )
+                                            spinning = false
+                                            lastOutcome = rec
+                                        }
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -377,24 +404,17 @@ fun GameSpinWheelScreen(
                         )
                     }
                 }
-                history.take(5).forEach { h ->
-                    GlassCard {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (lang == AppLanguage.AR) h.summaryAr else h.summaryEn, color = PureWhite)
-                            Text("+${h.demoPointsWon}", color = EmeraldWin, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+                PublishedLuckOddsCard(cfg, activeTiers, history, lang)
             }
         }
     }
 }
 
-// 4) GAME 8: 777 LUCKY JACKPOT (Dedicated 3-Reel 0-9 game)
+// 4) 777 LUCKY JACKPOT (Outcome generated via audited LuckRepository before reels lock)
 @Composable
 fun GameLucky777Screen(
     state: ClubUiState,
-    onJackpotComplete: (summaryAr: String, summaryEn: String, points: Int) -> Unit,
+    onExecuteLuckDraw: (GameId, String, String, (Result<LuckAttemptRecord>) -> Unit) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -402,18 +422,21 @@ fun GameLucky777Screen(
     val lang = state.language
     val scope = rememberCoroutineScope()
 
+    val cfg = remember(state.luckConfigs) { state.luckConfigs.firstOrNull { it.gameId == GameId.LUCKY_777 } }
+    val tiers = remember(state.luckPrizeTiers) { state.luckPrizeTiers.filter { it.gameId == GameId.LUCKY_777 } }
+    val history = remember(state.luckAttempts) { state.luckAttempts.filter { it.gameId == GameId.LUCKY_777 } }
+
     var reel1 by remember { mutableIntStateOf(7) }
     var reel2 by remember { mutableIntStateOf(7) }
     var reel3 by remember { mutableIntStateOf(7) }
     var spinning by remember { mutableStateOf(false) }
-    var resultText by remember { mutableStateOf("") }
-    val history = remember(state.chanceHistory) { state.chanceHistory.filter { it.gameId == GameId.LUCKY_777 } }
+    var lastOutcome by remember { mutableStateOf<LuckAttemptRecord?>(null) }
 
     EsportsScreenBackground {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             SubScreenTopBar(
                 title = if (lang == AppLanguage.AR) "777 جاكبوت المحظوظ" else "777 LUCKY JACKPOT",
-                subtitle = "${s.freeEntertainmentBadge} • ${s.dailyFreeLeft}: ${state.daily777Left}",
+                subtitle = cfg?.let { if (lang == AppLanguage.AR) it.titleAr else it.titleEn } ?: s.freeEntertainmentBadge,
                 onBack = onBack
             )
 
@@ -422,10 +445,7 @@ fun GameLucky777Screen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 GlassCard(accentColor = AmberGold) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         listOf(reel1, reel2, reel3).forEachIndexed { idx, digit ->
                             Surface(
                                 color = DeepNavySurface,
@@ -434,50 +454,47 @@ fun GameLucky777Screen(
                                 modifier = Modifier.weight(1f).height(110.dp).testTag("reel_$idx")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "$digit",
-                                        fontSize = 44.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (digit == 7) AmberGold else PureWhite
-                                    )
+                                    Text("$digit", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = if (digit == 7) AmberGold else PureWhite)
                                 }
                             }
                         }
                     }
 
-                    if (resultText.isNotBlank()) {
-                        Text(resultText, style = MaterialTheme.typography.titleMedium, color = EmeraldWin)
+                    lastOutcome?.let { rec ->
+                        Text("${if (lang == AppLanguage.AR) rec.prizeLabelAr else rec.prizeLabelEn} → +${rec.prizePoints} ${s.pointsLabel}", style = MaterialTheme.typography.titleMedium, color = EmeraldWin)
                         Spacer(Modifier.height(8.dp))
                     }
 
                     NeonGradientButton(
                         text = s.pullLever,
                         icon = Icons.Default.Casino,
-                        enabled = !spinning && state.daily777Left > 0,
+                        enabled = !spinning && (cfg?.enabled != false),
                         onClick = {
-                            scope.launch {
-                                spinning = true
-                                repeat(10) {
-                                    reel1 = (0..9).random()
-                                    reel2 = (0..9).random()
-                                    reel3 = (0..9).random()
-                                    delay(75)
+                            onExecuteLuckDraw(GameId.LUCKY_777, "777 جاكبوت", "777 Jackpot") { res ->
+                                res.onSuccess { rec ->
+                                    scope.launch {
+                                        spinning = true
+                                        repeat(8) {
+                                            reel1 = (0..9).random(); reel2 = (0..9).random(); reel3 = (0..9).random()
+                                            delay(70)
+                                        }
+                                        val isGrand = rec.prizePoints >= 250
+                                        val isTriple = rec.prizePoints in 100..249
+                                        if (isGrand) {
+                                            reel1 = 7; reel2 = 7; reel3 = 7
+                                        } else if (isTriple) {
+                                            val d = (1..6).random()
+                                            reel1 = d; reel2 = d; reel3 = d
+                                        } else if (rec.prizePoints >= 45) {
+                                            val d = (2..8).random()
+                                            reel1 = d; reel2 = d; reel3 = (d + 1) % 10
+                                        } else {
+                                            reel1 = 7; reel2 = 2; reel3 = 9
+                                        }
+                                        spinning = false
+                                        lastOutcome = rec
+                                    }
                                 }
-                                val d1 = (0..9).random()
-                                val d2 = (0..9).random()
-                                val d3 = (0..9).random()
-                                reel1 = d1; reel2 = d2; reel3 = d3
-                                spinning = false
-
-                                val pts = when {
-                                    d1 == 7 && d2 == 7 && d3 == 7 -> 300
-                                    d1 == d2 && d2 == d3 -> 150
-                                    d1 == d2 || d2 == d3 || d1 == d3 -> 50
-                                    (d1 == 7 || d2 == 7 || d3 == 7) -> 25
-                                    else -> 10
-                                }
-                                resultText = "$d1$d2$d3 → +$pts ${s.pointsLabel}"
-                                onJackpotComplete("توليفة $d1-$d2-$d3", "Combo $d1-$d2-$d3", pts)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -485,23 +502,7 @@ fun GameLucky777Screen(
                     )
                 }
 
-                // Demo Reward Table
-                GlassCard {
-                    Text(s.rewardTable, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                    Spacer(Modifier.height(6.dp))
-                    Text("• 7 - 7 - 7  →  300 ${s.pointsLabel}", color = AmberGold, style = MaterialTheme.typography.bodyMedium)
-                    Text("• X - X - X  →  150 ${s.pointsLabel}", color = ElectricCyan, style = MaterialTheme.typography.bodyMedium)
-                    Text("• Pair / Any 7  →  25 - 50 ${s.pointsLabel}", color = SoftSilver, style = MaterialTheme.typography.bodyMedium)
-                }
-
-                history.take(5).forEach { h ->
-                    GlassCard {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (lang == AppLanguage.AR) h.summaryAr else h.summaryEn, color = PureWhite)
-                            Text("+${h.demoPointsWon}", color = EmeraldWin, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+                PublishedLuckOddsCard(cfg, tiers, history, lang)
             }
         }
     }

@@ -1,19 +1,47 @@
 package com.example.domain.repository
 
+import android.net.Uri
 import com.example.domain.model.*
+import com.example.domain.security.AdminPermission
 import com.example.i18n.AppLanguage
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Backend-ready repository contracts.
- * Local prototype implements these via Room & DataStore; a future authoritative backend
- * can drop in REST/WebSocket/gRPC implementations without changing ViewModels or UI.
+ * Backend-ready repository contracts for 1V1 CLUB V2.
+ * All administrative mutations enforce server-style session token + RBAC verification
+ * in the repository layer before persisting state.
  */
+
+data class RegistrationResult(
+    val account: PlayerAccount,
+    val session: UserSession,
+    val recoveryKeyPlaintext: String
+)
 
 interface AuthRepository {
     val activeAdminRole: Flow<AdminRole>
-    suspend fun authenticateAdminRole(role: AdminRole, pin: String): Boolean
+    val activeAdminSession: Flow<UserSession?>
+    val currentUserSession: Flow<UserSession?>
+    val allSessions: Flow<List<UserSession>>
+
+    suspend fun registerPlayerAccount(
+        username: String,
+        email: String,
+        phone: String,
+        password: String,
+        referralCodeInput: String?
+    ): Result<RegistrationResult>
+
+    suspend fun loginPlayerAccount(identifier: String, password: String): Result<UserSession>
+    suspend fun logoutPlayerAccount()
+    suspend fun recoverPasswordWithKey(identifier: String, recoveryKey: String, newPassword: String): Result<Unit>
+    suspend fun changePassword(userId: String, currentPassword: String, newPassword: String): Result<Unit>
+    suspend fun regenerateRecoveryKey(userId: String): Result<String>
+    suspend fun revokeSession(sessionId: String): Result<Unit>
+
+    suspend fun authenticateAdminPortal(identifier: String, password: String, requestedRole: AdminRole): Result<UserSession>
     suspend fun exitAdminRole()
+    suspend fun requireAdminPermission(adminToken: String, permission: AdminPermission): UserSession
 }
 
 interface SettingsRepository {
@@ -22,37 +50,57 @@ interface SettingsRepository {
     val dailyFreeSpinsLeft: Flow<Int>
     val dailyFree777Left: Flow<Int>
     val dailyLoginClaimed: Flow<Boolean>
+    val controlSettings: Flow<ControlSettings>
+    val graphicsQuality: Flow<GraphicsQuality>
     suspend fun setLanguage(language: AppLanguage)
     suspend fun consumeDailyAttempt(gameId: GameId): Boolean
     suspend fun claimDailyLogin(): Boolean
+    suspend fun updateControlSettings(settings: ControlSettings)
+    suspend fun setGraphicsQuality(quality: GraphicsQuality)
 }
 
 interface UserRepository {
-    val currentUser: Flow<PlayerAccount>
+    val currentUser: Flow<PlayerAccount?>
     val allPlayers: Flow<List<PlayerAccount>>
     val aiBots: Flow<List<BotProfile>>
     suspend fun addXpAndRecordMatch(won: Boolean, draw: Boolean, eloDelta: Int, xpGain: Int)
-    suspend fun setPlayerSuspended(playerId: String, suspended: Boolean)
+    suspend fun updateProfile(
+        userId: String,
+        displayNameAr: String,
+        displayNameEn: String,
+        email: String,
+        phone: String,
+        favoriteGame: GameId,
+        avatarMediaId: String
+    ): Result<PlayerAccount>
+    suspend fun setPlayerSuspended(adminToken: String, playerId: String, suspended: Boolean): Result<Unit>
+    suspend fun setPlayerAccountStatus(adminToken: String, playerId: String, status: AccountStatus): Result<Unit>
+    suspend fun assignAdminRole(adminToken: String, playerId: String, newRole: AdminRole): Result<Unit>
+    suspend fun upsertBotProfile(adminToken: String, bot: BotProfile): Result<Unit>
+    suspend fun deleteBotProfile(adminToken: String, botId: String): Result<Unit>
 }
 
 interface GameCatalogRepository {
     val games: Flow<List<GameCatalogItem>>
     val upgrades: Flow<List<UpgradeItem>>
     val questions: Flow<List<BrainQuestion>>
-    suspend fun updateGameConfig(game: GameCatalogItem)
+    suspend fun updateGameConfig(adminToken: String, game: GameCatalogItem): Result<Unit>
     suspend fun purchaseOrEquipUpgrade(upgradeId: String, currentLevel: Int, currentBalance: Int): Result<UpgradeItem>
-    suspend fun upsertUpgradeConfig(upgrade: UpgradeItem)
-    suspend fun upsertQuestion(question: BrainQuestion)
-    suspend fun deleteQuestion(questionId: String)
+    suspend fun upgradeItemToNextTier(upgradeId: String, currentLevel: Int, currentBalance: Int): Result<UpgradeItem>
+    suspend fun toggleEquipUpgrade(upgradeId: String): Result<UpgradeItem>
+    suspend fun upsertUpgradeConfig(adminToken: String, upgrade: UpgradeItem): Result<Unit>
+    suspend fun deleteUpgradeConfig(adminToken: String, upgradeId: String): Result<Unit>
+    suspend fun upsertQuestion(adminToken: String, question: BrainQuestion): Result<Unit>
+    suspend fun deleteQuestion(adminToken: String, questionId: String): Result<Unit>
 }
 
 interface WalletRepository {
     val walletSnapshot: Flow<WalletSnapshot>
     val transactions: Flow<List<WalletTransaction>>
     val packages: Flow<List<PointPackage>>
-    suspend fun claimDemoPackage(pkg: PointPackage): Result<WalletTransaction>
+    suspend fun simulateTestPackagePurchase(userId: String, pkg: PointPackage): Result<WalletTransaction>
     suspend fun submitShamCashVerification(amountPoints: Int, evidenceNote: String): Result<WalletTransaction>
-    suspend fun reviewShamCashTransaction(txId: String, approve: Boolean, actor: String): Result<Unit>
+    suspend fun reviewShamCashTransaction(adminToken: String, txId: String, approve: Boolean): Result<Unit>
     suspend fun recordMatchSettlement(
         txRef: String,
         gameId: GameId,
@@ -63,10 +111,78 @@ interface WalletRepository {
         commission: Int,
         winnerReward: Int
     ): Result<Unit>
-    suspend fun recordRewardPayout(txRef: String, type: TxType, points: Int, descAr: String, descEn: String): Result<Unit>
-    suspend fun spendPoints(txRef: String, type: TxType, points: Int, descAr: String, descEn: String): Result<Unit>
-    suspend fun adminAdjustBalance(playerId: String, delta: Int, reasonAr: String, reasonEn: String): Result<Unit>
-    suspend fun upsertPackage(pkg: PointPackage)
+    suspend fun recordRewardPayout(
+        txRef: String,
+        type: TxType,
+        points: Int,
+        descAr: String,
+        descEn: String,
+        category: PointCategory = PointCategory.COMPETITION,
+        targetUserId: String? = null
+    ): Result<Unit>
+    suspend fun spendPoints(
+        txRef: String,
+        type: TxType,
+        points: Int,
+        descAr: String,
+        descEn: String,
+        targetUserId: String? = null
+    ): Result<Unit>
+    suspend fun adminAdjustBalance(
+        adminToken: String,
+        playerId: String,
+        category: PointCategory,
+        delta: Int,
+        reasonAr: String,
+        reasonEn: String
+    ): Result<Unit>
+    suspend fun upsertPackage(adminToken: String, pkg: PointPackage): Result<Unit>
+    suspend fun deletePackage(adminToken: String, packageId: String): Result<Unit>
+
+    // Explicitly blocked economy actions (enforced at repository/domain level)
+    suspend fun attemptWithdrawToCash(userId: String, amount: Int): Result<Unit>
+    suspend fun attemptTransferBetweenUsers(fromUserId: String, toUserId: String, amount: Int): Result<Unit>
+}
+
+interface ReferralRepository {
+    val referralConfig: Flow<ReferralConfig>
+    val referralRecords: Flow<List<ReferralRecord>>
+    suspend fun redeemReferralCode(userId: String, rawCode: String): Result<ReferralRecord>
+    suspend fun updateReferralConfig(adminToken: String, config: ReferralConfig): Result<Unit>
+}
+
+interface CmsRepository {
+    val cmsSections: Flow<List<CmsSection>>
+    val mediaAssets: Flow<List<MediaAsset>>
+    suspend fun upsertCmsSection(adminToken: String, section: CmsSection): Result<Unit>
+    suspend fun deleteCmsSection(adminToken: String, sectionId: String): Result<Unit>
+    suspend fun moveCmsSection(adminToken: String, sectionId: String, deltaOrder: Int): Result<Unit>
+    suspend fun importMediaFromUri(
+        adminToken: String?,
+        allowPlayerAvatar: Boolean,
+        uri: Uri,
+        titleAr: String,
+        titleEn: String,
+        placement: MediaPlacement,
+        targetId: String
+    ): Result<MediaAsset>
+    suspend fun registerPrebuiltOrFileMedia(adminToken: String, asset: MediaAsset): Result<MediaAsset>
+    suspend fun updateMediaAssignment(adminToken: String, mediaId: String, placement: MediaPlacement, targetId: String): Result<Unit>
+    suspend fun deleteMediaAsset(adminToken: String, mediaId: String): Result<Unit>
+}
+
+interface LuckRepository {
+    val luckConfigs: Flow<List<LuckActivityConfig>>
+    val luckPrizeTiers: Flow<List<LuckPrizeTier>>
+    val luckAttempts: Flow<List<LuckAttemptRecord>>
+    suspend fun updateLuckConfig(adminToken: String, config: LuckActivityConfig): Result<Unit>
+    suspend fun replaceLuckPrizeTiers(adminToken: String, gameId: GameId, tiers: List<LuckPrizeTier>): Result<Unit>
+    suspend fun executeLuckDraw(
+        userId: String,
+        gameId: GameId,
+        summaryPrefixAr: String,
+        summaryPrefixEn: String
+    ): Result<LuckAttemptRecord>
 }
 
 interface MatchRepository {
@@ -84,22 +200,41 @@ interface RankingRepository {
 interface TournamentRepository {
     val tournaments: Flow<List<TournamentItem>>
     suspend fun registerForTournament(tournamentId: String, playerUsername: String)
-    suspend fun upsertTournament(tournament: TournamentItem)
-    suspend fun publishTournamentWinner(tournamentId: String, championName: String)
+    suspend fun upsertTournament(adminToken: String, tournament: TournamentItem): Result<Unit>
+    suspend fun publishTournamentWinner(adminToken: String, tournamentId: String, championName: String): Result<Unit>
 }
 
 interface RewardsRepository {
     val missions: Flow<List<MissionItem>>
     suspend fun claimMission(missionId: String): Result<MissionItem>
     suspend fun incrementMissionProgress(missionId: String, delta: Int)
-    suspend fun upsertMission(mission: MissionItem)
+    suspend fun upsertMission(adminToken: String, mission: MissionItem): Result<Unit>
 }
 
 interface AdminRepository {
     val economyConfig: Flow<EconomyConfig>
     val promoBanners: Flow<List<PromoBanner>>
     val auditLogs: Flow<List<AuditLogEntry>>
-    suspend fun updateEconomyConfig(config: EconomyConfig, actorName: String, actorRole: AdminRole)
-    suspend fun upsertPromoBanner(banner: PromoBanner, actorName: String, actorRole: AdminRole)
-    suspend fun logAdminAction(actorName: String, actorRole: AdminRole, actionAr: String, actionEn: String, targetId: String)
+    val securityEvents: Flow<List<SecurityEvent>>
+    suspend fun updateEconomyConfig(adminToken: String, config: EconomyConfig): Result<Unit>
+    suspend fun upsertPromoBanner(adminToken: String, banner: PromoBanner): Result<Unit>
+    suspend fun deletePromoBanner(adminToken: String, bannerId: String): Result<Unit>
+    suspend fun logAdminAction(
+        actorName: String,
+        actorRole: AdminRole,
+        actionAr: String,
+        actionEn: String,
+        targetId: String,
+        beforeSummary: String = "",
+        afterSummary: String = ""
+    )
+    suspend fun logSecurityEvent(
+        actorUserId: String,
+        actorUsername: String,
+        eventType: String,
+        severity: String,
+        detailsAr: String,
+        detailsEn: String
+    )
+    suspend fun exportBackupJson(adminToken: String): Result<String>
 }

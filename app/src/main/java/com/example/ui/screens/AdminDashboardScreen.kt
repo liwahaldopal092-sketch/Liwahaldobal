@@ -2,222 +2,180 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.domain.model.*
+import com.example.domain.model.AdminRole
+import com.example.domain.security.AdminPermission
+import com.example.domain.security.AdminPermissionMatrix
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.ui.ClubUiState
+import com.example.ui.V2ViewModelActions
 import com.example.ui.components.EsportsScreenBackground
 import com.example.ui.components.GlassCard
-import com.example.ui.components.StatusBadge
 import com.example.ui.components.SubScreenTopBar
 import com.example.ui.theme.*
+
+enum class AdminModule(
+    val id: Int,
+    val permission: AdminPermission,
+    val titleAr: String,
+    val titleEn: String,
+    val icon: ImageVector
+) {
+    OVERVIEW(0, AdminPermission.VIEW_OVERVIEW, "نظرة عامة", "Overview", Icons.Default.Dashboard),
+    USERS(1, AdminPermission.MANAGE_USERS, "المستخدمون", "Users", Icons.Default.Group),
+    GAMES(2, AdminPermission.MANAGE_GAMES, "إدارة الألعاب", "Games", Icons.Default.SportsEsports),
+    GAME_SETTINGS(3, AdminPermission.MANAGE_GAME_DEEP_SETTINGS, "إعدادات لعبة", "Game Settings", Icons.Default.Tune),
+    LUCK(4, AdminPermission.MANAGE_LUCK, "أنشطة الحظ", "Luck Engine", Icons.Default.Casino),
+    ECONOMY(5, AdminPermission.MANAGE_WALLET_ECONOMY, "الاقتصاد والمحفظة", "Economy", Icons.Default.AccountBalanceWallet),
+    PACKAGES(6, AdminPermission.MANAGE_PACKAGES, "باقات النقاط", "Packages", Icons.Default.Inventory2),
+    REFERRALS(7, AdminPermission.MANAGE_REFERRALS, "الإحالات", "Referrals", Icons.Default.GroupAdd),
+    REWARDS(8, AdminPermission.MANAGE_REWARDS, "المكافآت", "Rewards", Icons.Default.CardGiftcard),
+    PROMOS(9, AdminPermission.MANAGE_PROMOS, "الحملات", "Campaigns", Icons.Default.Campaign),
+    MEDIA(10, AdminPermission.MANAGE_MEDIA, "مكتبة الصور", "Media", Icons.Default.PhotoLibrary),
+    CMS(11, AdminPermission.MANAGE_CMS, "إدارة الواجهة", "Interface CMS", Icons.Default.ViewQuilt),
+    TRANSACTIONS(12, AdminPermission.VIEW_TRANSACTIONS, "المعاملات", "Transactions", Icons.Default.ReceiptLong),
+    REPORTS(13, AdminPermission.VIEW_REPORTS, "التقارير", "Reports", Icons.Default.Assessment),
+    SECURITY(14, AdminPermission.MANAGE_SECURITY, "الأمان والصلاحيات", "Security", Icons.Default.Security),
+    AUDIT_LOGS(15, AdminPermission.VIEW_AUDIT_LOGS, "سجل التدقيق", "Audit Logs", Icons.Default.FactCheck),
+    ARSENAL(16, AdminPermission.MANAGE_GAME_DEEP_SETTINGS, "الترسانة والمعدات", "Arsenal & Gear", Icons.Default.MilitaryTech)
+}
 
 @Composable
 fun AdminDashboardScreen(
     state: ClubUiState,
+    actions: V2ViewModelActions,
+    onRevokeSession: (String) -> Unit,
     onExitAdminRole: () -> Unit,
-    onToggleGame: (GameCatalogItem) -> Unit,
-    onUpdateGameFees: (GameCatalogItem, Int, Int) -> Unit,
-    onUpsertUpgrade: (UpgradeItem, Int, Boolean) -> Unit,
-    onUpsertQuestion: (BrainQuestion) -> Unit,
-    onDeleteQuestion: (String) -> Unit,
-    onSaveEconomy: (EconomyConfig) -> Unit,
-    onReviewShamCash: (String, Boolean) -> Unit,
-    onAdjustBalance: (Int, String) -> Unit,
-    onUpsertPackage: (PointPackage) -> Unit,
-    onToggleSuspendPlayer: (PlayerAccount) -> Unit,
-    onUpsertPromo: (PromoBanner) -> Unit,
-    onCreateTournament: (TournamentItem) -> Unit,
-    onPublishTournamentWinner: (String, String) -> Unit,
-    onUpsertMission: (MissionItem) -> Unit,
+    onClearBackupPreview: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val s = LocalStrings.current
     val lang = state.language
     val role = state.activeAdminRole
+    val session = state.activeAdminSession
 
-    // Role-based permissions check
-    if (role == AdminRole.NONE) {
+    if (session == null || session.revoked || role == AdminRole.NONE) {
         EsportsScreenBackground {
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(24.dp).testTag("admin_access_denied")) {
                 SubScreenTopBar(title = s.adminPortal, onBack = onBack)
                 GlassCard(accentColor = CrimsonAlert) {
-                    Text("Access Denied — Authenticate via Profile Admin Portal", color = CrimsonAlert)
+                    Text(
+                        text = if (lang == AppLanguage.AR)
+                            "تم رفض الوصول: هذه المنطقة محمية وتتطلب جلسة مشغل مصرح بها."
+                        else
+                            "Access Denied: Protected operator route requires verified Admin session.",
+                        color = CrimsonAlert,
+                        style = MaterialTheme.typography.titleMedium
+                    )
                 }
             }
         }
         return
     }
 
-    val availableTabs = remember(role) {
-        buildList {
-            add(0 to s.adminOverview)
-            if (role == AdminRole.SUPER_ADMIN || role == AdminRole.ADMIN) {
-                add(1 to s.adminGames)
-                add(2 to s.adminQuestions)
-                add(4 to s.adminPlayers)
-            }
-            if (role == AdminRole.SUPER_ADMIN) {
-                add(3 to s.adminEconomy)
-            }
-            add(5 to s.adminPromos)
-            add(6 to s.adminAuditLog)
-        }
+    val visibleModules = remember(role) {
+        AdminModule.entries.filter { AdminPermissionMatrix.hasPermission(role, it.permission) }
     }
-    var selectedTab by remember(role) { mutableIntStateOf(availableTabs.first().first) }
+    var selectedModule by remember(role) { mutableStateOf(visibleModules.firstOrNull() ?: AdminModule.OVERVIEW) }
 
-    EsportsScreenBackground {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().testTag("admin_dashboard_screen")) {
-            SubScreenTopBar(
-                title = s.adminDashboardTitle,
-                subtitle = if (lang == AppLanguage.AR) role.titleAr else role.titleEn,
-                onBack = onBack,
-                trailing = {
-                    IconButton(onClick = {
-                        onExitAdminRole()
-                        onBack()
-                    }) {
-                        Icon(Icons.Default.Logout, contentDescription = "Exit Admin", tint = CrimsonAlert)
-                    }
-                }
-            )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        EsportsScreenBackground {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .testTag("admin_dashboard_screen")
             ) {
-                items(availableTabs) { (tabId, label) ->
-                    FilterChip(
-                        selected = selectedTab == tabId,
-                        onClick = { selectedTab = tabId },
-                        label = { Text(label) },
-                        modifier = Modifier.testTag("admin_tab_$tabId")
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            when (selectedTab) {
-                0 -> AdminOverviewPanel(state = state)
-                1 -> AdminGamesAndUpgradesPanel(
-                    state = state,
-                    onToggleGame = onToggleGame,
-                    onUpdateGameFees = onUpdateGameFees,
-                    onUpsertUpgrade = onUpsertUpgrade
-                )
-                2 -> AdminQuestionBankPanel(
-                    state = state,
-                    onUpsertQuestion = onUpsertQuestion,
-                    onDeleteQuestion = onDeleteQuestion
-                )
-                3 -> AdminEconomyPanel(
-                    state = state,
-                    onSaveEconomy = onSaveEconomy,
-                    onReviewShamCash = onReviewShamCash,
-                    onAdjustBalance = onAdjustBalance,
-                    onUpsertPackage = onUpsertPackage
-                )
-                4 -> AdminPlayersPanel(
-                    state = state,
-                    onToggleSuspendPlayer = onToggleSuspendPlayer
-                )
-                5 -> AdminPromosAndTournamentsPanel(
-                    state = state,
-                    onUpsertPromo = onUpsertPromo,
-                    onCreateTournament = onCreateTournament,
-                    onPublishTournamentWinner = onPublishTournamentWinner,
-                    onUpsertMission = onUpsertMission
-                )
-                6 -> AdminAuditLogPanel(state = state)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminOverviewPanel(state: ClubUiState) {
-    val s = LocalStrings.current
-    val lang = state.language
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                KpiCard("Users", "${state.allPlayers.size}", ElectricBlue, Modifier.weight(1f))
-                KpiCard("Matches", "${state.matchHistory.size}", ElectricPurpleGlow, Modifier.weight(1f))
-                KpiCard("Games", "${state.games.count { it.enabled }}/${state.games.size}", EmeraldWin, Modifier.weight(1f))
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                KpiCard("Points Issued", "${state.wallet.totalEarned}", AmberGold, Modifier.weight(1f))
-                KpiCard("Platform 25%", "${state.wallet.platformCommissionPool}", ElectricCyan, Modifier.weight(1f))
-                KpiCard("Health", "100% OK", EmeraldWin, Modifier.weight(1f))
-            }
-        }
-        item {
-            GlassCard(accentColor = ElectricCyan) {
-                Text("Active Tournaments: ${state.tournaments.size} • Active Promos: ${state.promoBanners.count { it.active }}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                Text("Questions in Bank: ${state.questions.size} • Sham Cash: ${if (state.economyConfig.shamCashEnabled) "SANDBOX" else "DISABLED"}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        item {
-            Text(s.txLedgerTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-        }
-        items(state.transactions.take(6), key = { it.id }) { tx ->
-            GlassCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLanguage.AR) tx.descriptionAr else tx.descriptionEn, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
-                        Text("${tx.txRef} • ${tx.status.name}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                SubScreenTopBar(
+                    title = s.adminDashboardTitle,
+                    subtitle = "${if (lang == AppLanguage.AR) role.titleAr else role.titleEn} • ${session.id}",
+                    onBack = onBack,
+                    trailing = {
+                        IconButton(
+                            onClick = {
+                                onExitAdminRole()
+                                onBack()
+                            },
+                            modifier = Modifier.size(48.dp).testTag("admin_logout_btn")
+                        ) {
+                            Icon(Icons.Default.Logout, contentDescription = "Exit Admin", tint = CrimsonAlert)
+                        }
                     }
-                    Text("${tx.amount}", color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
-                }
-            }
-        }
-    }
-}
+                )
 
-@Composable
-private fun KpiCard(title: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
-    GlassCard(accentColor = color, modifier = modifier) {
-        Text(title, style = MaterialTheme.typography.labelSmall, color = MutedSlate, maxLines = 1)
-        Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.titleLarge, color = color, maxLines = 1)
-    }
-}
-
-@Composable
-private fun AdminAuditLogPanel(state: ClubUiState) {
-    val lang = state.language
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(state.auditLogs, key = { it.id }) { log ->
-            GlassCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StatusBadge(log.actorRole.name, ElectricCyan)
-                    Text(log.actorName, style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                if (!isWide) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(visibleModules, key = { it.id }) { mod ->
+                            FilterChip(
+                                selected = selectedModule == mod,
+                                onClick = { selectedModule = mod },
+                                leadingIcon = { Icon(mod.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text(if (lang == AppLanguage.AR) mod.titleAr else mod.titleEn, maxLines = 1) },
+                                modifier = Modifier.testTag("admin_tab_${mod.id}")
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(if (lang == AppLanguage.AR) log.actionAr else log.actionEn, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
-                Text("Target: ${log.targetId}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (isWide) {
+                        NavigationRail(
+                            containerColor = DeepNavySurface,
+                            contentColor = PureWhite,
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        ) {
+                            visibleModules.forEach { mod ->
+                                NavigationRailItem(
+                                    selected = selectedModule == mod,
+                                    onClick = { selectedModule = mod },
+                                    icon = { Icon(mod.icon, contentDescription = mod.titleEn) },
+                                    label = { Text(if (lang == AppLanguage.AR) mod.titleAr else mod.titleEn, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        when (selectedModule) {
+                            AdminModule.OVERVIEW -> AdminOverviewModule(state)
+                            AdminModule.USERS -> AdminUsersModule(state, actions)
+                            AdminModule.GAMES -> AdminGamesModule(state, actions)
+                            AdminModule.GAME_SETTINGS -> AdminIndividualGameSettingsModule(state, actions)
+                            AdminModule.LUCK -> AdminLuckActivitiesModule(state, actions)
+                            AdminModule.ECONOMY -> AdminWalletEconomyModule(state, actions)
+                            AdminModule.PACKAGES -> AdminPackagesModule(state, actions)
+                            AdminModule.REFERRALS -> AdminReferralsModule(state, actions)
+                            AdminModule.REWARDS -> AdminRewardsModule(state, actions)
+                            AdminModule.PROMOS -> AdminPromosModule(state, actions)
+                            AdminModule.MEDIA -> AdminMediaLibraryModule(state, actions)
+                            AdminModule.CMS -> AdminHomepageCmsModule(state, actions)
+                            AdminModule.TRANSACTIONS -> AdminTransactionsModule(state)
+                            AdminModule.REPORTS -> AdminReportsModule(state, actions, onClearBackupPreview)
+                            AdminModule.SECURITY -> AdminSecurityModule(state, actions, onRevokeSession)
+                            AdminModule.AUDIT_LOGS -> AdminAuditLogsModule(state)
+                            AdminModule.ARSENAL -> AdminNextGenGearModule(state, actions)
+                        }
+                    }
+                }
             }
         }
     }

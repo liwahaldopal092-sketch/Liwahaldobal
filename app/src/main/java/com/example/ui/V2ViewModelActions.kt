@@ -1,0 +1,266 @@
+package com.example.ui
+
+import android.net.Uri
+import com.example.AppContainer
+import com.example.domain.model.*
+import com.example.i18n.AppLanguage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+class V2ViewModelActions(
+    private val container: AppContainer,
+    private val scope: CoroutineScope,
+    private val stateProvider: () -> ClubUiState,
+    private val statusBanner: MutableStateFlow<String?>,
+    private val backupPreview: MutableStateFlow<String?>
+) {
+    private fun token(): String = stateProvider().activeAdminSession?.token.orEmpty()
+    private fun actorName(): String {
+        val st = stateProvider()
+        val adminId = st.activeAdminSession?.userId
+        return st.allPlayers.firstOrNull { it.id == adminId }?.username
+            ?: st.activeAdminRole.titleEn
+    }
+    private fun actorRole(): AdminRole = stateProvider().activeAdminRole
+    private fun isAr(): Boolean = stateProvider().language == AppLanguage.AR
+
+    private fun handleResult(res: Result<*>, okAr: String, okEn: String, targetId: String? = null) {
+        res.onSuccess {
+            statusBanner.value = if (isAr()) okAr else okEn
+            if (targetId != null) {
+                scope.launch {
+                    container.adminRepository.logAdminAction(
+                        actorName = actorName(),
+                        actorRole = actorRole(),
+                        actionAr = okAr,
+                        actionEn = okEn,
+                        targetId = targetId
+                    )
+                }
+            }
+        }.onFailure { err ->
+            statusBanner.value = err.message ?: "Action failed"
+        }
+    }
+
+    // --- Game Config & Independent Center ---
+    fun toggleGame(game: GameCatalogItem) {
+        scope.launch {
+            val updated = game.copy(enabled = !game.enabled)
+            val res = container.gameCatalogRepository.updateGameConfig(token(), updated)
+            handleResult(res, "${if (updated.enabled) "تفعيل" else "تعطيل"} ${game.titleAr}", "${if (updated.enabled) "Enabled" else "Disabled"} ${game.titleEn}", game.id.code)
+        }
+    }
+
+    fun updateDetailedGame(game: GameCatalogItem) {
+        scope.launch {
+            val res = container.gameCatalogRepository.updateGameConfig(token(), game)
+            handleResult(res, "حفظ إعدادات ${game.titleAr}", "Saved settings for ${game.titleEn}", game.id.code)
+        }
+    }
+
+    fun upsertUpgrade(upgrade: UpgradeItem) {
+        scope.launch {
+            val res = container.gameCatalogRepository.upsertUpgradeConfig(token(), upgrade)
+            handleResult(res, "تحديث عنصر ${upgrade.nameAr}", "Updated item ${upgrade.nameEn}", upgrade.id)
+        }
+    }
+
+    fun deleteUpgrade(upgradeId: String) {
+        scope.launch {
+            val res = container.gameCatalogRepository.deleteUpgradeConfig(token(), upgradeId)
+            handleResult(res, "حذف عنصر من الترسانة", "Deleted arsenal item", upgradeId)
+        }
+    }
+
+    fun toggleEqualEquipmentMode(game: GameCatalogItem) {
+        scope.launch {
+            val updated = game.copy(equalEquipmentMode = !game.equalEquipmentMode)
+            val res = container.gameCatalogRepository.updateGameConfig(token(), updated)
+            handleResult(
+                res,
+                if (updated.equalEquipmentMode) "تفعيل وضع المعدات المتكافئة: ${game.titleAr}" else "إلغاء المعدات المتكافئة: ${game.titleAr}",
+                if (updated.equalEquipmentMode) "Enabled Equal-Equipment Mode: ${game.titleEn}" else "Disabled Equal-Equipment Mode: ${game.titleEn}",
+                game.id.code
+            )
+        }
+    }
+
+    fun upsertBot(bot: BotProfile) {
+        scope.launch {
+            val res = container.userRepository.upsertBotProfile(token(), bot)
+            handleResult(res, "تحديث روبوت ${bot.nameAr}", "Updated bot ${bot.nameEn}", bot.id)
+        }
+    }
+
+    fun upsertQuestion(question: BrainQuestion) {
+        scope.launch {
+            val res = container.gameCatalogRepository.upsertQuestion(token(), question)
+            handleResult(res, "حفظ سؤال (${question.category.name})", "Saved question (${question.category.name})", question.id)
+        }
+    }
+
+    fun deleteQuestion(questionId: String) {
+        scope.launch {
+            val res = container.gameCatalogRepository.deleteQuestion(token(), questionId)
+            handleResult(res, "حذف سؤال من البنك", "Deleted question", questionId)
+        }
+    }
+
+    // --- Luck Engine Management ---
+    fun updateLuckConfig(config: LuckActivityConfig) {
+        scope.launch {
+            val res = container.luckRepository.updateLuckConfig(token(), config)
+            handleResult(res, "تحديث إعدادات حظ ${config.titleAr}", "Updated luck config ${config.titleEn}", config.gameId.code)
+        }
+    }
+
+    fun replaceLuckTiers(gameId: GameId, tiers: List<LuckPrizeTier>, onResult: (Result<Unit>) -> Unit = {}) {
+        scope.launch {
+            val res = container.luckRepository.replaceLuckPrizeTiers(token(), gameId, tiers)
+            handleResult(res, "حفظ جدول الاحتمالات 100% لـ ${gameId.code}", "Saved 100% probability table for ${gameId.code}", gameId.code)
+            onResult(res)
+        }
+    }
+
+    // --- Economy, Packages, Wallet, Referrals, Players ---
+    fun saveEconomy(config: EconomyConfig) {
+        scope.launch {
+            val res = container.adminRepository.updateEconomyConfig(token(), config)
+            handleResult(res, "حفظ إعدادات الاقتصاد", "Saved economy configuration", "global_economy")
+        }
+    }
+
+    fun reviewShamCash(txId: String, approve: Boolean) {
+        scope.launch {
+            val res = container.walletRepository.reviewShamCashTransaction(token(), txId, approve)
+            handleResult(res, if (approve) "اعتماد طلب التحقق" else "رفض طلب التحقق", if (approve) "Approved verification" else "Rejected verification", txId)
+        }
+    }
+
+    fun adjustBalance(playerId: String, category: PointCategory, delta: Int, reason: String) {
+        scope.launch {
+            val res = container.walletRepository.adminAdjustBalance(
+                token(), playerId, category, delta,
+                "تعديل إداري (${category.titleAr}): $reason",
+                "Admin adjustment (${category.titleEn}): $reason"
+            )
+            handleResult(res, "تعديل رصيد $delta نقطة", "Adjusted balance by $delta pts", playerId)
+        }
+    }
+
+    fun upsertPackage(pkg: PointPackage) {
+        scope.launch {
+            val res = container.walletRepository.upsertPackage(token(), pkg)
+            handleResult(res, "حفظ باقة ${pkg.titleAr}", "Saved package ${pkg.titleEn}", pkg.id)
+        }
+    }
+
+    fun deletePackage(pkgId: String) {
+        scope.launch {
+            val res = container.walletRepository.deletePackage(token(), pkgId)
+            handleResult(res, "حذف الباقة", "Deleted package", pkgId)
+        }
+    }
+
+    fun setPlayerStatus(player: PlayerAccount, status: AccountStatus) {
+        scope.launch {
+            val res = container.userRepository.setPlayerAccountStatus(token(), player.id, status)
+            handleResult(res, "تغيير حالة ${player.username} إلى ${status.titleAr}", "Updated ${player.username} status to ${status.name}", player.id)
+        }
+    }
+
+    fun assignRole(player: PlayerAccount, role: AdminRole) {
+        scope.launch {
+            val res = container.userRepository.assignAdminRole(token(), player.id, role)
+            handleResult(res, "تحديث صلاحية ${player.username} إلى ${role.titleAr}", "Updated ${player.username} role to ${role.titleEn}", player.id)
+        }
+    }
+
+    fun updateReferralConfig(config: ReferralConfig) {
+        scope.launch {
+            val res = container.referralRepository.updateReferralConfig(token(), config)
+            handleResult(res, "تحديث إعدادات نظام الإحالة", "Updated referral configuration", "global_referral")
+        }
+    }
+
+    // --- CMS, Promos, Media, Missions, Tournaments, Backup ---
+    fun upsertPromo(banner: PromoBanner) {
+        scope.launch {
+            val res = container.adminRepository.upsertPromoBanner(token(), banner)
+            handleResult(res, "حفظ الحملة: ${banner.titleAr}", "Saved campaign: ${banner.titleEn}", banner.id)
+        }
+    }
+
+    fun deletePromo(bannerId: String) {
+        scope.launch {
+            val res = container.adminRepository.deletePromoBanner(token(), bannerId)
+            handleResult(res, "حذف الحملة", "Deleted campaign", bannerId)
+        }
+    }
+
+    fun upsertCmsSection(section: CmsSection) {
+        scope.launch {
+            val res = container.cmsRepository.upsertCmsSection(token(), section)
+            handleResult(res, "تحديث قسم الواجهة: ${section.titleAr}", "Updated interface section: ${section.titleEn}", section.id)
+        }
+    }
+
+    fun moveCmsSection(sectionId: String, delta: Int) {
+        scope.launch {
+            val res = container.cmsRepository.moveCmsSection(token(), sectionId, delta)
+            if (res.isFailure) statusBanner.value = res.exceptionOrNull()?.message
+        }
+    }
+
+    fun deleteCmsSection(sectionId: String) {
+        scope.launch {
+            val res = container.cmsRepository.deleteCmsSection(token(), sectionId)
+            handleResult(res, "حذف قسم الواجهة", "Deleted interface section", sectionId)
+        }
+    }
+
+    fun importAdminMedia(uri: Uri, titleAr: String, titleEn: String, placement: MediaPlacement, targetId: String) {
+        scope.launch {
+            val res = container.cmsRepository.importMediaFromUri(token(), false, uri, titleAr, titleEn, placement, targetId)
+            handleResult(res, "تم رفع وحفظ الصورة بنجاح", "Media uploaded & saved", targetId.ifBlank { "media" })
+        }
+    }
+
+    fun deleteMedia(mediaId: String) {
+        scope.launch {
+            val res = container.cmsRepository.deleteMediaAsset(token(), mediaId)
+            handleResult(res, "حذف الوسائط", "Deleted media asset", mediaId)
+        }
+    }
+
+    fun upsertTournament(tournament: TournamentItem) {
+        scope.launch {
+            val res = container.tournamentRepository.upsertTournament(token(), tournament)
+            handleResult(res, "حفظ البطولة: ${tournament.titleAr}", "Saved tournament: ${tournament.titleEn}", tournament.id)
+        }
+    }
+
+    fun publishTournamentWinner(tournamentId: String, winner: String) {
+        scope.launch {
+            val res = container.tournamentRepository.publishTournamentWinner(token(), tournamentId, winner)
+            handleResult(res, "اعتماد الفائز: $winner", "Published winner: $winner", tournamentId)
+        }
+    }
+
+    fun upsertMission(mission: MissionItem) {
+        scope.launch {
+            val res = container.rewardsRepository.upsertMission(token(), mission)
+            handleResult(res, "تحديث المهمة: ${mission.titleAr}", "Updated mission: ${mission.titleEn}", mission.id)
+        }
+    }
+
+    fun exportBackup() {
+        scope.launch {
+            container.adminRepository.exportBackupJson(token())
+                .onSuccess { backupPreview.value = it }
+                .onFailure { statusBanner.value = it.message }
+        }
+    }
+}

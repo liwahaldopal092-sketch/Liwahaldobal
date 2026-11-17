@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import com.example.domain.model.*
+import com.example.domain.security.PasswordHasher
 
 object SeedData {
 
@@ -13,237 +14,250 @@ object SeedData {
         BotProfile("bot_apex", "روبوت-أبيكس (خبير)", "Bot-Apex (Expert)", "B6", 25, 2120, BotDifficulty.EXPERT, GameId.BRAIN_DUEL, 120, 19)
     )
 
+    private fun hashedPlayer(
+        id: String,
+        username: String,
+        displayNameAr: String,
+        displayNameEn: String,
+        avatarTag: String,
+        level: Int,
+        xp: Int,
+        elo: Int,
+        wins: Int,
+        losses: Int,
+        winStreak: Int,
+        lossStreak: Int,
+        isCurrentUser: Boolean = false,
+        email: String,
+        phone: String = "",
+        referralCode: String,
+        rawPassword: String,
+        rawRecoveryKey: String,
+        role: AdminRole = AdminRole.NONE,
+        badges: List<String> = emptyList(),
+        favoriteGame: GameId = GameId.BRAIN_DUEL
+    ): PlayerAccount {
+        val salt = PasswordHasher.generateSaltHex()
+        val hash = PasswordHasher.hashPassword(rawPassword, salt)
+        val recHash = PasswordHasher.sha256Hex(rawRecoveryKey.trim().uppercase())
+        val now = System.currentTimeMillis()
+        return PlayerAccount(
+            id = id, username = username, displayNameAr = displayNameAr, displayNameEn = displayNameEn,
+            avatarTag = avatarTag, level = level, xp = xp, eloRating = elo, wins = wins, losses = losses,
+            winStreak = winStreak, lossStreak = lossStreak, isCurrentUser = isCurrentUser, isDemoAccount = false,
+            isBot = false, isSuspended = false, adminRole = role, badges = badges, favoriteGame = favoriteGame,
+            email = email, phone = phone, accountStatus = AccountStatus.ACTIVE,
+            referralCode = referralCode, passwordHash = hash, passwordSalt = salt,
+            recoveryKeyHash = recHash, createdAt = now, lastLoginAt = now
+        )
+    }
+
     fun initialPlayers(): List<PlayerAccount> = listOf(
-        PlayerAccount(
-            id = "player_current",
-            username = "KareemX",
-            displayNameAr = "كريم إكس (حساب تجريبي)",
-            displayNameEn = "KareemX (Demo)",
-            avatarTag = "KX",
-            level = 12,
-            xp = 2450,
-            eloRating = 1460,
-            wins = 28,
-            losses = 11,
-            winStreak = 4,
-            lossStreak = 0,
-            isCurrentUser = true,
-            isDemoAccount = true,
-            badges = listOf("Brain Tactician", "Tank Commander", "Early Challenger"),
+        hashedPlayer(
+            id = "player_current", username = "KareemX", displayNameAr = "كريم إكس", displayNameEn = "KareemX",
+            avatarTag = "KX", level = 12, xp = 2450, elo = 1460, wins = 28, losses = 11, winStreak = 4, lossStreak = 0,
+            isCurrentUser = true, email = "kareem@1v1club.local", phone = "+963900001001",
+            referralCode = "1V1-KAR2026", rawPassword = "1v1player", rawRecoveryKey = "1V1-KARE-EM26",
+            role = AdminRole.NONE, badges = listOf("Brain Tactician", "Tank Commander", "Early Challenger"),
             favoriteGame = GameId.BRAIN_DUEL
         ),
-        PlayerAccount("demo_1", "Tariq_GM", "طارق غراند", "Tariq_GM", "TG", 29, 8900, 2340, 142, 24, 9, 0, badges = listOf("Grandmaster S1", "100 Wins"), favoriteGame = GameId.BRAIN_DUEL),
-        PlayerAccount("demo_2", "LinaPulse", "لينا بالس", "LinaPulse", "LP", 24, 6400, 2060, 98, 29, 5, 0, badges = listOf("Reflex Queen"), favoriteGame = GameId.ARENA_FIGHT),
-        PlayerAccount("demo_3", "OmarTank", "عمر تانك", "OmarTank", "OT", 21, 5200, 1840, 81, 31, 3, 0, badges = listOf("Armor Ace"), favoriteGame = GameId.TANK_BATTLE),
-        PlayerAccount("demo_4", "ZaidOrbit", "زيد أوربت", "ZaidOrbit", "ZO", 18, 4100, 1660, 64, 33, 2, 0, badges = listOf("Rocket Pilot"), favoriteGame = GameId.ROCKET_DUEL),
-        PlayerAccount("demo_5", "NourLogic", "نور لوجيك", "NourLogic", "NL", 15, 3200, 1520, 52, 28, 0, 1, badges = listOf("Math Master"), favoriteGame = GameId.BRAIN_DUEL),
-        PlayerAccount("demo_6", "RamiShadow", "رامي شادو", "RamiShadow", "RS", 13, 2700, 1380, 39, 30, 1, 0, badges = listOf("Arena Duelist"), favoriteGame = GameId.ARENA_FIGHT),
-        PlayerAccount("demo_7", "HudaSpark", "هدى سبارك", "HudaSpark", "HS", 9, 1700, 1180, 21, 25, 0, 2, badges = listOf("Rising Star"), favoriteGame = GameId.NUMBER_DRAW)
+        hashedPlayer(
+            id = "demo_1", username = "Tariq_GM", displayNameAr = "طارق غراند", displayNameEn = "Tariq_GM",
+            avatarTag = "TG", level = 29, xp = 8900, elo = 2340, wins = 142, losses = 24, winStreak = 9, lossStreak = 0,
+            email = "tariq@1v1club.local", referralCode = "1V1-TRQ2340", rawPassword = "1v1player", rawRecoveryKey = "1V1-TRQG-M234",
+            badges = listOf("Grandmaster S1", "100 Wins"), favoriteGame = GameId.BRAIN_DUEL
+        ),
+        hashedPlayer(
+            id = "demo_2", username = "LinaPulse", displayNameAr = "لينا بالس", displayNameEn = "LinaPulse",
+            avatarTag = "LP", level = 24, xp = 6400, elo = 2060, wins = 98, losses = 29, winStreak = 5, lossStreak = 0,
+            email = "lina@1v1club.local", referralCode = "1V1-LIN2060", rawPassword = "1v1player", rawRecoveryKey = "1V1-LINA-2060",
+            badges = listOf("Reflex Queen"), favoriteGame = GameId.ARENA_FIGHT
+        ),
+        hashedPlayer(
+            id = "demo_3", username = "OmarTank", displayNameAr = "عمر تانك", displayNameEn = "OmarTank",
+            avatarTag = "OT", level = 21, xp = 5200, elo = 1840, wins = 81, losses = 31, winStreak = 3, lossStreak = 0,
+            email = "omar@1v1club.local", referralCode = "1V1-OMR1840", rawPassword = "1v1player", rawRecoveryKey = "1V1-OMAR-1840",
+            badges = listOf("Armor Ace"), favoriteGame = GameId.TANK_BATTLE
+        ),
+        hashedPlayer(
+            id = "demo_4", username = "ZaidOrbit", displayNameAr = "زيد أوربت", displayNameEn = "ZaidOrbit",
+            avatarTag = "ZO", level = 18, xp = 4100, elo = 1660, wins = 64, losses = 33, winStreak = 2, lossStreak = 0,
+            email = "zaid@1v1club.local", referralCode = "1V1-ZAD1660", rawPassword = "1v1player", rawRecoveryKey = "1V1-ZAID-1660",
+            badges = listOf("Rocket Pilot"), favoriteGame = GameId.ROCKET_DUEL
+        ),
+        hashedPlayer(
+            id = "demo_5", username = "NourLogic", displayNameAr = "نور لوجيك", displayNameEn = "NourLogic",
+            avatarTag = "NL", level = 15, xp = 3200, elo = 1520, wins = 52, losses = 28, winStreak = 0, lossStreak = 1,
+            email = "nour@1v1club.local", referralCode = "1V1-NOR1520", rawPassword = "1v1player", rawRecoveryKey = "1V1-NOUR-1520",
+            badges = listOf("Math Master"), favoriteGame = GameId.BRAIN_DUEL
+        ),
+        // Separated Administrative Operator Accounts (never active as default player)
+        hashedPlayer(
+            id = "admin_super", username = "RootCommander", displayNameAr = "المدير الأعلى للنظام", displayNameEn = "Root Commander",
+            avatarTag = "SA", level = 50, xp = 15000, elo = 2500, wins = 0, losses = 0, winStreak = 0, lossStreak = 0,
+            email = "superadmin@1v1club.local", phone = "+963900009999",
+            referralCode = "1V1-ROOT001", rawPassword = "1v1@SuperAdmin", rawRecoveryKey = "1V1-ROOT-9999",
+            role = AdminRole.SUPER_ADMIN, badges = listOf("System Architect")
+        ),
+        hashedPlayer(
+            id = "admin_ops", username = "OpsModerator", displayNameAr = "مشرف العمليات", displayNameEn = "Operations Admin",
+            avatarTag = "AD", level = 35, xp = 9500, elo = 1900, wins = 0, losses = 0, winStreak = 0, lossStreak = 0,
+            email = "admin@1v1club.local", phone = "+963900008888",
+            referralCode = "1V1-ADMN002", rawPassword = "1v1@AdminOps", rawRecoveryKey = "1V1-ADMN-8888",
+            role = AdminRole.ADMIN, badges = listOf("Arena Moderator")
+        ),
+        hashedPlayer(
+            id = "admin_cms", username = "ContentManager", displayNameAr = "مدير المحتوى والحملات", displayNameEn = "Content Manager",
+            avatarTag = "MG", level = 30, xp = 8000, elo = 1700, wins = 0, losses = 0, winStreak = 0, lossStreak = 0,
+            email = "manager@1v1club.local", phone = "+963900007777",
+            referralCode = "1V1-MGR0003", rawPassword = "1v1@ManagerCms", rawRecoveryKey = "1V1-MGRC-7777",
+            role = AdminRole.MANAGER, badges = listOf("CMS Curator")
+        )
     )
 
     fun initialGames(): List<GameCatalogItem> = listOf(
         GameCatalogItem(
-            id = GameId.BRAIN_DUEL,
-            titleAr = "مبارزة العقول القصوى",
-            titleEn = "ULTIMATE BRAIN DUEL",
-            subtitleAr = "اللعبة الرئيسية • 10 جولات",
-            subtitleEn = "Flagship • 10 Rounds",
+            id = GameId.BRAIN_DUEL, titleAr = "مبارزة العقول القصوى", titleEn = "ULTIMATE BRAIN DUEL",
+            subtitleAr = "اللعبة الرئيسية • 10 جولات", subtitleEn = "Flagship • 10 Rounds",
             descAr = "مواجهة ذهنية من 10 جولات عبر 5 فئات: الذاكرة، الرياضيات، المنطق، الإدراك البصري، وردة الفعل.",
             descEn = "10-round flagship mind duel across Memory, Math, Logic, Vision, and Reflex with timed scoring.",
-            category = GameCategory.SKILL_DUEL,
-            featured = true,
-            entryFeeDemo = 100,
-            defaultRewardDemo = 150
+            category = GameCategory.SKILL_DUEL, featured = true, entryFeeDemo = 100, defaultRewardDemo = 150,
+            rulesAr = "10 جولات بأسئلة متعددة الفئات؛ كل إجابة أسرع تمنح نقاطاً أعلى. عمولة المنصة 25% تُحسب مرة واحدة على إجمالي الوعاء.",
+            rulesEn = "10 rounds across 5 cognitive categories. Faster accurate answers earn higher score. 25% platform fee applies once per match.",
+            difficultyLevel = 2, stagesCount = 5, roundsCount = 10, roundDurationSec = 14, minLevelRequired = 1,
+            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 1
         ),
         GameCatalogItem(
-            id = GameId.TANK_BATTLE,
-            titleAr = "معركة الدبابات",
-            titleEn = "TANK BATTLE",
-            subtitleAr = "قتال تكتيكي ثنائي الأبعاد",
-            subtitleEn = "2D Tactical Tank Arena",
+            id = GameId.TANK_BATTLE, titleAr = "معركة الدبابات", titleEn = "TANK BATTLE",
+            subtitleAr = "قتال تكتيكي ثنائي الأبعاد", subtitleEn = "2D Tactical Tank Arena",
             descAr = "قتال دبابات 1 ضد 1 مع خرائط متعددة، دروع، ذخائر خاصة، ومتجر تطويرات كامل.",
             descEn = "Top-down 2D tank duel with cover obstacles, armor, special shells, real-time or turn-based modes, and upgrade shop.",
-            category = GameCategory.SKILL_DUEL,
-            featured = true,
-            entryFeeDemo = 100,
-            defaultRewardDemo = 150
+            category = GameCategory.SKILL_DUEL, featured = true, entryFeeDemo = 100, defaultRewardDemo = 150,
+            rulesAr = "دمّر درع وصحة دبابة الخصم قبل انتهاء الوقت. التطويرات تزيد الدرع والسرعة والقوة.",
+            rulesEn = "Deplete opponent hull & armor before timer ends. Armory upgrades enhance armor, reload speed, and damage.",
+            difficultyLevel = 2, stagesCount = 3, roundsCount = 1, roundDurationSec = 75, minLevelRequired = 1,
+            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 2
         ),
         GameCatalogItem(
-            id = GameId.ARENA_FIGHT,
-            titleAr = "قتال الساحة",
-            titleEn = "ARENA FIGHT",
-            subtitleAr = "مبارزة قتالية مستقبلية",
-            subtitleEn = "Futuristic 1v1 Fighter",
+            id = GameId.ARENA_FIGHT, titleAr = "قتال الساحة", titleEn = "ARENA FIGHT",
+            subtitleAr = "مبارزة قتالية مستقبلية", subtitleEn = "Futuristic 1v1 Fighter",
             descAr = "اختر مقاتلك والساحة واستخدم الهجوم والدفاع والاندفاع والقدرات الخاصة لهزيمة خصمك.",
             descEn = "Select cyber duelists and arenas; chain strikes, blocks, dashes, and ultimate abilities.",
-            category = GameCategory.SKILL_DUEL,
-            featured = true,
-            entryFeeDemo = 100,
-            defaultRewardDemo = 150
+            category = GameCategory.SKILL_DUEL, featured = true, entryFeeDemo = 100, defaultRewardDemo = 150,
+            rulesAr = "اقترب من الخصم، صد الهجمات لتقليص الضرر، واشحن الطاقة لتفعيل الضربة القاضية.",
+            rulesEn = "Close distance, time blocks to mitigate strikes, and charge energy for your special ability.",
+            difficultyLevel = 3, stagesCount = 2, roundsCount = 3, roundDurationSec = 60, minLevelRequired = 1,
+            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 3
         ),
         GameCatalogItem(
-            id = GameId.ROCKET_DUEL,
-            titleAr = "مبارزة الصواريخ",
-            titleEn = "ROCKET DUEL",
-            subtitleAr = "قتال فضائي 1 ضد 1",
-            subtitleEn = "Orbital Interceptor Duel",
+            id = GameId.ROCKET_DUEL, titleAr = "مبارزة الصواريخ", titleEn = "ROCKET DUEL",
+            subtitleAr = "قتال فضائي 1 ضد 1", subtitleEn = "Orbital Interceptor Duel",
             descAr = "ناور بمركبتك الفضائية، أطلق الصواريخ الموجهة، وفعل دروع الطاقة في خرائط مدارية.",
             descEn = "Maneuver orbital interceptors, fire homing rockets, manage shield energy, and equip weapon upgrades.",
-            category = GameCategory.SKILL_DUEL,
-            featured = false,
-            entryFeeDemo = 100,
-            defaultRewardDemo = 150
+            category = GameCategory.SKILL_DUEL, featured = false, entryFeeDemo = 100, defaultRewardDemo = 150,
+            rulesAr = "وجّه الصواريخ المدارية وأدر طاقة الدرع للانتصار في المعركة الفضائية.",
+            rulesEn = "Pilot orbital interceptors, launch guided rockets, and manage shield energy.",
+            difficultyLevel = 3, stagesCount = 2, roundsCount = 1, roundDurationSec = 60, minLevelRequired = 2,
+            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 4
         ),
         GameCatalogItem(
-            id = GameId.NUMBER_DRAW,
-            titleAr = "سحب الأرقام (1–80)",
-            titleEn = "NUMBER DRAW (1–80)",
-            subtitleAr = "تحدي الأرقام التجريبي",
-            subtitleEn = "Free Demo Number Challenge",
-            descAr = "اختر 5 أرقام من 1 إلى 80 وقارن نتائجك مع سحب الخصم في وضع ترفيهي مجاني.",
-            descEn = "Pick 5 numbers from 1 to 80 against an AI draw. Free demo entertainment with configurable rules.",
-            category = GameCategory.CHANCE_DEMO,
-            featured = false,
-            supportsRanked = false,
-            supportsTournament = false,
-            supportsRealTime = false,
-            entryFeeDemo = 0,
-            defaultRewardDemo = 60,
-            isChanceDemoOnly = true
+            id = GameId.NUMBER_DRAW, titleAr = "سحب الأرقام (1–80)", titleEn = "NUMBER DRAW (1–80)",
+            subtitleAr = "تحدي الأرقام الموثق", subtitleEn = "Audited Number Challenge",
+            descAr = "اختر 5 أرقام من 1 إلى 80 مع نظام سحب شفاف واحتمالات معلنة.",
+            descEn = "Pick 5 numbers from 1 to 80 with published payout tiers and auditable randomization.",
+            category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
+            supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 60, isChanceDemoOnly = true,
+            rulesAr = "احتمالات الفوز منشورة ونتيجة كل محاولة مسجلة ببصمة تحقق.",
+            rulesEn = "Published odds and cryptographic digest verification recorded for every draw.",
+            difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 30, minLevelRequired = 1,
+            matchmakingTimeoutSec = 10, botsEnabled = false, sortOrder = 5
         ),
         GameCatalogItem(
-            id = GameId.SCRATCHY,
-            titleAr = "امسح واربح (Scratchy)",
-            titleEn = "SCRATCHY SCRATCHY",
-            subtitleAr = "بطاقات كشط رقمية مجانية",
-            subtitleEn = "Free Daily Scratch Cards",
-            descAr = "اكشط البطاقات الرقمية بتصاميم متعددة واكشف مكافآتك التجريبية اليومية.",
-            descEn = "Interactive touch-scratch digital foil cards with themed visuals, daily free cards, and demo rewards.",
-            category = GameCategory.CHANCE_DEMO,
-            featured = false,
-            supportsRanked = false,
-            supportsTournament = false,
-            supportsRealTime = false,
-            entryFeeDemo = 0,
-            defaultRewardDemo = 80,
-            isChanceDemoOnly = true
+            id = GameId.SCRATCHY, titleAr = "امسح واربح (Scratchy)", titleEn = "SCRATCHY SCRATCHY",
+            subtitleAr = "بطاقات كشط رقمية", subtitleEn = "Digital Scratch Cards",
+            descAr = "اكشط البطاقات الرقمية واكشف مكافآتك وفق جدول الاحتمالات المنشور.",
+            descEn = "Interactive foil scratch cards governed by transparent prize probability tiers.",
+            category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
+            supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 80, isChanceDemoOnly = true,
+            difficultyLevel = 1, stagesCount = 3, roundsCount = 1, roundDurationSec = 20, sortOrder = 6
         ),
         GameCatalogItem(
-            id = GameId.SPIN_WHEEL,
-            titleAr = "عجلة الحظ",
-            titleEn = "SPIN WHEEL",
-            subtitleAr = "عجلة مكافآت مجانية",
-            subtitleEn = "Free Daily Spin Wheel",
-            descAr = "عجلة متحركة بقطاعات قابلة للتخصيص وتوليد نتيجة مستقل وموثق عن الحركة البصرية.",
-            descEn = "Animated wheel with configurable segments; outcome is generated independently before animation.",
-            category = GameCategory.CHANCE_DEMO,
-            featured = false,
-            supportsRanked = false,
-            supportsTournament = false,
-            supportsRealTime = false,
-            entryFeeDemo = 0,
-            defaultRewardDemo = 100,
-            isChanceDemoOnly = true
+            id = GameId.SPIN_WHEEL, titleAr = "عجلة الحظ", titleEn = "SPIN WHEEL",
+            subtitleAr = "عجلة المكافآت الموثقة", subtitleEn = "Audited Spin Wheel",
+            descAr = "عجلة متحركة بقطاعات مخصصة من لوحة الإدارة وتوليد نتيجة مستقل قبل الحركة.",
+            descEn = "Admin-configurable wheel segments; outcome is selected by SecureRandom prior to wheel rotation.",
+            category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
+            supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 100, isChanceDemoOnly = true,
+            difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 15, sortOrder = 7
         ),
         GameCatalogItem(
-            id = GameId.LUCKY_777,
-            titleAr = "777 جاكبوت المحظوظ",
-            titleEn = "777 LUCKY JACKPOT",
-            subtitleAr = "بكرات 0–9 مستقلة ومجانية",
-            subtitleEn = "Independent 3-Reel Demo",
-            descAr = "لعبة مستقلة بثلاث بكرات أرقام (0–9) وتوليفات ثلاثية مع محاولات مجانية يومية.",
-            descEn = "Dedicated 3-reel 0–9 combination game with 777 theme, reward table, and daily free attempts.",
-            category = GameCategory.CHANCE_DEMO,
-            featured = false,
-            supportsRanked = false,
-            supportsTournament = false,
-            supportsRealTime = false,
-            entryFeeDemo = 0,
-            defaultRewardDemo = 150,
-            isChanceDemoOnly = true
+            id = GameId.LUCKY_777, titleAr = "777 جاكبوت المحظوظ", titleEn = "777 LUCKY JACKPOT",
+            subtitleAr = "بكرات 0–9 الموثقة", subtitleEn = "Audited 3-Reel Jackpot",
+            descAr = "لعبة مستقلة بثلاث بكرات أرقام (0–9) وجوائز واحتمالات مدققة ومعلنة.",
+            descEn = "3-reel 0–9 game driven by published prize tiers and immutable result logs.",
+            category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
+            supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 150, isChanceDemoOnly = true,
+            difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 15, sortOrder = 8
         )
     )
 
-    fun initialUpgrades(): List<UpgradeItem> = listOf(
-        // Tank Battle Upgrades & Skins
-        UpgradeItem("tank_aim", GameId.TANK_BATTLE, "جهاز التوجيه الليزري", "Laser Aim-Assist", "يزيد دقة التصويب واستقرار المدفع +12%", "Improves cannon lock-on precision +12%", "Targeting", 180, 1, 1, 3, "الدقة", "Accuracy", 12, "crosshair", owned = true, equipped = true),
-        UpgradeItem("tank_scope", GameId.TANK_BATTLE, "منظار المدى الحراري", "Thermal Long Scope", "يرفع سرعة القذيفة ومدى الرؤية +15%", "Increases projectile velocity & range +15%", "Scope", 260, 4, 0, 3, "المدى", "Range", 15, "visibility", owned = false, equipped = false),
-        UpgradeItem("tank_reload", GameId.TANK_BATTLE, "ملقم آلي فائق", "Hyper Auto-Loader", "يقلص زمن إعادة التلقيم بنسبة 25%", "Reduces shell reload cooldown by 25%", "Reload", 320, 6, 0, 3, "سرعة التلقيم", "Reload Speed", 25, "speed", owned = false, equipped = false),
-        UpgradeItem("tank_armor", GameId.TANK_BATTLE, "دروع تيتانيوم مركبة", "Composite Titanium Armor", "يضيف +40 نقطة درع أمامي", "Adds +40 bonus hull armor", "Armor", 300, 5, 0, 3, "الدرع", "Armor", 40, "shield", owned = false, equipped = false),
-        UpgradeItem("tank_engine", GameId.TANK_BATTLE, "محرك توربيني مزدوج", "Twin-Turbo Engine", "يعزز سرعة المناورة والحركة +20%", "Boosts tank movement speed +20%", "Engine", 240, 3, 0, 3, "السرعة", "Speed", 20, "bolt", owned = false, equipped = false),
-        UpgradeItem("tank_plasma", GameId.TANK_BATTLE, "قذائف البلازما الخارقة", "Plasma AP Shells", "ضرر إضافي +12 لكل إصابة مباشرة", "Deals +12 bonus damage per direct hit", "Projectile", 420, 8, 0, 3, "الضرر", "Damage", 12, "flare", owned = false, equipped = false),
-        UpgradeItem("tank_skin_cyber", GameId.TANK_BATTLE, "مظهر النيون السيبراني", "Neon Cyber Tank Skin", "هيكل أزرق كهربائي مع توهج بنفسجي", "Electric blue chassis with purple trails", "Skin", 350, 1, 1, 1, "مظهر بصري", "Visual FX", 10, "palette", owned = true, equipped = false, isSkin = true),
-        UpgradeItem("tank_skin_obsidian", GameId.TANK_BATTLE, "مظهر الأوبسيديان الملكي", "Obsidian Apex Skin", "طلاء كربوني أسود مع هالة ذهبية", "Carbon stealth hull with gold muzzle flash", "Skin", 500, 10, 0, 1, "مظهر نادر", "Mythic FX", 20, "palette", owned = false, equipped = false, isSkin = true),
-        // Arena Fight Upgrades & Skins
-        UpgradeItem("arena_blade", GameId.ARENA_FIGHT, "نصل الطاقة المزدوج", "Dual Energy Blade", "يزيد ضرر الضربات القتالية +10", "Increases strike damage +10", "Weapon", 220, 1, 1, 3, "الهجوم", "Attack", 10, "swords", owned = true, equipped = true),
-        UpgradeItem("arena_aegis", GameId.ARENA_FIGHT, "درع النانو التفاعلي", "Reactive Nano Aegis", "يمتص 35% إضافية عند الصد", "Absorbs 35% extra damage while blocking", "Defense", 280, 4, 0, 3, "الدفاع", "Defense", 35, "shield", owned = false, equipped = false),
-        UpgradeItem("arena_skin_volt", GameId.ARENA_FIGHT, "زي فولت البنفسجي", "Volt Phantom Skin", "زي قتالي مضيء بتأثيرات برق", "Electric purple cyber-suit aura", "Skin", 380, 1, 0, 1, "مظهر قتالي", "Aura FX", 15, "palette", owned = false, equipped = false, isSkin = true),
-        // Rocket Duel Upgrades & Skins
-        UpgradeItem("rocket_thruster", GameId.ROCKET_DUEL, "دافعات الأيون السريعة", "Ion Thruster Array", "مناورة أسرع +22% في المدار", "Faster orbital maneuvering +22%", "Thruster", 250, 1, 1, 3, "المناورة", "Agility", 22, "rocket", owned = true, equipped = true),
-        UpgradeItem("rocket_warhead", GameId.ROCKET_DUEL, "رأس حربي موجه", "Guided Hyper-Warhead", "يزيد ضرر الصاروخ +15", "Increases rocket blast damage +15", "Weapon", 340, 5, 0, 3, "القوة", "Power", 15, "flare", owned = false, equipped = false),
-        UpgradeItem("rocket_skin_nova", GameId.ROCKET_DUEL, "طلاء النجم الأزرق", "Blue Nova Hull", "هيكل كوني بتأثير شراري أزرق", "Blue starlight thruster trail", "Skin", 300, 1, 0, 1, "مظهر مركبة", "Trail FX", 10, "palette", owned = false, equipped = false, isSkin = true)
-    )
+    fun initialUpgrades(): List<UpgradeItem> = SeedDataNextGen.initialUpgrades()
 
     fun initialBrainQuestions(): List<BrainQuestion> = listOf(
-        // MEMORY (5+)
         BrainQuestion("q_mem_1", BrainCategory.MEMORY, 1, 14, "احفظ تسلسل الرموز ثم اختره بالترتيب الصحيح:", "Memorize the code sequence and pick the exact match:", listOf("7 - 3 - 9 - 2", "7 - 9 - 3 - 2", "3 - 7 - 9 - 2", "7 - 3 - 2 - 9"), listOf("7 - 3 - 9 - 2", "7 - 9 - 3 - 2", "3 - 7 - 9 - 2", "7 - 3 - 2 - 9"), 0, "التسلسل الظاهر كان 7 ثم 3 ثم 9 ثم 2.", "The flashed sequence was 7 - 3 - 9 - 2.", visualHint = "7 • 3 • 9 • 2"),
         BrainQuestion("q_mem_2", BrainCategory.MEMORY, 2, 14, "تذكر ترتيب الألوان الكهربائية المعروضة:", "Recall the exact sequence of cyber nodes:", listOf("بنفسجي - أزرق - ذهبي - أخضر", "أزرق - بنفسجي - ذهبي - أخضر", "بنفسجي - ذهبي - أزرق - أخضر", "أخضر - أزرق - بنفسجي - ذهبي"), listOf("Purple - Blue - Gold - Green", "Blue - Purple - Gold - Green", "Purple - Gold - Blue - Green", "Green - Blue - Purple - Gold"), 0, "الترتيب يبدأ بالبنفسجي ثم الأزرق فالذهبي فالأخضر.", "Order starts with Purple, then Blue, Gold, Green.", visualHint = "⚡💜 • 💠💙 • ⭐💛 • 🔋💚"),
         BrainQuestion("q_mem_3", BrainCategory.MEMORY, 2, 14, "ما هو الرقم الرابع في التسلسل التالي؟", "Which symbol was 4th in the flashed sequence?", listOf("K", "9", "X", "4"), listOf("K", "9", "X", "4"), 1, "التسلسل هو A - 4 - X - 9 - K والرابع هو 9.", "Sequence was A - 4 - X - 9 - K; 4th item is 9.", visualHint = "A • 4 • X • 9 • K"),
         BrainQuestion("q_mem_4", BrainCategory.MEMORY, 3, 15, "اختر التسلسل العكسي للرموز المعروضة:", "Select the REVERSE order of the flashed sequence:", listOf("8 - 1 - 6 - 4", "4 - 6 - 1 - 8", "8 - 6 - 1 - 4", "4 - 1 - 6 - 8"), listOf("8 - 1 - 6 - 4", "4 - 6 - 1 - 8", "8 - 6 - 1 - 4", "4 - 1 - 6 - 8"), 0, "الأصل 4-6-1-8 وعكسه 8-1-6-4.", "Original 4-6-1-8 reversed is 8-1-6-4.", visualHint = "4 • 6 • 1 • 8"),
         BrainQuestion("q_mem_5", BrainCategory.MEMORY, 1, 14, "احفظ رمز الدخول السريع:", "Recall the arena access code:", listOf("1V1-88", "1V1-89", "1V2-88", "V11-88"), listOf("1V1-88", "1V1-89", "1V2-88", "V11-88"), 0, "الرمز المعروض هو 1V1-88.", "The flashed code was 1V1-88.", visualHint = "1V1-88"),
-
-        // MATH (5+)
         BrainQuestion("q_math_1", BrainCategory.MATH, 1, 12, "ما ناتج: (18 × 3) - 14 ؟", "Compute: (18 × 3) - 14", listOf("40", "42", "38", "44"), listOf("40", "42", "38", "44"), 0, "18×3 = 54، و 54 - 14 = 40.", "18×3 = 54, and 54 - 14 = 40."),
         BrainQuestion("q_math_2", BrainCategory.MATH, 2, 12, "إذا كان مجموع الجوائز 200 نقطة وعمولة المنصة 25%، فما مكافأة الفائز؟", "If total pool is 200 pts and platform fee is 25%, what is the winner's reward?", listOf("150", "140", "160", "125"), listOf("150", "140", "160", "125"), 0, "75% من 200 يساوي 150 نقطة.", "75% of 200 equals 150 points."),
         BrainQuestion("q_math_3", BrainCategory.MATH, 2, 12, "أوجد قيمة X:  3X + 7 = 34", "Solve for X:  3X + 7 = 34", listOf("8", "9", "11", "7"), listOf("8", "9", "11", "7"), 1, "3X = 27 ومنها X = 9.", "3X = 27, therefore X = 9."),
         BrainQuestion("q_math_4", BrainCategory.MATH, 3, 14, "ما ناتج: 15% من 400 + 25؟", "What is 15% of 400 + 25?", listOf("75", "85", "95", "80"), listOf("75", "85", "95", "80"), 1, "15% من 400 = 60، و60 + 25 = 85.", "15% of 400 = 60, plus 25 = 85."),
         BrainQuestion("q_math_5", BrainCategory.MATH, 1, 12, "أكمل الناتج: 144 ÷ 12 + 19 = ؟", "Calculate: 144 ÷ 12 + 19", listOf("31", "29", "33", "30"), listOf("31", "29", "33", "30"), 0, "144 ÷ 12 = 12، و12 + 19 = 31.", "144 ÷ 12 = 12, plus 19 = 31."),
-
-        // LOGIC (5+)
-        BrainQuestion("q_logic_1", BrainCategory.LOGIC, 1, 15, "أكمل المتتالية: 2، 6، 12، 20، 30، ...", "Complete the sequence: 2, 6, 12, 20, 30, ...", listOf("40", "42", "44", "38"), listOf("40", "42", "44", "38"), 1, "الفروقات تزيد بمقدار 2 كل مرة (+4، +6، +8، +10، +12).", "Differences increase by 2 each step (+4, +6, +8, +10, +12)."),
-        BrainQuestion("q_logic_2", BrainCategory.LOGIC, 2, 15, "كل الأبطال يملكون سرعة، وبعض السريعين أذكياء. أي عبارة صحيحة دائماً؟", "All champions have speed; some fast players are tacticians. Which must be true?", listOf("بعض الأبطال قد يكونون أذكياء", "كل الأذكياء أبطال", "لا يوجد بطل ذكي", "كل السريعين أبطال"), listOf("Some champions may be tacticians", "All tacticians are champions", "No champion is a tactician", "All fast players are champions"), 0, "لا يمكن الجزم بأن الكل أبطال، لكن التقاطع ممكن.", "Only the possibility of intersection holds universally."),
-        BrainQuestion("q_logic_3", BrainCategory.LOGIC, 2, 15, "إذا سبقتَ المتسابق في المركز الثاني، فما مركزك الآن؟", "If you overtake the player in 2nd place, what place are you in?", listOf("الأول", "الثاني", "الثالث", "الرابع"), listOf("1st", "2nd", "3rd", "4th"), 1, "أنت أخذت مكان صاحب المركز الثاني فأصبحت الثاني.", "You take the 2nd place spot, so you are 2nd."),
-        BrainQuestion("q_logic_4", BrainCategory.LOGIC, 3, 16, "أكمل النمط: A1, C3, F6, J10, ...", "Find the next term: A1, C3, F6, J10, ...", listOf("O15", "N14", "P16", "M13"), listOf("O15", "N14", "P16", "M13"), 0, "الأعداد المثلثية 1، 3، 6، 10، 15 والحرف رقم 15 هو O.", "Triangular positions 1, 3, 6, 10, 15 -> 15th letter is O."),
-        BrainQuestion("q_logic_5", BrainCategory.LOGIC, 1, 14, "أي عنصر لا ينتمي للمجموعة؟", "Which item is the odd one out?", listOf("برونز", "فضة", "ذهب", "دبابة"), listOf("Bronze", "Silver", "Gold", "Tank"), 3, "الأولى أقسام تصنيف، والدبابة اسم لعبة.", "Bronze, Silver, Gold are rank divisions; Tank is a combat unit."),
-
-        // VISION (5+)
-        BrainQuestion("q_vis_1", BrainCategory.VISION, 1, 12, "في شبكة البصريات أدناه، كم عدد المثلثات الزرقاء (🔷)؟", "In the visual grid below, count the Blue Diamonds (🔷):", listOf("4", "5", "3", "6"), listOf("4", "5", "3", "6"), 1, "يوجد 5 رموز 🔷 وسط المجموعة.", "There are exactly 5 🔷 icons in the grid.", visualHint = "🔷 🟣 🔷 ⭐ 🔷 🟣 🔷 ⭐ 🔷"),
-        BrainQuestion("q_vis_2", BrainCategory.VISION, 2, 12, "حدد الرمز الفريد المختلف في السطر البصري:", "Spot the single unique target symbol in the grid:", listOf("🔺", "🟣", "💠", "⚡"), listOf("🔺", "🟣", "💠", "⚡"), 0, "الرمز 🔺 ظهر مرة واحدة فقط.", "Only 🔺 appears once in the matrix.", visualHint = "💠 💠 🟣 💠 🔺 🟣 💠 🟣"),
-        BrainQuestion("q_vis_3", BrainCategory.VISION, 2, 12, "أي لون متكرر أكثر في مصفوفة الطاقة؟", "Which energy node appears most frequently?", listOf("بنفسجي (🟣)", "أزرق (🔵)", "ذهبي (🟡)", "أخضر (🟢)"), listOf("Purple (🟣)", "Blue (🔵)", "Gold (🟡)", "Green (🟢)"), 1, "الأزرق 🔵 يتكرر 4 مرات مقابل 2 للبنفسجي.", "Blue 🔵 appears 4 times vs 2 for Purple.", visualHint = "🔵 🟣 🔵 🟡 🔵 🟢 🟣 🔵"),
-        BrainQuestion("q_vis_4", BrainCategory.VISION, 3, 13, "كم عدداً زوجياً يوجد داخل المصفوفة البصرية؟", "How many EVEN numbers appear in the visual radar?", listOf("3", "4", "5", "2"), listOf("3", "4", "5", "2"), 1, "الأعداد الزوجية هي 14، 8، 22، 6 (المجموع 4).", "Even numbers are 14, 8, 22, 6 -> 4 total.", visualHint = "17 • 14 • 9 • 8 • 31 • 22 • 5 • 6"),
+        BrainQuestion("q_logic_1", BrainCategory.LOGIC, 1, 15, "أكمل المتتالية: 2، 6، 12، 20، 30، ...", "Complete the sequence: 2, 6, 12, 20, 30, ...", listOf("40", "42", "44", "38"), listOf("40", "42", "44", "38"), 1, "الفروقات تزيد بمقدار 2 كل مرة.", "Differences increase by 2 each step."),
+        BrainQuestion("q_logic_2", BrainCategory.LOGIC, 2, 15, "كل الأبطال يملكون سرعة، وبعض السريعين أذكياء. أي عبارة صحيحة دائماً؟", "All champions have speed; some fast players are tacticians. Which must be true?", listOf("بعض الأبطال قد يكونون أذكياء", "كل الأذكياء أبطال", "لا يوجد بطل ذكي", "كل السريعين أبطال"), listOf("Some champions may be tacticians", "All tacticians are champions", "No champion is a tactician", "All fast players are champions"), 0, "التقاطع ممكن منطقياً.", "Intersection is logically possible."),
+        BrainQuestion("q_logic_3", BrainCategory.LOGIC, 2, 15, "إذا سبقتَ المتسابق في المركز الثاني، فما مركزك الآن؟", "If you overtake the player in 2nd place, what place are you in?", listOf("الأول", "الثاني", "الثالث", "الرابع"), listOf("1st", "2nd", "3rd", "4th"), 1, "أنت أخذت مكان صاحب المركز الثاني فأصبحت الثاني.", "You take the 2nd place spot."),
+        BrainQuestion("q_logic_4", BrainCategory.LOGIC, 3, 16, "أكمل النمط: A1, C3, F6, J10, ...", "Find the next term: A1, C3, F6, J10, ...", listOf("O15", "N14", "P16", "M13"), listOf("O15", "N14", "P16", "M13"), 0, "الأعداد المثلثية 1، 3، 6، 10، 15 والحرف رقم 15 هو O.", "Triangular positions -> O15."),
+        BrainQuestion("q_logic_5", BrainCategory.LOGIC, 1, 14, "أي عنصر لا ينتمي للمجموعة؟", "Which item is the odd one out?", listOf("برونز", "فضة", "ذهب", "دبابة"), listOf("Bronze", "Silver", "Gold", "Tank"), 3, "الدبابة وحدة قتالية وليست رتبة تصنيف.", "Tank is not a rank division."),
+        BrainQuestion("q_vis_1", BrainCategory.VISION, 1, 12, "في شبكة البصريات أدناه، كم عدد المثلثات الزرقاء (🔷)؟", "In the visual grid below, count the Blue Diamonds (🔷):", listOf("4", "5", "3", "6"), listOf("4", "5", "3", "6"), 1, "يوجد 5 رموز 🔷 وسط المجموعة.", "There are 5 🔷 icons.", visualHint = "🔷 🟣 🔷 ⭐ 🔷 🟣 🔷 ⭐ 🔷"),
+        BrainQuestion("q_vis_2", BrainCategory.VISION, 2, 12, "حدد الرمز الفريد المختلف في السطر البصري:", "Spot the single unique target symbol in the grid:", listOf("🔺", "🟣", "💠", "⚡"), listOf("🔺", "🟣", "💠", "⚡"), 0, "الرمز 🔺 ظهر مرة واحدة فقط.", "Only 🔺 appears once.", visualHint = "💠 💠 🟣 💠 🔺 🟣 💠 🟣"),
+        BrainQuestion("q_vis_3", BrainCategory.VISION, 2, 12, "أي لون متكرر أكثر في مصفوفة الطاقة؟", "Which energy node appears most frequently?", listOf("بنفسجي (🟣)", "أزرق (🔵)", "ذهبي (🟡)", "أخضر (🟢)"), listOf("Purple (🟣)", "Blue (🔵)", "Gold (🟡)", "Green (🟢)"), 1, "الأزرق 🔵 يتكرر 4 مرات.", "Blue 🔵 appears 4 times.", visualHint = "🔵 🟣 🔵 🟡 🔵 🟢 🟣 🔵"),
+        BrainQuestion("q_vis_4", BrainCategory.VISION, 3, 13, "كم عدداً زوجياً يوجد داخل المصفوفة البصرية؟", "How many EVEN numbers appear in the visual radar?", listOf("3", "4", "5", "2"), listOf("3", "4", "5", "2"), 1, "الأعداد الزوجية هي 14، 8، 22، 6.", "Even numbers: 14, 8, 22, 6.", visualHint = "17 • 14 • 9 • 8 • 31 • 22 • 5 • 6"),
         BrainQuestion("q_vis_5", BrainCategory.VISION, 1, 12, "ما هي الزاوية الموجودة في الصف السفلي جهة اليمين؟", "Which symbol sits at the bottom-right radar slot?", listOf("🛡️", "⚔️", "🚀", "🎯"), listOf("🛡️", "⚔️", "🚀", "🎯"), 2, "الصف الثاني ينتهي برمز الصاروخ 🚀.", "Row 2 ends with 🚀.", visualHint = "Row1: 🛡️ ⚔️ 🎯\nRow2: ⚡ 💎 🚀"),
-
-        // REFLEX (5+)
-        BrainQuestion("q_ref_1", BrainCategory.REFLEX, 1, 10, "اختبار سرعة الاستجابة! اضغط فور تحول المفاعل إلى الأخضر.", "Reaction test! Tap immediately when the reactor turns GREEN.", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "الضغط خلال أقل من 350ms يمنحك العلامة الكاملة.", "Tapping under 350ms awards maximum reflex points."),
-        BrainQuestion("q_ref_2", BrainCategory.REFLEX, 2, 10, "تحدي ردة الفعل المزدوج! التقط الإشارة الكهربائية.", "Hyper-Reflex test! Lock onto the green signal.", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "سرعة استجابتك تحدد تفوقك في جولة ردة الفعل.", "Your reaction millisecond score determines round points."),
-        BrainQuestion("q_ref_3", BrainCategory.REFLEX, 2, 10, "اضغط الهدف المضيء لحظة ظهوره!", "Hit the illuminated target the instant it activates!", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "تجنب الضغط المبكر قبل الإشارة الخضراء.", "Avoid false starts before the green signal."),
-        BrainQuestion("q_ref_4", BrainCategory.REFLEX, 3, 10, "اختبار قناص النخبة — استجب في أقل من 300ms!", "Elite sniper reflex — react under 300ms!", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "استجابة النخبة تمنح نقاطاً إضافية.", "Sub-300ms reaction yields maximum score."),
-        BrainQuestion("q_ref_5", BrainCategory.REFLEX, 1, 10, "الجولة الحاسمة: اضغط عند رؤية الضوء الأخضر!", "Final reflex pulse: strike on green flash!", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "التركيز المستمر يضمن الفوز.", "Steady focus locks in the round victory.")
+        BrainQuestion("q_ref_1", BrainCategory.REFLEX, 1, 10, "اختبار سرعة الاستجابة! اضغط فور تحول المفاعل إلى الأخضر.", "Reaction test! Tap immediately when the reactor turns GREEN.", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "الضغط السريع يمنحك العلامة الكاملة.", "Fast reaction awards full points."),
+        BrainQuestion("q_ref_2", BrainCategory.REFLEX, 2, 10, "تحدي ردة الفعل المزدوج! التقط الإشارة الكهربائية.", "Hyper-Reflex test! Lock onto the green signal.", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "سرعة استجابتك تحدد تفوقك.", "Your millisecond score wins."),
+        BrainQuestion("q_ref_3", BrainCategory.REFLEX, 2, 10, "اضغط الهدف المضيء لحظة ظهوره!", "Hit the illuminated target the instant it activates!", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "تجنب الضغط المبكر.", "Avoid false starts."),
+        BrainQuestion("q_ref_4", BrainCategory.REFLEX, 3, 10, "اختبار قناص النخبة — استجب في أقل من 300ms!", "Elite sniper reflex — react under 300ms!", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "استجابة النخبة تمنح نقاطاً إضافية.", "Sub-300ms reaction yields max score."),
+        BrainQuestion("q_ref_5", BrainCategory.REFLEX, 1, 10, "الجولة الحاسمة: اضغط عند رؤية الضوء الأخضر!", "Final reflex pulse: strike on green flash!", listOf("ضغط فوري", "تأخير", "تفويت", "خطأ"), listOf("Instant Tap", "Delayed", "Missed", "Fault"), 0, "التركيز المستمر يضمن الفوز.", "Steady focus wins.")
     )
 
     fun initialPackages(): List<PointPackage> = listOf(
-        PointPackage("pkg_100", 100, 10, "باقة تجريبية مجانية", "Free Demo Starter", enabled = true),
-        PointPackage("pkg_500", 500, 75, "باقة تنافسية تجريبية", "Free Demo Pro", enabled = true),
-        PointPackage("pkg_1000", 1000, 200, "باقة النخبة التجريبية", "Free Demo Elite", enabled = true)
+        PointPackage("pkg_100", 100, 15, "اختبار افتراضي — $0.99 (محاكاة)", "Virtual Test — $0.99 (Sim)", true, "حزمة البداية السريعة", "Quick Starter Pack", false, "", 10),
+        PointPackage("pkg_500", 500, 75, "اختبار افتراضي — $4.99 (محاكاة)", "Virtual Test — $4.99 (Sim)", true, "حزمة الأبطال", "Champion Pack", false, "", 5),
+        PointPackage("pkg_1000", 1000, 250, "عرض محدود افتراضي — $9.99 (محاكاة)", "Limited Virtual Offer — $9.99 (Sim)", true, "حزمة النخبة المحدودة", "Elite Limited Pack", true, "2026-12-31", 3)
     )
 
     fun initialWallet(): WalletStateEntity = WalletStateEntity(
-        id = "primary_wallet",
+        id = "player_current",
+        userId = "player_current",
         currentPoints = 2500,
         availablePoints = 2500,
         reservedPoints = 0,
         totalEarned = 3450,
         totalSpent = 950,
-        platformCommissionPool = 350
+        platformCommissionPool = 350,
+        purchasedPoints = 1000,
+        promoPoints = 500,
+        competitionPoints = 1000
     )
 
     fun initialTransactions(): List<WalletTransaction> {
         val now = System.currentTimeMillis()
         return listOf(
-            WalletTransaction("tx_1", "TX-DEMO-1001", TxType.DEMO_PACKAGE_GRANT, 1500, 1500, "رصيد ترحيبي للحساب التجريبي", "Demo Account Welcome Grant", TxStatus.COMPLETED, "DEMO_VIRTUAL", "", now - 86_400_000L * 3),
-            WalletTransaction("tx_2", "TX-BD-1002", TxType.MATCH_REWARD_PAYOUT, 150, 1650, "فوز في مبارزة العقول (75% من 200)", "Brain Duel Win Payout (75% of 200)", TxStatus.COMPLETED, "DEMO_VIRTUAL", "", now - 86_400_000L * 2),
-            WalletTransaction("tx_3", "TX-UPG-1003", TxType.UPGRADE_PURCHASE, -180, 1470, "شراء جهاز التوجيه الليزري للدبابة", "Purchased Tank Laser Aim-Assist", TxStatus.COMPLETED, "DEMO_VIRTUAL", "", now - 86_400_000L),
-            WalletTransaction("tx_4", "TX-PKG-1004", TxType.DEMO_PACKAGE_GRANT, 1030, 2500, "منحة باقة تجريبية للتجربة", "Demo Testing Package Grant", TxStatus.COMPLETED, "DEMO_VIRTUAL", "", now - 3_600_000L * 6)
+            WalletTransaction("tx_1", "TX-PR-1001", TxType.DEMO_PACKAGE_GRANT, 500, 500, "رصيد ترويجي ترحيبي للحساب", "Account Welcome Promotional Points", TxStatus.COMPLETED, "PROMO_SYSTEM", "", now - 86_400_000L * 3, "player_current", PointCategory.PROMO, 0, 0, "welcome_grant"),
+            WalletTransaction("tx_2", "TX-BD-1002", TxType.MATCH_REWARD_PAYOUT, 150, 1650, "فوز في مبارزة العقول (75% من 200)", "Brain Duel Win Payout (75% of 200)", TxStatus.COMPLETED, "MATCH_SETTLEMENT", "", now - 86_400_000L * 2, "player_current", PointCategory.COMPETITION, 1500, 50, "game=brain_duel"),
+            WalletTransaction("tx_3", "TX-UPG-1003", TxType.UPGRADE_PURCHASE, -180, 1470, "شراء جهاز التوجيه الليزري للدبابة", "Purchased Tank Laser Aim-Assist", TxStatus.COMPLETED, "INTERNAL_SHOP", "", now - 86_400_000L, "player_current", PointCategory.COMPETITION, 1650, 0, "upgrade=tank_aim"),
+            WalletTransaction("tx_4", "TX-PKG-1004", TxType.PACKAGE_PURCHASE_TEST, 1000, 2500, "شراء باقة نقاط افتراضية (محاكاة اختبارية)", "Virtual Test Package Purchase (Simulated)", TxStatus.COMPLETED, "VIRTUAL_TEST_SIM", "", now - 3_600_000L * 6, "player_current", PointCategory.PURCHASED, 1500, 0, "pkg=pkg_1000")
         )
     }
 
@@ -265,104 +279,14 @@ object SeedData {
     )
 
     fun initialTournaments(): List<TournamentItem> = listOf(
-        TournamentItem(
-            id = "tour_brain_s1",
-            titleAr = "بطولة النخبة لمبارزة العقول",
-            titleEn = "Brain Duel Masters Cup",
-            gameId = GameId.BRAIN_DUEL,
-            format = TournamentFormat.SINGLE_ELIMINATION,
-            maxPlayers = 8,
-            registeredPlayers = listOf("Tariq_GM", "LinaPulse", "NourLogic", "Bot-Apex", "Bot-Cipher"),
-            userRegistered = false,
-            entryFeeDemo = 100,
-            prizePoolDemo = 600,
-            minDivision = RankDivision.SILVER,
-            scheduleAr = "تبدأ اليوم • 21:00 بتوقيت دمشق",
-            scheduleEn = "Starts Today • 21:00 Local",
-            status = "OPEN",
-            bracketPairs = listOf("Tariq_GM vs Bot-Cipher", "LinaPulse vs NourLogic", "Bot-Apex vs TBD", "QF4: Open Slot")
-        ),
-        TournamentItem(
-            id = "tour_tank_s1",
-            titleAr = "كأس الدروع الثقيلة للدبابات",
-            titleEn = "Heavy Armor Tank Clash",
-            gameId = GameId.TANK_BATTLE,
-            format = TournamentFormat.DOUBLE_ELIMINATION,
-            maxPlayers = 8,
-            registeredPlayers = listOf("OmarTank", "Bot-Vortex", "KareemX", "Bot-Titan"),
-            userRegistered = true,
-            entryFeeDemo = 100,
-            prizePoolDemo = 600,
-            minDivision = RankDivision.BRONZE,
-            scheduleAr = "مباشر الآن • ربع النهائي",
-            scheduleEn = "Live Now • Quarterfinals",
-            status = "ACTIVE",
-            bracketPairs = listOf("OmarTank vs Bot-Titan", "KareemX vs Bot-Vortex", "Lower Bracket R1 Ready")
-        ),
-        TournamentItem(
-            id = "tour_arena_rr",
-            titleAr = "دوري أبطال الساحة المداري",
-            titleEn = "Arena & Rocket Round Robin",
-            gameId = GameId.ARENA_FIGHT,
-            format = TournamentFormat.ROUND_ROBIN,
-            maxPlayers = 6,
-            registeredPlayers = listOf("LinaPulse", "RamiShadow", "ZaidOrbit", "Bot-Nova"),
-            userRegistered = false,
-            entryFeeDemo = 50,
-            prizePoolDemo = 300,
-            minDivision = RankDivision.BRONZE,
-            scheduleAr = "نهاية الأسبوع • دوري كامل",
-            scheduleEn = "Weekend League • Round Robin",
-            status = "OPEN",
-            bracketPairs = listOf("LinaPulse vs RamiShadow", "ZaidOrbit vs Bot-Nova", "LinaPulse vs ZaidOrbit")
-        )
+        TournamentItem("tour_brain_s1", "بطولة النخبة لمبارزة العقول", "Brain Duel Masters Cup", GameId.BRAIN_DUEL, TournamentFormat.SINGLE_ELIMINATION, 8, listOf("Tariq_GM", "LinaPulse", "NourLogic", "Bot-Apex", "Bot-Cipher"), false, 100, 600, RankDivision.SILVER, "تبدأ اليوم • 21:00", "Starts Today • 21:00", "OPEN", listOf("Tariq_GM vs Bot-Cipher", "LinaPulse vs NourLogic", "Bot-Apex vs TBD")),
+        TournamentItem("tour_tank_s1", "كأس الدروع الثقيلة للدبابات", "Heavy Armor Tank Clash", GameId.TANK_BATTLE, TournamentFormat.DOUBLE_ELIMINATION, 8, listOf("OmarTank", "Bot-Vortex", "KareemX", "Bot-Titan"), true, 100, 600, RankDivision.BRONZE, "مباشر الآن • ربع النهائي", "Live Now • Quarterfinals", "ACTIVE", listOf("OmarTank vs Bot-Titan", "KareemX vs Bot-Vortex")),
+        TournamentItem("tour_arena_rr", "دوري أبطال الساحة المداري", "Arena & Rocket Round Robin", GameId.ARENA_FIGHT, TournamentFormat.ROUND_ROBIN, 6, listOf("LinaPulse", "RamiShadow", "ZaidOrbit", "Bot-Nova"), false, 50, 300, RankDivision.BRONZE, "نهاية الأسبوع", "Weekend League", "OPEN", listOf("LinaPulse vs RamiShadow", "ZaidOrbit vs Bot-Nova"))
     )
 
     fun initialPromos(): List<PromoBanner> = listOf(
-        PromoBanner(
-            id = "promo_1",
-            titleAr = "الموسم الأول: نهضة الساحة",
-            titleEn = "SEASON 1: ARENA ASCENDANCY",
-            subtitleAr = "تنافس في مبارزة العقول من 10 جولات وارفع تصنيفك إلى غراند ماستر!",
-            subtitleEn = "Compete in 10-round Brain Duel and climb divisions from Bronze to Grandmaster.",
-            ctaAr = "ادخل المبارزة",
-            ctaEn = "Enter Duel",
-            placement = PromoPlacement.HOME,
-            priority = 1,
-            active = true,
-            audience = "All Players",
-            startDate = "2026-11-01",
-            endDate = "2026-12-31"
-        ),
-        PromoBanner(
-            id = "promo_2",
-            titleAr = "تحديث ترسانة الدبابات 2.0",
-            titleEn = "TANK ARMORY 2.0 LIVE",
-            subtitleAr = "افتح قذائف البلازما ومظهر الأوبسيديان بنقاطك التجريبية الآن.",
-            subtitleEn = "Unlock Plasma AP Shells and Neon Cyber Skins using your demo points.",
-            ctaAr = "متجر التطويرات",
-            ctaEn = "Upgrade Shop",
-            placement = PromoPlacement.GAMES,
-            priority = 2,
-            active = true,
-            audience = "Tank Commanders",
-            startDate = "2026-11-10",
-            endDate = "2026-12-15"
-        ),
-        PromoBanner(
-            id = "promo_3",
-            titleAr = "تنويه النظام الاقتصادي التجريبي",
-            titleEn = "DEMO ECONOMY NOTICE",
-            subtitleAr = "توزيع الجوائز يتم بنسبة 75% للفائز و25% للمنصة مرة واحدة لكل مباراة كاملة.",
-            subtitleEn = "Skill match payouts apply 75% winner / 25% platform ONCE per completed match.",
-            ctaAr = "تفاصيل المحفظة",
-            ctaEn = "View Wallet",
-            placement = PromoPlacement.WALLET,
-            priority = 3,
-            active = true,
-            audience = "All Players",
-            startDate = "2026-11-01",
-            endDate = "2027-01-01"
-        )
+        PromoBanner("promo_1", "الموسم الأول: نهضة الساحة", "SEASON 1: ARENA ASCENDANCY", "تنافس في مبارزة العقول من 10 جولات وارفع تصنيفك!", "Compete in 10-round Brain Duel and climb divisions!", "ادخل المبارزة", "Enter Duel", PromoPlacement.HOME, 1, true, "All Players", "2026-11-01", "2027-03-01", "games", "ALWAYS"),
+        PromoBanner("promo_2", "تحديث ترسانة الدبابات 2.0", "TANK ARMORY 2.0 LIVE", "افتح قذائف البلازما ومظهر الأوبسيديان بنقاطك الآن.", "Unlock Plasma AP Shells and Neon Cyber Skins now.", "متجر التطويرات", "Upgrade Shop", PromoPlacement.GAMES, 2, true, "Tank Commanders", "2026-11-10", "2027-02-15", "games", "DAILY"),
+        PromoBanner("promo_3", "تنويه قواعد اقتصاد المنصة", "PLATFORM ECONOMY RULES", "النقاط للاستخدام الداخلي فقط ولا يمكن سحبها أو تحويلها لمستخدم آخر.", "Points are for internal use only; cashouts & user transfers are disabled.", "عرض المحفظة", "View Wallet", PromoPlacement.WALLET, 3, true, "All Players", "2026-11-01", "2027-12-31", "wallet", "ALWAYS")
     )
 }

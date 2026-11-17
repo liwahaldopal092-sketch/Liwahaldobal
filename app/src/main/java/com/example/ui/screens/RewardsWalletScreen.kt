@@ -1,14 +1,14 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,217 +17,174 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.domain.model.*
+import com.example.domain.model.MissionType
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
+import com.example.i18n.v2Strings
 import com.example.ui.ClubUiState
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LocalMediaAssetImage
 import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.*
 
+/**
+ * Rewards Hub screen — Dedicated Wallet lives on its own tab (`WalletScreen`).
+ * Includes Daily Login, Daily/Weekly/Achievement Missions, Referral Bonus shortcut,
+ * and Admin-managed Promotional Campaigns.
+ */
 @Composable
-fun RewardsWalletScreen(
+fun RewardsHubScreen(
     state: ClubUiState,
-    initialTab: Int = 0,
     onClaimDailyLogin: () -> Unit,
     onClaimMission: (String) -> Unit,
-    onClaimDemoPackage: (PointPackage) -> Unit,
-    onSubmitShamCashEvidence: (Int, String) -> Unit
+    onNavigateToWallet: () -> Unit,
+    onNavigateToProfile: () -> Unit
 ) {
     val s = LocalStrings.current
+    val v2 = v2Strings(state.language)
     val lang = state.language
-    var tabIndex by remember(initialTab) { mutableIntStateOf(initialTab) }
-    var shamEvidence by remember { mutableStateOf("") }
-    var shamAmount by remember { mutableStateOf("500") }
+    var filterType by remember { mutableStateOf<MissionType?>(null) }
+    val mediaById = remember(state.mediaAssets) { state.mediaAssets.associateBy { it.id } }
 
-    Column(modifier = Modifier.fillMaxSize().testTag("rewards_wallet_screen")) {
-        TabRow(selectedTabIndex = tabIndex, containerColor = DeepNavySurface, contentColor = PureWhite) {
-            Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text(s.rewardsHubTitle) })
-            Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text(s.walletTitle) })
-        }
+    val filteredMissions = remember(state.missions, filterType) {
+        state.missions.filter { it.active && (filterType == null || it.type == filterType) }
+    }
 
-        if (tabIndex == 0) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    GlassCard(accentColor = AmberGold) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = AmberGold)
-                                    Text(s.dailyLoginReward, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                                }
-                                Text("+150 ${s.pointsLabel} • +80 XP", style = MaterialTheme.typography.bodySmall, color = AmberGold)
-                            }
-                            Button(
-                                onClick = onClaimDailyLogin,
-                                enabled = !state.dailyLoginClaimed,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) { Text(if (state.dailyLoginClaimed) s.claimed else s.claim) }
-                        }
-                    }
-                }
-
-                items(state.missions.filter { it.active }, key = { it.id }) { m ->
-                    val ready = m.progress >= m.target && !m.claimed
-                    GlassCard(accentColor = if (ready) EmeraldWin else GlassBorder) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                StatusBadge(m.type.name, ElectricBlue)
-                                Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                                Text(if (lang == AppLanguage.AR) m.descAr else m.descEn, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
-                                LinearProgressIndicator(
-                                    progress = { (m.progress.toFloat() / m.target.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                                    color = ElectricPurple,
-                                    trackColor = SubtleDivider
-                                )
-                                Text(
-                                    text = "${m.progress}/${m.target} • +${m.rewardPoints} ${s.pointsLabel} • +${m.rewardXp} XP",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ElectricCyan
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            FilledTonalButton(
-                                onClick = { onClaimMission(m.id) },
-                                enabled = ready,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text(if (m.claimed) s.claimed else s.claim)
-                            }
-                        }
-                    }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("rewards_wallet_screen"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(s.rewardsHubTitle, style = MaterialTheme.typography.headlineMedium, color = PureWhite)
+                OutlinedButton(
+                    onClick = onNavigateToWallet,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp), tint = ElectricCyan)
+                    Spacer(Modifier.width(6.dp))
+                    Text("${state.wallet.currentPoints} ${s.pointsLabel}", color = ElectricCyan)
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item {
-                    GlassCard(accentColor = ElectricPurple) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = ElectricCyan)
-                            Text(s.walletTitle, style = MaterialTheme.typography.titleLarge, color = PureWhite)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text("${state.wallet.currentPoints} ${s.pointsLabel}", style = MaterialTheme.typography.displayLarge, color = PureWhite)
-                        Spacer(Modifier.height(10.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            WalletStatMini(s.availableLabel, state.wallet.availablePoints, EmeraldWin)
-                            WalletStatMini(s.reservedLabel, state.wallet.reservedPoints, AmberGold)
-                            WalletStatMini(s.earnedLabel, state.wallet.totalEarned, ElectricBlue)
-                            WalletStatMini(s.spentLabel, state.wallet.totalSpent, CrimsonAlert)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(s.paymentDisabledNotice, style = MaterialTheme.typography.bodySmall, color = MutedSlate)
-                    }
-                }
+        }
 
-                // Demo Point Packages
-                item {
-                    Text(s.demoPackagesTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                    Spacer(Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.packages.filter { it.enabled }.forEach { pkg ->
-                            GlassCard(accentColor = ElectricBlue) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column {
-                                        Text("${pkg.points} + ${pkg.bonusPoints} ${s.pointsLabel}", style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                                        Text(if (lang == AppLanguage.AR) pkg.priceLabelAr else pkg.priceLabelEn, style = MaterialTheme.typography.bodySmall, color = ElectricCyan)
-                                    }
-                                    NeonGradientButton(
-                                        text = s.claim,
-                                        onClick = { onClaimDemoPackage(pkg) },
-                                        testTag = "claim_pkg_${pkg.points}"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Configurable Syrian Sham Cash Future Verification Workflow (Disabled by Default)
-                item {
-                    GlassCard(accentColor = AmberGold) {
+        // Daily Login Card
+        item {
+            GlassCard(accentColor = AmberGold) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Verified, contentDescription = null, tint = AmberGold)
-                            Text(s.shamCashTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                            Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = AmberGold)
+                            Text(s.dailyLoginReward, style = MaterialTheme.typography.titleMedium, color = PureWhite)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        StatusBadge(
-                            text = if (state.economyConfig.shamCashEnabled) "ENABLED (SANDBOX)" else "DISABLED BY DEFAULT",
-                            color = if (state.economyConfig.shamCashEnabled) EmeraldWin else CrimsonAlert
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(s.shamCashDisabledNote, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = shamAmount,
-                            onValueChange = { shamAmount = it.filter { c -> c.isDigit() } },
-                            label = { Text(s.pointsLabel) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = shamEvidence,
-                            onValueChange = { shamEvidence = it },
-                            label = { Text(if (lang == AppLanguage.AR) "مرجع إيصال شام كاش (للمراجعة الإدارية فقط)" else "Sham Cash Receipt Reference (Admin review only)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = {
-                                val amt = shamAmount.toIntOrNull() ?: 500
-                                if (shamEvidence.isNotBlank()) {
-                                    onSubmitShamCashEvidence(amt, shamEvidence)
-                                    shamEvidence = ""
-                                }
-                            },
-                            enabled = shamEvidence.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                        ) { Text(s.submitEvidence) }
+                        Text("+${state.economyConfig.dailyLoginPoints} ${s.pointsLabel} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = AmberGold)
                     }
+                    Button(
+                        onClick = onClaimDailyLogin,
+                        enabled = !state.dailyLoginClaimed,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) { Text(if (state.dailyLoginClaimed) s.claimed else s.claim) }
                 }
+            }
+        }
 
-                // Transaction Ledger
-                item {
-                    Text(s.txLedgerTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                }
-                items(state.transactions, key = { it.id }) { tx ->
-                    val amtCol = if (tx.amount >= 0) EmeraldWin else CrimsonAlert
-                    GlassCard {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(if (lang == AppLanguage.AR) tx.descriptionAr else tx.descriptionEn, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                Text("${tx.txRef} • ${tx.status.name}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
-                            }
+        // Referral Quick Card
+        item {
+            GlassCard(accentColor = ElectricCyan, onClick = onNavigateToProfile) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.GroupAdd, contentDescription = null, tint = ElectricCyan)
+                        Column {
+                            Text(v2.referralProgramTitle, style = MaterialTheme.typography.titleSmall, color = PureWhite)
                             Text(
-                                text = if (tx.amount >= 0) "+${tx.amount}" else "${tx.amount}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = amtCol,
-                                fontWeight = FontWeight.Bold
+                                text = "+${state.referralConfig.referrerRewardPoints} / +${state.referralConfig.inviteeWelcomePoints} ${s.pointsLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ElectricCyan
                             )
                         }
                     }
+                    Text(v2.shareCode, style = MaterialTheme.typography.labelLarge, color = AmberGold)
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun WalletStatMini(label: String, value: Int, color: androidx.compose.ui.graphics.Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MutedSlate)
-        Text("$value", style = MaterialTheme.typography.titleSmall, color = color, fontWeight = FontWeight.Bold)
+        // Filter Chips
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = filterType == null, onClick = { filterType = null }, label = { Text(v2.filterAll) })
+                FilterChip(selected = filterType == MissionType.DAILY, onClick = { filterType = MissionType.DAILY }, label = { Text("DAILY") })
+                FilterChip(selected = filterType == MissionType.WEEKLY, onClick = { filterType = MissionType.WEEKLY }, label = { Text("WEEKLY") })
+                FilterChip(selected = filterType == MissionType.ACHIEVEMENT, onClick = { filterType = MissionType.ACHIEVEMENT }, label = { Text("MILESTONE") })
+            }
+        }
+
+        items(filteredMissions, key = { it.id }) { m ->
+            val ready = m.progress >= m.target && !m.claimed
+            GlassCard(accentColor = if (ready) EmeraldWin else GlassBorder) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StatusBadge(m.type.name, ElectricBlue)
+                        Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                        Text(if (lang == AppLanguage.AR) m.descAr else m.descEn, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                        LinearProgressIndicator(
+                            progress = { (m.progress.toFloat() / m.target.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                            color = ElectricPurple,
+                            trackColor = SubtleDivider
+                        )
+                        Text(
+                            text = "${m.progress}/${m.target} • +${m.rewardPoints} ${s.pointsLabel} • +${m.rewardXp} XP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    FilledTonalButton(
+                        onClick = { onClaimMission(m.id) },
+                        enabled = ready,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(if (m.claimed) s.claimed else s.claim)
+                    }
+                }
+            }
+        }
+
+        // Active Admin Campaigns
+        val activePromos = state.promoBanners.filter { it.active }.sortedBy { it.priority }
+        if (activePromos.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Campaign, contentDescription = null, tint = ElectricPurpleGlow)
+                    Text(s.announcements, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                }
+            }
+            items(activePromos, key = { it.id }) { promo ->
+                val bannerImg = mediaById[promo.mediaAssetId]?.filePath
+                GlassCard(accentColor = ElectricPurple) {
+                    if (!bannerImg.isNullOrBlank()) {
+                        LocalMediaAssetImage(
+                            filePath = bannerImg,
+                            contentDescription = promo.titleEn,
+                            modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text(if (lang == AppLanguage.AR) promo.titleAr else promo.titleEn, style = MaterialTheme.typography.titleMedium, color = PureWhite, fontWeight = FontWeight.Bold)
+                    Text(if (lang == AppLanguage.AR) promo.subtitleAr else promo.subtitleEn, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                    Spacer(Modifier.height(6.dp))
+                    NeonGradientButton(
+                        text = if (lang == AppLanguage.AR) promo.ctaAr else promo.ctaEn,
+                        onClick = onNavigateToWallet,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
     }
 }

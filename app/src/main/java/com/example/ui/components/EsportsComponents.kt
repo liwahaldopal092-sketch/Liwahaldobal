@@ -8,8 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -170,6 +172,7 @@ fun TopPlayerHudBar(
     user: PlayerAccount?,
     points: Int,
     language: AppLanguage,
+    avatarMediaPath: String? = null,
     onToggleLanguage: () -> Unit,
     onOpenWallet: () -> Unit,
     onOpenProfile: () -> Unit
@@ -205,12 +208,19 @@ fun TopPlayerHudBar(
                         .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = user?.avatarTag ?: "1V1",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold
+                    val hasPhoto = LocalMediaAssetImage(
+                        filePath = avatarMediaPath,
+                        contentDescription = user?.username ?: "Avatar",
+                        modifier = Modifier.fillMaxSize()
                     )
+                    if (!hasPhoto) {
+                        Text(
+                            text = user?.avatarTag ?: "1V1",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
@@ -218,7 +228,7 @@ fun TopPlayerHudBar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = user?.username ?: "KareemX",
+                            text = user?.username ?: "Player",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -230,7 +240,7 @@ fun TopPlayerHudBar(
                         )
                     }
                     Text(
-                        text = "${s.brandName} • ${s.demoAccountBadge}",
+                        text = "${s.brandName} • ${user?.eloRating ?: 1200} Elo",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -377,6 +387,9 @@ fun MatchmakingDialog(
         mutableStateOf(bots.firstOrNull { it.preferredGame == game.id } ?: bots.first())
     }
     var roomCode by remember { mutableStateOf("1V1-${(1000..9999).random()}") }
+    var equalEquipmentMode by remember(game.id) {
+        mutableStateOf(game.equalEquipmentMode || economyConfig.competitiveEqualModeDefault)
+    }
     var searching by remember { mutableStateOf(false) }
     var timedOut by remember { mutableStateOf(false) }
     var elapsedSec by remember { mutableIntStateOf(0) }
@@ -398,7 +411,8 @@ fun MatchmakingDialog(
                             playStyle = selectedStyle,
                             matchmakingKind = selectedKind,
                             bot = selectedBot,
-                            inviteCode = roomCode
+                            inviteCode = roomCode,
+                            equalEquipmentMode = equalEquipmentMode
                         )
                     )
                     return@LaunchedEffect
@@ -414,13 +428,24 @@ fun MatchmakingDialog(
     Dialog(onDismissRequest = onDismiss) {
         GlassCard(
             accentColor = ElectricPurple,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
         ) {
-            Text(
-                text = s.matchmakingTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = PureWhite
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = s.matchmakingTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PureWhite,
+                    modifier = Modifier.weight(1f)
+                )
+                StatusBadge("24ms • SYNC", EmeraldWin)
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (language == AppLanguage.AR) game.titleAr else game.titleEn,
@@ -472,6 +497,37 @@ fun MatchmakingDialog(
                         onClick = { selectedStyle = PlayStyle.TURN_BASED },
                         label = { Text(s.styleTurnBased) }
                     )
+                }
+            }
+
+            if (game.id != GameId.BRAIN_DUEL) {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    onClick = { equalEquipmentMode = !equalEquipmentMode },
+                    color = if (equalEquipmentMode) EmeraldWin.copy(alpha = 0.14f) else DeepNavySurface,
+                    border = BorderStroke(1.dp, if (equalEquipmentMode) EmeraldWin else GlassBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("equal_equipment_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (language == AppLanguage.AR) "وضع المنافسة العادلة (معدات متكافئة)" else "Equal-Equipment Fair Mode",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (equalEquipmentMode) EmeraldWin else PureWhite
+                            )
+                            Text(
+                                text = if (language == AppLanguage.AR) "موازنة الإحصائيات لجميع اللاعبين في المواجهة" else "Normalizes gear stats for pure skill 1v1",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedSlate
+                            )
+                        }
+                        Switch(checked = equalEquipmentMode, onCheckedChange = { equalEquipmentMode = it })
+                    }
                 }
             }
 
@@ -595,7 +651,8 @@ fun MatchmakingDialog(
                                     playStyle = selectedStyle,
                                     matchmakingKind = selectedKind,
                                     bot = selectedBot,
-                                    inviteCode = roomCode
+                                    inviteCode = roomCode,
+                                    equalEquipmentMode = equalEquipmentMode
                                 )
                             )
                         } else {
@@ -603,6 +660,7 @@ fun MatchmakingDialog(
                         }
                     }
                 )
+            }
             }
         }
     }
@@ -636,7 +694,7 @@ fun MatchSettlementCard(
                 color = accent
             )
             StatusBadge(
-                text = if (record.opponentIsBot) s.aiBotBadge else s.demoAccountBadge,
+                text = if (record.opponentIsBot) s.aiBotBadge else "1V1",
                 color = AmberGold
             )
         }

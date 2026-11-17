@@ -39,11 +39,23 @@ enum class RankDivision(
     GRANDMASTER("غراند ماستر", "Grandmaster", 2300)
 }
 
-enum class AdminRole(val titleAr: String, val titleEn: String, val pinCode: String) {
-    NONE("لاعب", "Player", ""),
-    MANAGER("مدير المحتوى والحملات", "Manager", "1111"),
-    ADMIN("مشرف النظام", "Admin", "2222"),
-    SUPER_ADMIN("المدير الأعلى", "Super Admin", "7777")
+enum class AdminRole(val titleAr: String, val titleEn: String) {
+    NONE("لاعب", "Player"),
+    MANAGER("مدير المحتوى والحملات", "Manager"),
+    ADMIN("مشرف النظام", "Admin"),
+    SUPER_ADMIN("المدير الأعلى", "Super Admin")
+}
+
+enum class AccountStatus(val titleAr: String, val titleEn: String) {
+    ACTIVE("نشط", "Active"),
+    SUSPENDED("معلّق", "Suspended"),
+    LOCKED("مقفل أمنياً", "Security Locked")
+}
+
+enum class PointCategory(val titleAr: String, val titleEn: String) {
+    PURCHASED("نقاط مشتراة (اختبارية)", "Purchased (Test)"),
+    PROMO("نقاط ترويجية مجانية", "Free Promotional"),
+    COMPETITION("نقاط المنافسات والمكافآت", "Competition & Rewards")
 }
 
 enum class BotDifficulty(val labelAr: String, val labelEn: String, val ratingBase: Int) {
@@ -64,7 +76,8 @@ data class BotProfile(
     val preferredGame: GameId,
     val wins: Int,
     val losses: Int,
-    val isBot: Boolean = true
+    val isBot: Boolean = true,
+    val enabled: Boolean = true
 )
 
 data class PlayerAccount(
@@ -81,12 +94,24 @@ data class PlayerAccount(
     val winStreak: Int,
     val lossStreak: Int,
     val isCurrentUser: Boolean = false,
-    val isDemoAccount: Boolean = true,
+    val isDemoAccount: Boolean = false,
     val isBot: Boolean = false,
     val isSuspended: Boolean = false,
     val adminRole: AdminRole = AdminRole.NONE,
     val badges: List<String> = emptyList(),
-    val favoriteGame: GameId = GameId.BRAIN_DUEL
+    val favoriteGame: GameId = GameId.BRAIN_DUEL,
+    // V2 Account & Referral fields
+    val email: String = "",
+    val phone: String = "",
+    val accountStatus: AccountStatus = if (isSuspended) AccountStatus.SUSPENDED else AccountStatus.ACTIVE,
+    val referralCode: String = "",
+    val referredByCode: String = "",
+    val avatarMediaId: String = "",
+    val passwordHash: String = "",
+    val passwordSalt: String = "",
+    val recoveryKeyHash: String = "",
+    val createdAt: Long = 0L,
+    val lastLoginAt: Long = 0L
 )
 
 data class GameCatalogItem(
@@ -107,7 +132,22 @@ data class GameCatalogItem(
     val supportsTurnBased: Boolean = true,
     val entryFeeDemo: Int = 100,
     val defaultRewardDemo: Int = 150,
-    val isChanceDemoOnly: Boolean = false
+    val isChanceDemoOnly: Boolean = false,
+    // V2 Independent Game Configuration fields
+    val rulesAr: String = "",
+    val rulesEn: String = "",
+    val difficultyLevel: Int = 2,
+    val stagesCount: Int = 3,
+    val roundsCount: Int = 10,
+    val roundDurationSec: Int = 14,
+    val minLevelRequired: Int = 1,
+    val matchmakingTimeoutSec: Int = 20,
+    val botsEnabled: Boolean = true,
+    val announcementAr: String = "",
+    val announcementEn: String = "",
+    val coverMediaId: String = "",
+    val sortOrder: Int = 0,
+    val equalEquipmentMode: Boolean = false
 )
 
 data class UpgradeItem(
@@ -121,7 +161,7 @@ data class UpgradeItem(
     val pricePoints: Int,
     val requiredLevel: Int,
     val currentLevel: Int,
-    val maxLevel: Int,
+    val maxLevel: Int = 5,
     val statLabelAr: String,
     val statLabelEn: String,
     val statBonus: Int,
@@ -129,8 +169,34 @@ data class UpgradeItem(
     val owned: Boolean,
     val equipped: Boolean,
     val available: Boolean = true,
-    val isSkin: Boolean = false
-)
+    val isSkin: Boolean = false,
+    // Next-Gen Upgrade & Arsenal Metadata
+    val itemKind: EquipmentKind = EquipmentKind.TANK_UPGRADE,
+    val unitClass: String = "",
+    val damageBonus: Int = 0,
+    val speedBonus: Int = 0,
+    val armorBonus: Int = 0,
+    val accuracyBonus: Int = 0,
+    val reloadBonus: Int = 0,
+    val mobilityBonus: Int = 0,
+    val primaryColorHex: String = "#3B82F6",
+    val secondaryColorHex: String = "#06B6D4",
+    val camoPattern: CamoPattern = CamoPattern.NONE,
+    val turretDesign: TurretDesign = TurretDesign.STANDARD,
+    val levelCosts: List<Int> = emptyList(),
+    val isSpecialOffer: Boolean = false,
+    val isLimitedEdition: Boolean = false,
+    val competitiveAllowed: Boolean = true,
+    val mediaAssetId: String = ""
+) {
+    fun costForNextLevel(): Int {
+        if (!owned) return pricePoints
+        val nextIdx = currentLevel.coerceAtLeast(1)
+        if (nextIdx >= maxLevel) return 0
+        if (levelCosts.size > nextIdx) return levelCosts[nextIdx]
+        return (pricePoints * (1.0 + nextIdx * 0.45)).toInt()
+    }
+}
 
 data class BrainQuestion(
     val id: String,
@@ -173,11 +239,18 @@ enum class TxStatus { COMPLETED, PENDING_REVIEW, REJECTED, REVERSED }
 
 enum class TxType {
     DEMO_PACKAGE_GRANT,
+    PACKAGE_PURCHASE_TEST,
     MATCH_ENTRY_RESERVE,
     MATCH_REWARD_PAYOUT,
     PLATFORM_COMMISSION,
     MISSION_REWARD,
     DAILY_LOGIN_REWARD,
+    REFERRAL_REWARD_REFERRER,
+    REFERRAL_WELCOME_BONUS,
+    LUCK_ENTRY_SPEND,
+    LUCK_PRIZE_PAYOUT,
+    TOURNAMENT_ENTRY_FEE,
+    TOURNAMENT_PRIZE_PAYOUT,
     UPGRADE_PURCHASE,
     ADMIN_ADJUSTMENT,
     SHAM_CASH_REQUEST
@@ -192,9 +265,15 @@ data class WalletTransaction(
     val descriptionAr: String,
     val descriptionEn: String,
     val status: TxStatus,
-    val paymentMethod: String = "DEMO_VIRTUAL",
+    val paymentMethod: String = "VIRTUAL_TEST",
     val evidenceNote: String = "",
-    val timestamp: Long
+    val timestamp: Long,
+    // V2 Auditable Ledger fields
+    val userId: String = "player_current",
+    val pointCategory: PointCategory = PointCategory.COMPETITION,
+    val balanceBefore: Int = 0,
+    val feeAmount: Int = 0,
+    val metadata: String = ""
 )
 
 data class WalletSnapshot(
@@ -203,7 +282,12 @@ data class WalletSnapshot(
     val reservedPoints: Int,
     val totalEarned: Int,
     val totalSpent: Int,
-    val platformCommissionPool: Int
+    val platformCommissionPool: Int,
+    // V2 Categorized Balances
+    val userId: String = "player_current",
+    val purchasedPoints: Int = 0,
+    val promoPoints: Int = 0,
+    val competitionPoints: Int = currentPoints
 )
 
 data class PointPackage(
@@ -212,7 +296,13 @@ data class PointPackage(
     val bonusPoints: Int,
     val priceLabelAr: String,
     val priceLabelEn: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    // V2 Package Management fields
+    val titleAr: String = "باقة نقاط افتراضية",
+    val titleEn: String = "Virtual Points Pack",
+    val isLimitedTime: Boolean = false,
+    val offerExpiresAt: String = "",
+    val purchaseLimitPerUser: Int = 10
 )
 
 enum class MissionType { DAILY, WEEKLY, ACHIEVEMENT, MILESTONE }
@@ -279,7 +369,11 @@ data class PromoBanner(
     val active: Boolean,
     val audience: String,
     val startDate: String,
-    val endDate: String
+    val endDate: String,
+    // V2 Campaign fields
+    val ctaRoute: String = "games",
+    val frequencyLabel: String = "ALWAYS",
+    val mediaAssetId: String = ""
 )
 
 data class AuditLogEntry(
@@ -289,7 +383,10 @@ data class AuditLogEntry(
     val actionAr: String,
     val actionEn: String,
     val targetId: String,
-    val timestamp: Long
+    val timestamp: Long,
+    // V2 Audit Before/After Diffs
+    val beforeSummary: String = "",
+    val afterSummary: String = ""
 )
 
 data class EconomyConfig(
@@ -300,7 +397,10 @@ data class EconomyConfig(
     val realMoneyEnabled: Boolean = false,
     val seasonNameAr: String = "الموسم الأول: نهضة الساحة",
     val seasonNameEn: String = "Season 1: Arena Ascendancy",
-    val divisionThresholds: Map<RankDivision, Int> = RankDivision.entries.associateWith { it.defaultMinElo }
+    val divisionThresholds: Map<RankDivision, Int> = RankDivision.entries.associateWith { it.defaultMinElo },
+    val dailyLoginPoints: Int = 150,
+    val dailyLoginXp: Int = 80,
+    val competitiveEqualModeDefault: Boolean = false
 )
 
 data class ChanceHistoryEntry(

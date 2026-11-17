@@ -16,6 +16,7 @@ data class AppStrings(
     val navGames: String,
     val navRanked: String,
     val navRewards: String,
+    val navWallet: String,
     val navProfile: String,
     // General & Badges
     val demoModeBanner: String,
@@ -173,6 +174,7 @@ val ArabicStrings = AppStrings(
     navGames = "الألعاب",
     navRanked = "التصنيف",
     navRewards = "المكافآت",
+    navWallet = "المحفظة",
     navProfile = "الملف",
     demoModeBanner = "نموذج تجريبي محلي — نقاط افتراضية فقط بدون مدفوعات حقيقية",
     localDemoBadge = "وضع تجريبي محلي",
@@ -320,6 +322,7 @@ val EnglishStrings = AppStrings(
     navGames = "GAMES",
     navRanked = "RANKED",
     navRewards = "REWARDS",
+    navWallet = "WALLET",
     navProfile = "PROFILE",
     demoModeBanner = "Local Demo Prototype — Virtual demo points only, no real-money payments",
     localDemoBadge = "LOCAL DEMO",

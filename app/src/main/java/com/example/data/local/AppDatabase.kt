@@ -20,9 +20,20 @@ import androidx.room.RoomDatabase
         PointPackageEntity::class,
         AuditLogEntity::class,
         EconomyConfigEntity::class,
-        ChanceHistoryEntity::class
+        ChanceHistoryEntity::class,
+        // V2 Entities
+        UserSessionEntity::class,
+        BotProfileEntity::class,
+        ReferralConfigEntity::class,
+        ReferralRecordEntity::class,
+        CmsSectionEntity::class,
+        MediaAssetEntity::class,
+        LuckActivityConfigEntity::class,
+        LuckPrizeTierEntity::class,
+        LuckAttemptRecordEntity::class,
+        SecurityEventEntity::class
     ],
-    version = 1,
+    version = 3,
     exportSchema = false
 )
 abstract class OneVOneDatabase : RoomDatabase() {
@@ -35,6 +46,12 @@ abstract class OneVOneDatabase : RoomDatabase() {
     abstract fun missionDao(): MissionDao
     abstract fun tournamentDao(): TournamentDao
     abstract fun adminDao(): AdminDao
+    // V2 DAOs
+    abstract fun sessionDao(): SessionDao
+    abstract fun botDao(): BotDao
+    abstract fun referralDao(): ReferralDao
+    abstract fun cmsDao(): CmsDao
+    abstract fun luckDao(): LuckDao
 
     companion object {
         fun build(context: Context): OneVOneDatabase =
@@ -42,6 +59,6 @@ abstract class OneVOneDatabase : RoomDatabase() {
                 context.applicationContext,
                 OneVOneDatabase::class.java,
                 "onevone_club_demo.db"
-            ).fallbackToDestructiveMigration().build()
+            ).fallbackToDestructiveMigration(true).build()
     }
 }

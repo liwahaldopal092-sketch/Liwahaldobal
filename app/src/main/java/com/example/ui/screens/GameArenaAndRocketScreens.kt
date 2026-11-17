@@ -1,14 +1,13 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,9 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.*
@@ -27,406 +23,359 @@ import com.example.i18n.LocalStrings
 import com.example.ui.ClubUiState
 import com.example.ui.MatchSetup
 import com.example.ui.components.*
+import com.example.ui.games.*
 import com.example.ui.theme.*
-import kotlinx.coroutines.delay
-import kotlin.math.abs
-
-private enum class CyberFighter(val titleAr: String, val titleEn: String, val color: Color, val bonusAtk: Int) {
-    VOLT_BLADE("فولت بليد", "Volt Blade", ElectricPurpleGlow, 4),
-    CYBER_AEGIS("سايبر إيجيس", "Cyber Aegis", ElectricBlue, 2),
-    NOVA_STRIKER("نوفا سترايكر", "Nova Striker", ElectricCyan, 5)
-}
-
-private enum class ArenaStage(val titleAr: String, val titleEn: String, val bgTop: Color, val bgBottom: Color) {
-    NEON_COLOSSEUM("كولوسيوم النيون", "Neon Colosseum", Color(0xFF171333), Color(0xFF0C0E14)),
-    ORB_DECK("منصة المدار", "Orbital Deck", Color(0xFF0F253E), Color(0xFF090D16))
-}
+import kotlinx.coroutines.isActive
 
 @Composable
 fun GameArenaFightScreen(
     state: ClubUiState,
     setup: MatchSetup,
     onPurchaseOrEquipUpgrade: (String) -> Unit,
+    onUpgradeNextTier: (String) -> Unit = {},
+    onToggleEquip: (String) -> Unit = {},
+    onUpdateControls: (ControlSettings) -> Unit = {},
+    onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val s = LocalStrings.current
     val lang = state.language
-    val bot = setup.bot ?: state.aiBots.first()
-    val arenaUpgrades = remember(state.upgrades) { state.upgrades.filter { it.gameId == GameId.ARENA_FIGHT } }
-    val atkBonus = arenaUpgrades.filter { it.equipped && it.category == "Weapon" }.sumOf { it.statBonus }
-    val hasVoltSkin = arenaUpgrades.any { it.id == "arena_skin_volt" && it.equipped }
+    val isAr = lang == AppLanguage.AR
+    val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.ARENA_FIGHT }
+
+    val equalMode = setup.equalEquipmentMode || (state.games.firstOrNull { it.id == GameId.ARENA_FIGHT }?.equalEquipmentMode == true)
+    val stats = remember(state.upgrades, equalMode) {
+        NextGenLoadoutResolver.resolveCombatStats(state.upgrades, equalMode)
+    }
 
     var showUpgrades by remember { mutableStateOf(false) }
-    var fighter by remember { mutableStateOf(CyberFighter.VOLT_BLADE) }
-    var stage by remember { mutableStateOf(ArenaStage.NEON_COLOSSEUM) }
+    var showCustomizer by remember { mutableStateOf(false) }
+    var fighterStyle by remember { mutableStateOf(CyberFighterStyle.BLADEMASTER) }
+    var stage by remember { mutableStateOf(ArenaStageTheme.NEON_COLOSSEUM) }
     var sessionKey by remember { mutableIntStateOf(0) }
 
-    var pPos by remember(sessionKey) { mutableFloatStateOf(0.25f) }
-    var bPos by remember(sessionKey) { mutableFloatStateOf(0.75f) }
-    var pHp by remember(sessionKey) { mutableIntStateOf(100) }
-    var bHp by remember(sessionKey) { mutableIntStateOf(100) }
-    var pEnergy by remember(sessionKey) { mutableIntStateOf(40) }
-    var pBlocking by remember(sessionKey) { mutableStateOf(false) }
-    var slashFlash by remember(sessionKey) { mutableStateOf(false) }
-    var combatLog by remember(sessionKey) { mutableStateOf(if (lang == AppLanguage.AR) "بدأت المواجهة!" else "Duel Engaged!") }
+    // Landscape only inside Combat Arena gameplay; Portrait inside Weapons/Armor Armory
+    ActionGameOrientationEffect(landscape = !showUpgrades)
+
+    val fx = remember(sessionKey) { FxWorldState() }
+    var world by remember(sessionKey, stats, equalMode) {
+        mutableStateOf(ArenaFightPhysics.createInitialWorld(stats, bot.difficulty, equalMode))
+    }
     var settledRecord by remember(sessionKey) { mutableStateOf<MatchRecord?>(null) }
+    var moveVec by remember { mutableStateOf(Offset.Zero) }
+    var blockingHold by remember { mutableStateOf(false) }
+    var frameCounter by remember(sessionKey) { mutableLongStateOf(0L) }
 
-    val animPx by animateFloatAsState(pPos, label = "pPos")
-    val animBx by animateFloatAsState(bPos, label = "bPos")
-
-    // Bot AI loop
-    LaunchedEffect(sessionKey, showUpgrades, settledRecord) {
+    LaunchedEffect(sessionKey, showUpgrades, settledRecord, stats, fighterStyle) {
         if (showUpgrades || settledRecord != null) return@LaunchedEffect
-        while (settledRecord == null && !showUpgrades) {
-            delay(850)
-            val dist = abs(bPos - pPos)
-            if (dist > 0.24f) {
-                bPos = (bPos - 0.11f).coerceAtLeast(pPos + 0.14f)
-            } else {
-                val rawDmg = (10..17).random()
-                val actual = if (pBlocking) (rawDmg * 0.35f).toInt() else rawDmg
-                pHp = (pHp - actual).coerceAtLeast(0)
-                pBlocking = false
-                combatLog = if (lang == AppLanguage.AR) "هجوم الروبوت: -$actual صحة" else "Bot struck for -$actual HP"
+        var lastNs = 0L
+        while (isActive && settledRecord == null && !showUpgrades) {
+            withFrameNanos { nowNs ->
+                if (lastNs == 0L) lastNs = nowNs
+                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.008f, 0.05f)
+                lastNs = nowNs
+                fx.step(dt)
+                if (moveVec.y < -0.55f) {
+                    world = ArenaFightPhysics.jump(world)
+                }
+                val next = ArenaFightPhysics.stepWorld(
+                    world = world,
+                    dtSec = dt,
+                    moveXInput = moveVec.x,
+                    crouching = moveVec.y > 0.45f,
+                    blockingHold = blockingHold,
+                    stats = stats,
+                    style = fighterStyle,
+                    difficulty = bot.difficulty,
+                    quality = state.graphicsQuality,
+                    fx = fx,
+                    nowMs = System.currentTimeMillis()
+                )
+                world = next
+                frameCounter++
+                if (next.player.hp <= 0 || next.enemy.hp <= 0 || next.stageTimerSec <= 0) {
+                    settledRecord = onSettleMatch(next.player.hp, next.enemy.hp)
+                }
             }
-            pEnergy = (pEnergy + 12).coerceAtMost(100)
-            if (pHp <= 0 || bHp <= 0) {
-                settledRecord = onSettleMatch(pHp, bHp)
+        }
+    }
+
+    if (showUpgrades) {
+        EsportsScreenBackground {
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                EquipmentShopAndInventoryScreen(
+                    state = state,
+                    initialTab = ArsenalTab.COMBAT_GEAR,
+                    onPurchaseOrEquip = onPurchaseOrEquipUpgrade,
+                    onUpgradeNextTier = onUpgradeNextTier,
+                    onToggleEquip = onToggleEquip,
+                    onBack = { showUpgrades = false }
+                )
             }
         }
+        return
     }
 
-    fun performStrike(isSpecial: Boolean) {
-        if (settledRecord != null) return
-        val dist = abs(bPos - pPos)
-        if (dist > 0.34f) {
-            pPos = (pPos + 0.14f).coerceAtMost(bPos - 0.12f)
-            combatLog = if (lang == AppLanguage.AR) "اندفاع نحو الخصم!" else "Dashed closer!"
-            return
-        }
-        if (isSpecial && pEnergy < 60) return
-        val dmg = if (isSpecial) {
-            pEnergy -= 60
-            28 + fighter.bonusAtk + atkBonus
-        } else {
-            14 + fighter.bonusAtk + atkBonus
-        }
-        bHp = (bHp - dmg).coerceAtLeast(0)
-        slashFlash = true
-        combatLog = if (lang == AppLanguage.AR) "ضربة ناجحة: -$dmg للخصم!" else "Direct hit: -$dmg HP!"
-        if (bHp <= 0) settledRecord = onSettleMatch(pHp, bHp)
-    }
+    val ctrl = state.controlSettings
+    val leftHanded = ctrl.leftHandedLayout
+    val joystickSize = (110f * ctrl.buttonScale).dp
+    val btnSize = (56f * ctrl.buttonScale).dp
 
-    LaunchedEffect(slashFlash) {
-        if (slashFlash) {
-            delay(180)
-            slashFlash = false
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianGraphite)
+            .testTag("arena_landscape_arena")
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            frameCounter
+            drawArenaFightWorld(world, stats, fighterStyle, stage, state.graphicsQuality, fx)
         }
-    }
 
-    EsportsScreenBackground {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            SubScreenTopBar(
-                title = if (lang == AppLanguage.AR) "قتال الساحة 1v1" else "ARENA FIGHT 1V1",
-                subtitle = if (lang == AppLanguage.AR) bot.nameAr else bot.nameEn,
-                onBack = onBack,
-                trailing = {
-                    FilterChip(
-                        selected = showUpgrades,
-                        onClick = { showUpgrades = !showUpgrades },
-                        label = { Text(s.upgradeShop) }
+        // Top Translucent Fighter HUD
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DeepNavySurface.copy(alpha = 0.82f))
+                        .testTag("subscreen_back_button")
+                ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = PureWhite) }
+
+                Column(modifier = Modifier.width(170.dp)) {
+                    Text(
+                        text = "${state.currentUser?.username ?: "KareemX"} (${world.player.hp} HP • STA ${world.player.stamina})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PureWhite,
+                        maxLines = 1
+                    )
+                    LinearProgressIndicator(
+                        progress = { world.player.hp / world.player.maxHp.coerceAtLeast(1).toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = EmeraldWin,
+                        trackColor = SubtleDivider
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    LinearProgressIndicator(
+                        progress = { world.player.energy / 100f },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        color = AmberGold,
+                        trackColor = SubtleDivider
                     )
                 }
-            )
+            }
 
-            if (showUpgrades) {
-                TankUpgradeShopContent(
-                    upgrades = arenaUpgrades,
-                    playerLevel = state.currentUser?.level ?: 1,
-                    availablePoints = state.wallet.availablePoints,
-                    language = lang,
-                    onPurchaseOrEquip = onPurchaseOrEquipUpgrade
-                )
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val rec = settledRecord
-                    if (rec != null) {
-                        MatchSettlementCard(record = rec, onPlayAgain = { sessionKey++ }, onExit = onBack)
-                    } else {
-                        // Fighter & Arena selectors
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            CyberFighter.entries.forEach { f ->
-                                FilterChip(
-                                    selected = fighter == f,
-                                    onClick = { fighter = f },
-                                    label = { Text(if (lang == AppLanguage.AR) f.titleAr else f.titleEn, maxLines = 1) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ArenaStage.entries.forEach { st ->
-                                FilterChip(
-                                    selected = stage == st,
-                                    onClick = { stage = st },
-                                    label = { Text(if (lang == AppLanguage.AR) st.titleAr else st.titleEn) }
-                                )
-                            }
-                        }
+            Surface(
+                color = ObsidianGraphite.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, if (equalMode) EmeraldWin else fighterStyle.accent),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${world.stageTimerSec}s • ${if (equalMode) "FAIR" else "${world.telemetry.pingMs}ms"}", style = MaterialTheme.typography.labelMedium, color = PureWhite)
+                    Text(
+                        text = if (isAr) world.statusLogAr else world.statusLogEn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmberGold,
+                        maxLines = 1
+                    )
+                }
+            }
 
-                        // HP & Energy HUD
-                        GlassCard(accentColor = fighter.color) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${state.currentUser?.username ?: "KareemX"} ($pHp HP)", style = MaterialTheme.typography.labelLarge, color = PureWhite)
-                                    LinearProgressIndicator(progress = { pHp / 100f }, modifier = Modifier.fillMaxWidth().height(7.dp), color = EmeraldWin, trackColor = SubtleDivider)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text("${s.energyLabel}: $pEnergy%", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text("${s.aiBotBadge} ($bHp HP)", style = MaterialTheme.typography.labelLarge, color = CrimsonAlert)
-                                    LinearProgressIndicator(progress = { bHp / 100f }, modifier = Modifier.fillMaxWidth().height(7.dp), color = CrimsonAlert, trackColor = SubtleDivider)
-                                }
-                            }
-                        }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.width(135.dp), horizontalAlignment = Alignment.End) {
+                    Text("${if (isAr) bot.nameAr else bot.nameEn} (${world.enemy.hp})", style = MaterialTheme.typography.labelSmall, color = CrimsonAlert, maxLines = 1)
+                    LinearProgressIndicator(
+                        progress = { world.enemy.hp / world.enemy.maxHp.coerceAtLeast(1).toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = CrimsonAlert,
+                        trackColor = SubtleDivider
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val styles = CyberFighterStyle.entries
+                        fighterStyle = styles[(fighterStyle.ordinal + 1) % styles.size]
+                        stage = if (stage == ArenaStageTheme.NEON_COLOSSEUM) ArenaStageTheme.CYBER_DOJO else ArenaStageTheme.NEON_COLOSSEUM
+                    },
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(DeepNavySurface.copy(alpha = 0.78f))
+                ) { Icon(Icons.Default.SportsMartialArts, contentDescription = "Style", tint = ElectricPurpleGlow) }
+                IconButton(
+                    onClick = { showUpgrades = true },
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(DeepNavySurface.copy(alpha = 0.78f)).testTag("arena_armory_btn")
+                ) { Icon(Icons.Default.Shield, contentDescription = s.upgradeShop, tint = AmberGold) }
+                IconButton(
+                    onClick = { showCustomizer = true },
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(DeepNavySurface.copy(alpha = 0.78f)).testTag("open_controls_customizer_btn")
+                ) { Icon(Icons.Default.Tune, contentDescription = "Controls", tint = ElectricCyan) }
+            }
+        }
 
-                        // 2D Side-View Combat Canvas
-                        Box(modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp))) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawRect(Brush.verticalGradient(listOf(stage.bgTop, stage.bgBottom)))
-                                val floorY = size.height * 0.78f
-                                drawLine(ElectricBlue.copy(alpha = 0.7f), Offset(0f, floorY), Offset(size.width, floorY), strokeWidth = 3.dp.toPx())
-
-                                // Player cyber duelist
-                                val px = animPx * size.width
-                                val auraCol = if (hasVoltSkin) ElectricPurpleGlow else fighter.color
-                                drawCircle(auraCol.copy(alpha = 0.28f), radius = 30.dp.toPx(), center = Offset(px, floorY - 34.dp.toPx()))
-                                drawCircle(auraCol, radius = 16.dp.toPx(), center = Offset(px, floorY - 42.dp.toPx()))
-                                drawRect(auraCol, topLeft = Offset(px - 10.dp.toPx(), floorY - 26.dp.toPx()), size = androidx.compose.ui.geometry.Size(20.dp.toPx(), 26.dp.toPx()))
-                                if (pBlocking) {
-                                    drawCircle(ElectricCyan, radius = 34.dp.toPx(), center = Offset(px, floorY - 30.dp.toPx()), style = Stroke(3.dp.toPx()))
-                                }
-
-                                // Bot cyber opponent
-                                val bx = animBx * size.width
-                                drawCircle(CrimsonAlert.copy(alpha = 0.25f), radius = 30.dp.toPx(), center = Offset(bx, floorY - 34.dp.toPx()))
-                                drawCircle(CrimsonAlert, radius = 16.dp.toPx(), center = Offset(bx, floorY - 42.dp.toPx()))
-                                drawRect(CrimsonAlert, topLeft = Offset(bx - 10.dp.toPx(), floorY - 26.dp.toPx()), size = androidx.compose.ui.geometry.Size(20.dp.toPx(), 26.dp.toPx()))
-
-                                if (slashFlash) {
-                                    drawLine(ElectricCyan, Offset(px + 12.dp.toPx(), floorY - 40.dp.toPx()), Offset(bx - 10.dp.toPx(), floorY - 25.dp.toPx()), strokeWidth = 5.dp.toPx())
-                                }
-                            }
-                        }
-
-                        Text(combatLog, style = MaterialTheme.typography.labelLarge, color = AmberGold)
-
-                        // Combat Action Bar
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = { pPos = (pPos - 0.12f).coerceAtLeast(0.12f) },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                            ) { Text("◀") }
-                            OutlinedButton(
-                                onClick = { pPos = (pPos + 0.12f).coerceAtMost(bPos - 0.10f) },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                            ) { Text(s.dashAction) }
-                            OutlinedButton(
-                                onClick = { pBlocking = true },
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                            ) { Text(s.defendAction) }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            NeonGradientButton(
-                                text = s.attackAction,
-                                icon = Icons.Default.SportsKabaddi,
-                                onClick = { performStrike(false) },
-                                modifier = Modifier.weight(1f),
-                                testTag = "arena_attack_btn"
+        val rec = settledRecord
+        if (rec != null) {
+            Box(modifier = Modifier.fillMaxSize().background(ObsidianGraphite.copy(alpha = 0.85f)).padding(24.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.widthIn(max = 520.dp)) {
+                    MatchSettlementCard(record = rec, onPlayAgain = { sessionKey++ }, onExit = onBack)
+                }
+            }
+        } else {
+            val leftCluster: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VirtualAnalogJoystick(
+                        sizeDp = joystickSize,
+                        sensitivity = ctrl.joystickSensitivity,
+                        opacity = ctrl.buttonOpacity,
+                        accentColor = fighterStyle.accent,
+                        vibrationEnabled = ctrl.vibrationEnabled,
+                        label = if (isAr) "حركة/قفز" else "MOVE",
+                        onVectorChange = { moveVec = it }
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GamingTactileButton(
+                            label = if (isAr) "قفز" else "JUMP",
+                            icon = Icons.Default.ArrowUpward,
+                            color = ElectricBlue,
+                            sizeDp = btnSize * 0.82f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onClick = { world = ArenaFightPhysics.jump(world) }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            GamingTactileButton(
+                                label = "◀",
+                                icon = Icons.Default.ChevronLeft,
+                                color = SoftSilver,
+                                sizeDp = btnSize * 0.78f,
+                                opacity = ctrl.buttonOpacity,
+                                vibrationEnabled = ctrl.vibrationEnabled,
+                                onClick = { world = ArenaFightPhysics.dodge(world, -1, fx, state.graphicsQuality) }
                             )
-                            Button(
-                                onClick = { performStrike(true) },
-                                enabled = pEnergy >= 60,
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = ObsidianGraphite),
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("${s.specialAbility} (60)")
-                            }
+                            GamingTactileButton(
+                                label = "▶",
+                                icon = Icons.Default.ChevronRight,
+                                color = SoftSilver,
+                                sizeDp = btnSize * 0.78f,
+                                opacity = ctrl.buttonOpacity,
+                                vibrationEnabled = ctrl.vibrationEnabled,
+                                onClick = { world = ArenaFightPhysics.dodge(world, 1, fx, state.graphicsQuality) }
+                            )
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-private enum class RocketCraft(val titleAr: String, val titleEn: String, val color: Color) {
-    INTERCEPTOR("معترض فالكيري", "Valkyrie Interceptor", ElectricBlue),
-    NOVA_WING("جناح نوفا", "Nova Wing", ElectricPurpleGlow)
-}
-
-private data class RocketBolt(val x: Float, val y: Float, val vx: Float, val fromPlayer: Boolean, val dmg: Int)
-
-@Composable
-fun GameRocketDuelScreen(
-    state: ClubUiState,
-    setup: MatchSetup,
-    onPurchaseOrEquipUpgrade: (String) -> Unit,
-    onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
-    onBack: () -> Unit
-) {
-    BackHandler(onBack = onBack)
-    val s = LocalStrings.current
-    val lang = state.language
-    val bot = setup.bot ?: state.aiBots.first()
-    val rocketUpgrades = remember(state.upgrades) { state.upgrades.filter { it.gameId == GameId.ROCKET_DUEL } }
-    val dmgBonus = rocketUpgrades.filter { it.equipped && it.category == "Weapon" }.sumOf { it.statBonus }
-
-    var showUpgrades by remember { mutableStateOf(false) }
-    var craft by remember { mutableStateOf(RocketCraft.INTERCEPTOR) }
-    var sessionKey by remember { mutableIntStateOf(0) }
-
-    var pY by remember(sessionKey) { mutableFloatStateOf(0.5f) }
-    var bY by remember(sessionKey) { mutableFloatStateOf(0.5f) }
-    var bDir by remember(sessionKey) { mutableFloatStateOf(1f) }
-    var pHp by remember(sessionKey) { mutableIntStateOf(100) }
-    var bHp by remember(sessionKey) { mutableIntStateOf(100) }
-    var shieldActive by remember(sessionKey) { mutableStateOf(false) }
-    var energy by remember(sessionKey) { mutableIntStateOf(100) }
-    var bolts by remember(sessionKey) { mutableStateOf<List<RocketBolt>>(emptyList()) }
-    var settledRecord by remember(sessionKey) { mutableStateOf<MatchRecord?>(null) }
-
-    LaunchedEffect(sessionKey, showUpgrades, settledRecord) {
-        if (showUpgrades || settledRecord != null) return@LaunchedEffect
-        var tick = 0
-        while (settledRecord == null && !showUpgrades) {
-            delay(50)
-            tick++
-            bY += bDir * 0.012f
-            if (bY !in 0.14f..0.86f) bDir = -bDir
-            if (tick % 32 == 0) {
-                bolts = bolts + RocketBolt(0.84f, bY, -0.028f, fromPlayer = false, dmg = 16)
-            }
-            if (tick % 10 == 0) energy = (energy + 5).coerceAtMost(100)
-            if (tick % 30 == 0) shieldActive = false
-
-            val next = mutableListOf<RocketBolt>()
-            for (bolt in bolts) {
-                val nx = bolt.x + bolt.vx
-                if (nx !in 0f..1f) continue
-                if (bolt.fromPlayer && nx >= 0.84f && abs(bolt.y - bY) < 0.11f) {
-                    bHp = (bHp - bolt.dmg).coerceAtLeast(0)
-                    continue
-                }
-                if (!bolt.fromPlayer && nx <= 0.16f && abs(bolt.y - pY) < 0.11f) {
-                    val dmg = if (shieldActive) bolt.dmg / 3 else bolt.dmg
-                    pHp = (pHp - dmg).coerceAtLeast(0)
-                    continue
-                }
-                next.add(bolt.copy(x = nx))
-            }
-            bolts = next
-            if (pHp <= 0 || bHp <= 0) settledRecord = onSettleMatch(pHp, bHp)
-        }
-    }
-
-    EsportsScreenBackground {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            SubScreenTopBar(
-                title = if (lang == AppLanguage.AR) "مبارزة الصواريخ" else "ROCKET DUEL",
-                subtitle = if (lang == AppLanguage.AR) bot.nameAr else bot.nameEn,
-                onBack = onBack,
-                trailing = {
-                    FilterChip(selected = showUpgrades, onClick = { showUpgrades = !showUpgrades }, label = { Text(s.upgradeShop) })
-                }
-            )
-            if (showUpgrades) {
-                TankUpgradeShopContent(
-                    upgrades = rocketUpgrades,
-                    playerLevel = state.currentUser?.level ?: 1,
-                    availablePoints = state.wallet.availablePoints,
-                    language = lang,
-                    onPurchaseOrEquip = onPurchaseOrEquipUpgrade
-                )
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val rec = settledRecord
-                    if (rec != null) {
-                        MatchSettlementCard(record = rec, onPlayAgain = { sessionKey++ }, onExit = onBack)
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            RocketCraft.entries.forEach { rc ->
-                                FilterChip(selected = craft == rc, onClick = { craft = rc }, label = { Text(if (lang == AppLanguage.AR) rc.titleAr else rc.titleEn) })
-                            }
-                        }
-                        GlassCard(accentColor = craft.color) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${s.healthLabel}: $pHp | ${s.energyLabel}: $energy%", style = MaterialTheme.typography.labelLarge, color = ElectricBlue)
-                                Text("${s.aiBotBadge}: $bHp", style = MaterialTheme.typography.labelLarge, color = CrimsonAlert)
-                            }
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(18.dp))) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawRect(Color(0xFF070B16))
-                                // Stars
-                                for (i in 0..18) {
-                                    val sx = ((i * 73) % 100) / 100f * size.width
-                                    val sy = ((i * 41) % 100) / 100f * size.height
-                                    drawCircle(PureWhite.copy(alpha = 0.45f), radius = 1.5.dp.toPx(), center = Offset(sx, sy))
-                                }
-                                val pyPx = Offset(0.14f * size.width, pY * size.height)
-                                drawCircle(craft.color, radius = 16.dp.toPx(), center = pyPx)
-                                if (shieldActive) {
-                                    drawCircle(ElectricCyan, radius = 26.dp.toPx(), center = pyPx, style = Stroke(3.dp.toPx()))
-                                }
-                                val byPx = Offset(0.86f * size.width, bY * size.height)
-                                drawCircle(CrimsonAlert, radius = 16.dp.toPx(), center = byPx)
-                                bolts.forEach { b ->
-                                    drawCircle(if (b.fromPlayer) ElectricCyan else AmberGold, radius = 5.dp.toPx(), center = Offset(b.x * size.width, b.y * size.height))
-                                }
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { pY = (pY - 0.12f).coerceAtLeast(0.12f) }, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)) {
-                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Up")
-                            }
-                            OutlinedButton(onClick = { pY = (pY + 0.12f).coerceAtMost(0.88f) }, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Down")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    if (energy >= 25) {
-                                        energy -= 25
-                                        shieldActive = true
-                                    }
-                                },
-                                modifier = Modifier.weight(1.2f).defaultMinSize(minHeight = 48.dp)
-                            ) { Text(s.defendAction) }
-                        }
-                        NeonGradientButton(
-                            text = s.fireWeapon,
-                            icon = Icons.Default.RocketLaunch,
-                            onClick = {
-                                if (energy >= 12) {
-                                    energy -= 12
-                                    bolts = bolts + RocketBolt(0.18f, pY, 0.032f, fromPlayer = true, dmg = 18 + dmgBonus)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            testTag = "rocket_fire_btn"
+            val rightCluster: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GamingTactileButton(
+                            label = if (isAr) "ثقيلة" else "HEAVY",
+                            icon = Icons.Default.FlashOn,
+                            color = AmberGold,
+                            sizeDp = btnSize * 0.88f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onClick = { world = ArenaFightPhysics.triggerMove(world, CombatMoveKind.HEAVY_PUNCH, stats, fighterStyle, fx, state.graphicsQuality) }
+                        )
+                        GamingTactileButton(
+                            label = if (isAr) "ركلة" else "KICK",
+                            icon = Icons.Default.DirectionsRun,
+                            color = ElectricBlue,
+                            sizeDp = btnSize * 0.90f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onClick = { world = ArenaFightPhysics.triggerMove(world, CombatMoveKind.NORMAL_KICK, stats, fighterStyle, fx, state.graphicsQuality) }
+                        )
+                        GamingTactileButton(
+                            label = if (isAr) "ركلة ت" else "H.KICK",
+                            icon = Icons.Default.SportsGymnastics,
+                            color = ElectricPurpleGlow,
+                            sizeDp = btnSize * 0.88f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onClick = { world = ArenaFightPhysics.triggerMove(world, CombatMoveKind.HEAVY_KICK, stats, fighterStyle, fx, state.graphicsQuality) }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GamingTactileButton(
+                            label = s.defendAction,
+                            icon = Icons.Default.Shield,
+                            color = if (world.player.counterWindowMs > 0) AmberGold else ElectricCyan,
+                            sizeDp = btnSize * 0.95f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onPressChanged = { blockingHold = it },
+                            onClick = { blockingHold = true }
+                        )
+                        GamingTactileButton(
+                            label = if (isAr) "لكمة" else "PUNCH",
+                            icon = Icons.Default.SportsMma,
+                            color = CrimsonAlert,
+                            sizeDp = btnSize * 1.05f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            testTag = "arena_attack_btn",
+                            onClick = { world = ArenaFightPhysics.triggerMove(world, CombatMoveKind.LEFT_PUNCH, stats, fighterStyle, fx, state.graphicsQuality) }
+                        )
+                        GamingTactileButton(
+                            label = if (isAr) "سيف" else "SLASH",
+                            icon = Icons.Default.SportsKabaddi,
+                            color = parseHexColor(stats.bladeHex, ElectricCyan),
+                            sizeDp = btnSize * 1.08f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            testTag = "arena_sword_btn",
+                            onClick = { world = ArenaFightPhysics.triggerMove(world, CombatMoveKind.WEAPON_SLASH, stats, fighterStyle, fx, state.graphicsQuality) }
+                        )
+                        GamingTactileButton(
+                            label = s.specialAbility,
+                            icon = Icons.Default.AutoAwesome,
+                            color = AmberGold,
+                            sizeDp = btnSize * 0.95f,
+                            opacity = ctrl.buttonOpacity,
+                            enabled = world.player.energy >= 60,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            badge = "${world.player.energy}%",
+                            testTag = "arena_special_btn",
+                            onClick = { world = ArenaFightPhysics.triggerMove(world, CombatMoveKind.SPECIAL_ATTACK, stats, fighterStyle, fx, state.graphicsQuality) }
                         )
                     }
                 }
             }
+
+            Box(
+                modifier = Modifier
+                    .align(if (leftHanded) Alignment.BottomEnd else Alignment.BottomStart)
+                    .padding(14.dp)
+                    .offset(x = ctrl.leftClusterOffsetX.dp, y = ctrl.leftClusterOffsetY.dp)
+            ) { leftCluster() }
+
+            Box(
+                modifier = Modifier
+                    .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                    .padding(14.dp)
+                    .offset(x = ctrl.rightClusterOffsetX.dp, y = ctrl.rightClusterOffsetY.dp)
+            ) { rightCluster() }
         }
+    }
+
+    if (showCustomizer) {
+        ControlsAndGraphicsCustomizerDialog(
+            language = lang,
+            controlSettings = ctrl,
+            graphicsQuality = state.graphicsQuality,
+            onUpdateControls = onUpdateControls,
+            onSetGraphicsQuality = onSetGraphicsQuality,
+            onDismiss = { showCustomizer = false }
+        )
     }
 }

@@ -118,7 +118,7 @@ fun RankedScreen(
                                     Column {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(p.username, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                            StatusBadge(s.demoAccountBadge, ElectricBlue)
+                                            StatusBadge("${s.levelLabel} ${p.level}", ElectricBlue)
                                         }
                                         Text("W:${p.wins} / L:${p.losses} • ${if (lang == AppLanguage.AR) div.titleAr else div.titleEn}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
                                     }
