@@ -1,4 +1,4 @@
-name: Build 1V1 CLUB Debug APK
+name: Build 1V1 CLUB Release APK
 
 on:
   push:
@@ -36,27 +36,28 @@ jobs:
             (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Prepare debug keystore
+      - name: Prepare release signing key
         run: |
-          if [ -f "debug.keystore.base64" ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f "debug.keystore" ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android \
-              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          PASS=$(openssl rand -hex 16)
+          KS="$RUNNER_TEMP/onevone-release.jks"
+          keytool -genkeypair -v -keystore "$KS" -storepass "$PASS" \
+            -alias upload -keypass "$PASS" -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=1V1 CLUB,O=1V1 CLUB,C=US"
+          echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Build Release APK
+        run: gradle :app:assembleRelease --no-daemon
 
       - name: Upload 1V1 CLUB APK
         uses: actions/upload-artifact@v4
         with:
-          name: 1V1-CLUB-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: 1V1-CLUB-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
