@@ -1,0 +1,6 @@
+{
+  "name": "1V1 CLUB",
+  "description": "1V1 CLUB — Premium futuristic esports platform featuring Brain Duel, Tank Battle, Arena Fight, Rocket Duel, ranked Elo leaderboards, rewards hub, virtual points wallet, tournaments, and role-based admin suite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

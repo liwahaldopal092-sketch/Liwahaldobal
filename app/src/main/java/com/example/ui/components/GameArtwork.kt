@@ -1,0 +1,168 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.domain.model.GameId
+import com.example.ui.theme.*
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Composable
+fun GameCoverArtwork(
+    gameId: GameId,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.background(DeepNavySurface)) {
+        when (gameId) {
+            GameId.BRAIN_DUEL -> {
+                Image(
+                    painter = painterResource(id = R.drawable.img_brain_duel),
+                    contentDescription = "Ultimate Brain Duel artwork",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            GameId.TANK_BATTLE -> {
+                Image(
+                    painter = painterResource(id = R.drawable.img_tank_battle),
+                    contentDescription = "Tank Battle artwork",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            GameId.ARENA_FIGHT, GameId.ROCKET_DUEL -> {
+                Image(
+                    painter = painterResource(id = R.drawable.img_arena_rocket),
+                    contentDescription = "Arena & Rocket artwork",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            GameId.NUMBER_DRAW -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        Brush.linearGradient(listOf(Color(0xFF141B33), Color(0xFF1E2D59)))
+                    )
+                    val balls = listOf(ElectricBlue, ElectricPurple, EmeraldWin, AmberGold, ElectricCyan)
+                    balls.forEachIndexed { idx, col ->
+                        val cx = size.width * (0.18f + idx * 0.16f)
+                        val cy = size.height * (if (idx % 2 == 0) 0.42f else 0.58f)
+                        drawCircle(col.copy(alpha = 0.28f), radius = 28.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(col, radius = 19.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 2.5.dp.toPx()))
+                    }
+                }
+                Text(
+                    text = "1 — 80",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = PureWhite,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+            GameId.SCRATCHY -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(Brush.linearGradient(listOf(Color(0xFF231942), Color(0xFF14243E))))
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(ElectricPurple, ElectricCyan)),
+                        topLeft = Offset(size.width * 0.14f, size.height * 0.2f),
+                        size = Size(size.width * 0.72f, size.height * 0.6f),
+                        cornerRadius = CornerRadius(14.dp.toPx()),
+                        style = Stroke(width = 2.5.dp.toPx())
+                    )
+                    for (i in 0..4) {
+                        val x = size.width * (0.24f + i * 0.12f)
+                        drawLine(
+                            color = AmberGold.copy(alpha = 0.7f),
+                            start = Offset(x, size.height * 0.34f),
+                            end = Offset(x + 18.dp.toPx(), size.height * 0.66f),
+                            strokeWidth = 6.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+            GameId.SPIN_WHEEL -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(Brush.radialGradient(listOf(Color(0xFF1F274D), DeepNavySurface)))
+                    val r = size.minDimension * 0.36f
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val cols = listOf(ElectricPurple, ElectricBlue, AmberGold, EmeraldWin, ElectricCyan, CrimsonAlert)
+                    cols.forEachIndexed { idx, col ->
+                        drawArc(
+                            color = col.copy(alpha = 0.85f),
+                            startAngle = idx * 60f,
+                            sweepAngle = 60f,
+                            useCenter = true,
+                            topLeft = Offset(center.x - r, center.y - r),
+                            size = Size(r * 2, r * 2)
+                        )
+                    }
+                    drawCircle(ObsidianGraphite, radius = r * 0.28f, center = center)
+                    drawCircle(PureWhite, radius = r, center = center, style = Stroke(2.dp.toPx()))
+                }
+            }
+            GameId.LUCKY_777 -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(Brush.linearGradient(listOf(Color(0xFF1C132E), Color(0xFF0E1B33))))
+                    val w = size.width * 0.22f
+                    val h = size.height * 0.56f
+                    val y = size.height * 0.22f
+                    listOf(0.14f, 0.39f, 0.64f).forEach { rx ->
+                        drawRoundRect(
+                            color = ElevatedNavyCard,
+                            topLeft = Offset(size.width * rx, y),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(10.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = AmberGold.copy(alpha = 0.75f),
+                            topLeft = Offset(size.width * rx, y),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(10.dp.toPx()),
+                            style = Stroke(2.dp.toPx())
+                        )
+                    }
+                }
+                Text(
+                    text = "7  7  7",
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AmberGold,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+        }
+        // Subtle bottom scrim for readability
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, ObsidianGraphite.copy(alpha = 0.72f))
+                    )
+                )
+        )
+    }
+}

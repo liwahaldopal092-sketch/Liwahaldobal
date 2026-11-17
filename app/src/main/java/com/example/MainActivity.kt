@@ -1,0 +1,468 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.domain.model.GameCatalogItem
+import com.example.domain.model.GameId
+import com.example.i18n.LocalStrings
+import com.example.ui.MainViewModel
+import com.example.ui.components.EsportsScreenBackground
+import com.example.ui.components.MatchmakingDialog
+import com.example.ui.components.TopPlayerHudBar
+import com.example.ui.screens.*
+import com.example.ui.theme.*
+
+object Routes {
+    const val HOME = "home"
+    const val GAMES = "games"
+    const val RANKED = "ranked"
+    const val REWARDS = "rewards"
+    const val WALLET = "wallet"
+    const val PROFILE = "profile"
+    const val BRAIN_DUEL = "game_brain_duel"
+    const val TANK_BATTLE = "game_tank_battle"
+    const val TANK_SHOP = "game_tank_shop"
+    const val ARENA_FIGHT = "game_arena_fight"
+    const val ROCKET_DUEL = "game_rocket_duel"
+    const val NUMBER_DRAW = "game_number_draw"
+    const val SCRATCHY = "game_scratchy"
+    const val SPIN_WHEEL = "game_spin_wheel"
+    const val LUCKY_777 = "game_lucky_777"
+    const val ADMIN = "admin_dashboard"
+}
+
+private data class NavTab(
+    val route: String,
+    val labelProvider: @Composable () -> String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as OneVOneApplication
+        setContent {
+            val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory(app.container))
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+            OneVOneClubTheme(language = state.language) {
+                OneVOneClubRoot(state = state, viewModel = viewModel)
+            }
+        }
+    }
+}
+
+@Composable
+fun OneVOneClubRoot(
+    state: com.example.ui.ClubUiState,
+    viewModel: MainViewModel
+) {
+    val s = LocalStrings.current
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var matchmakingGame by remember { mutableStateOf<GameCatalogItem?>(null) }
+
+    LaunchedEffect(state.statusBanner) {
+        val msg = state.statusBanner
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearBanner()
+        }
+    }
+
+    val navTabs = listOf(
+        NavTab(Routes.HOME, { s.navHome }, Icons.Filled.Home, Icons.Outlined.Home),
+        NavTab(Routes.GAMES, { s.navGames }, Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports),
+        NavTab(Routes.RANKED, { s.navRanked }, Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents),
+        NavTab(Routes.REWARDS, { s.navRewards }, Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
+        NavTab(Routes.PROFILE, { s.navProfile }, Icons.Filled.Person, Icons.Outlined.Person)
+    )
+
+    val topLevelRoutes = setOf(Routes.HOME, Routes.GAMES, Routes.RANKED, Routes.REWARDS, Routes.WALLET, Routes.PROFILE)
+    val showChrome = currentRoute in topLevelRoutes
+
+    fun navigateTopTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun launchGameRoute(gameId: GameId) {
+        val target = when (gameId) {
+            GameId.BRAIN_DUEL -> Routes.BRAIN_DUEL
+            GameId.TANK_BATTLE -> Routes.TANK_BATTLE
+            GameId.ARENA_FIGHT -> Routes.ARENA_FIGHT
+            GameId.ROCKET_DUEL -> Routes.ROCKET_DUEL
+            GameId.NUMBER_DRAW -> Routes.NUMBER_DRAW
+            GameId.SCRATCHY -> Routes.SCRATCHY
+            GameId.SPIN_WHEEL -> Routes.SPIN_WHEEL
+            GameId.LUCKY_777 -> Routes.LUCKY_777
+        }
+        navController.navigate(target)
+    }
+
+    fun onSelectGame(game: GameCatalogItem) {
+        if (game.isChanceDemoOnly) {
+            launchGameRoute(game.id)
+        } else {
+            matchmakingGame = game
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideScreen = maxWidth >= 600.dp
+
+        EsportsScreenBackground {
+            Scaffold(
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    if (showChrome && !isWideScreen) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                            contentColor = PureWhite,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            navTabs.forEach { tab ->
+                                val selected = currentRoute == tab.route || (tab.route == Routes.REWARDS && currentRoute == Routes.WALLET)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTopTab(tab.route) },
+                                    alwaysShowLabel = true,
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.labelProvider()
+                                        )
+                                    },
+                                    label = { Text(tab.labelProvider(), maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = PureWhite,
+                                        selectedTextColor = ElectricCyan,
+                                        indicatorColor = ElectricPurple.copy(alpha = 0.28f),
+                                        unselectedIconColor = MutedSlate,
+                                        unselectedTextColor = MutedSlate
+                                    ),
+                                    modifier = Modifier.testTag("nav_tab_${tab.route}")
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (showChrome && isWideScreen) {
+                        NavigationRail(
+                            containerColor = DeepNavySurface,
+                            contentColor = PureWhite
+                        ) {
+                            navTabs.forEach { tab ->
+                                val selected = currentRoute == tab.route || (tab.route == Routes.REWARDS && currentRoute == Routes.WALLET)
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateTopTab(tab.route) },
+                                    icon = {
+                                        Icon(
+                                            if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.labelProvider()
+                                        )
+                                    },
+                                    label = { Text(tab.labelProvider()) }
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .widthIn(max = 840.dp)
+                                .fillMaxWidth()
+                        ) {
+                            if (showChrome && currentRoute != Routes.HOME) {
+                                TopPlayerHudBar(
+                                    user = state.currentUser,
+                                    points = state.wallet.currentPoints,
+                                    language = state.language,
+                                    onToggleLanguage = { viewModel.toggleLanguage() },
+                                    onOpenWallet = { navigateTopTab(Routes.WALLET) },
+                                    onOpenProfile = { navigateTopTab(Routes.PROFILE) }
+                                )
+                            }
+
+                            NavHost(
+                                navController = navController,
+                                startDestination = Routes.HOME,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                composable(Routes.HOME) {
+                                    HomeScreen(
+                                        state = state,
+                                        onOpenGameMatchmaking = ::onSelectGame,
+                                        onNavigateToGames = { navigateTopTab(Routes.GAMES) },
+                                        onNavigateToRanked = { navigateTopTab(Routes.RANKED) },
+                                        onNavigateToRewards = { navigateTopTab(Routes.REWARDS) },
+                                        onOpenWallet = { navigateTopTab(Routes.WALLET) },
+                                        onOpenProfile = { navigateTopTab(Routes.PROFILE) },
+                                        onToggleLanguage = { viewModel.toggleLanguage() },
+                                        onClaimDailyLogin = { viewModel.claimDailyLogin() },
+                                        onClaimMission = { viewModel.claimMission(it) },
+                                        onRegisterTournament = { viewModel.registerForTournament(it) }
+                                    )
+                                }
+                                composable(Routes.GAMES) {
+                                    GamesLibraryScreen(
+                                        state = state,
+                                        onPlayGame = ::onSelectGame,
+                                        onOpenTankUpgrades = { navController.navigate(Routes.TANK_SHOP) }
+                                    )
+                                }
+                                composable(Routes.RANKED) {
+                                    RankedScreen(
+                                        state = state,
+                                        onRegisterTournament = { viewModel.registerForTournament(it) }
+                                    )
+                                }
+                                composable(Routes.REWARDS) {
+                                    RewardsWalletScreen(
+                                        state = state,
+                                        initialTab = 0,
+                                        onClaimDailyLogin = { viewModel.claimDailyLogin() },
+                                        onClaimMission = { viewModel.claimMission(it) },
+                                        onClaimDemoPackage = { viewModel.claimDemoPackage(it) },
+                                        onSubmitShamCashEvidence = { amt, note -> viewModel.submitShamCashEvidence(amt, note) }
+                                    )
+                                }
+                                composable(Routes.WALLET) {
+                                    RewardsWalletScreen(
+                                        state = state,
+                                        initialTab = 1,
+                                        onClaimDailyLogin = { viewModel.claimDailyLogin() },
+                                        onClaimMission = { viewModel.claimMission(it) },
+                                        onClaimDemoPackage = { viewModel.claimDemoPackage(it) },
+                                        onSubmitShamCashEvidence = { amt, note -> viewModel.submitShamCashEvidence(amt, note) }
+                                    )
+                                }
+                                composable(Routes.PROFILE) {
+                                    ProfileScreen(
+                                        state = state,
+                                        onSetLanguage = { viewModel.setLanguage(it) },
+                                        onAuthenticateAdmin = { role, pin, cb -> viewModel.authenticateAdmin(role, pin, cb) },
+                                        onOpenAdminDashboard = { navController.navigate(Routes.ADMIN) }
+                                    )
+                                }
+                                composable(Routes.BRAIN_DUEL) {
+                                    val setup = state.activeMatchSetup
+                                    val bot = setup.bot ?: state.aiBots.first()
+                                    GameBrainDuelScreen(
+                                        state = state,
+                                        setup = setup,
+                                        onSettleMatch = { pScore, bScore ->
+                                            viewModel.settleSkillMatch(
+                                                gameId = GameId.BRAIN_DUEL,
+                                                mode = setup.mode,
+                                                playStyle = setup.playStyle,
+                                                opponentName = bot.nameEn,
+                                                opponentIsBot = true,
+                                                opponentRating = bot.rating,
+                                                playerScore = pScore,
+                                                opponentScore = bScore
+                                            )
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.TANK_BATTLE) {
+                                    val setup = state.activeMatchSetup
+                                    val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.TANK_BATTLE }
+                                    GameTankBattleScreen(
+                                        state = state,
+                                        setup = setup,
+                                        initialShopOpen = false,
+                                        onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
+                                        onSettleMatch = { pScore, bScore ->
+                                            viewModel.settleSkillMatch(
+                                                gameId = GameId.TANK_BATTLE,
+                                                mode = setup.mode,
+                                                playStyle = setup.playStyle,
+                                                opponentName = bot.nameEn,
+                                                opponentIsBot = true,
+                                                opponentRating = bot.rating,
+                                                playerScore = pScore,
+                                                opponentScore = bScore
+                                            )
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.TANK_SHOP) {
+                                    val setup = state.activeMatchSetup
+                                    GameTankBattleScreen(
+                                        state = state,
+                                        setup = setup,
+                                        initialShopOpen = true,
+                                        onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
+                                        onSettleMatch = { _, _ -> null },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.ARENA_FIGHT) {
+                                    val setup = state.activeMatchSetup
+                                    val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.ARENA_FIGHT }
+                                    GameArenaFightScreen(
+                                        state = state,
+                                        setup = setup,
+                                        onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
+                                        onSettleMatch = { pScore, bScore ->
+                                            viewModel.settleSkillMatch(
+                                                gameId = GameId.ARENA_FIGHT,
+                                                mode = setup.mode,
+                                                playStyle = setup.playStyle,
+                                                opponentName = bot.nameEn,
+                                                opponentIsBot = true,
+                                                opponentRating = bot.rating,
+                                                playerScore = pScore,
+                                                opponentScore = bScore
+                                            )
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.ROCKET_DUEL) {
+                                    val setup = state.activeMatchSetup
+                                    val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.ROCKET_DUEL }
+                                    GameRocketDuelScreen(
+                                        state = state,
+                                        setup = setup,
+                                        onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
+                                        onSettleMatch = { pScore, bScore ->
+                                            viewModel.settleSkillMatch(
+                                                gameId = GameId.ROCKET_DUEL,
+                                                mode = setup.mode,
+                                                playStyle = setup.playStyle,
+                                                opponentName = bot.nameEn,
+                                                opponentIsBot = true,
+                                                opponentRating = bot.rating,
+                                                playerScore = pScore,
+                                                opponentScore = bScore
+                                            )
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.NUMBER_DRAW) {
+                                    GameNumberDrawScreen(
+                                        state = state,
+                                        onRecordDemo = { ar, en, pts ->
+                                            viewModel.recordChanceDemoOutcome(GameId.NUMBER_DRAW, ar, en, pts, consumeDaily = false)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.SCRATCHY) {
+                                    GameScratchyScreen(
+                                        state = state,
+                                        onScratchComplete = { ar, en, pts ->
+                                            viewModel.recordChanceDemoOutcome(GameId.SCRATCHY, ar, en, pts, consumeDaily = true)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.SPIN_WHEEL) {
+                                    GameSpinWheelScreen(
+                                        state = state,
+                                        onSpinComplete = { ar, en, pts ->
+                                            viewModel.recordChanceDemoOutcome(GameId.SPIN_WHEEL, ar, en, pts, consumeDaily = true)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.LUCKY_777) {
+                                    GameLucky777Screen(
+                                        state = state,
+                                        onJackpotComplete = { ar, en, pts ->
+                                            viewModel.recordChanceDemoOutcome(GameId.LUCKY_777, ar, en, pts, consumeDaily = true)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                                composable(Routes.ADMIN) {
+                                    AdminDashboardScreen(
+                                        state = state,
+                                        onExitAdminRole = { viewModel.exitAdminRole() },
+                                        onToggleGame = { viewModel.adminToggleGame(it) },
+                                        onUpdateGameFees = { g, e, r -> viewModel.adminUpdateGameFees(g, e, r) },
+                                        onUpsertUpgrade = { u, p, a -> viewModel.adminUpsertUpgradePrice(u, p, a) },
+                                        onUpsertQuestion = { viewModel.adminUpsertQuestion(it) },
+                                        onDeleteQuestion = { viewModel.adminDeleteQuestion(it) },
+                                        onSaveEconomy = { viewModel.adminSaveEconomy(it) },
+                                        onReviewShamCash = { id, app -> viewModel.adminReviewShamCash(id, app) },
+                                        onAdjustBalance = { d, r -> viewModel.adminAdjustBalance(d, r) },
+                                        onUpsertPackage = { viewModel.adminUpsertPackage(it) },
+                                        onToggleSuspendPlayer = { viewModel.adminToggleSuspendPlayer(it) },
+                                        onUpsertPromo = { viewModel.adminUpsertPromo(it) },
+                                        onCreateTournament = { viewModel.adminCreateTournament(it) },
+                                        onPublishTournamentWinner = { id, w -> viewModel.adminPublishTournamentWinner(id, w) },
+                                        onUpsertMission = { viewModel.adminUpsertMission(it) },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val mmGame = matchmakingGame
+    if (mmGame != null) {
+        MatchmakingDialog(
+            game = mmGame,
+            bots = state.aiBots,
+            language = state.language,
+            economyConfig = state.economyConfig,
+            onDismiss = { matchmakingGame = null },
+            onStartMatch = { setup ->
+                matchmakingGame = null
+                viewModel.updateMatchSetup(setup)
+                launchGameRoute(setup.gameId)
+            }
+        )
+    }
+}
