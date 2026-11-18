@@ -142,6 +142,38 @@ fun GameCoverArtwork(
                     }
                     Text("7  7  7", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AmberGold, modifier = Modifier.align(Alignment.Center))
                 }
+                GameId.BILLIARDS -> {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(Brush.linearGradient(listOf(Color(0xFF0B3B2B), Color(0xFF07231A))))
+                        drawRoundRect(
+                            color = Color(0xFF4E342E),
+                            topLeft = Offset(size.width * 0.08f, size.height * 0.14f),
+                            size = Size(size.width * 0.84f, size.height * 0.72f),
+                            cornerRadius = CornerRadius(12.dp.toPx()),
+                            style = Stroke(width = 5.dp.toPx())
+                        )
+                        val cx = size.width * 0.52f
+                        val cy = size.height * 0.5f
+                        drawCircle(Color(0xFF111111), radius = 18.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(PureWhite, radius = 8.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(PureWhite, radius = 11.dp.toPx(), center = Offset(size.width * 0.27f, cy))
+                        drawCircle(AmberGold, radius = 10.dp.toPx(), center = Offset(size.width * 0.70f, size.height * 0.38f))
+                        drawCircle(ElectricBlue, radius = 10.dp.toPx(), center = Offset(size.width * 0.72f, size.height * 0.62f))
+                        drawLine(Color(0xFFD7CCC8), Offset(size.width * 0.04f, size.height * 0.72f), Offset(size.width * 0.22f, cy + 4.dp.toPx()), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                    Text("8", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ObsidianGraphite, modifier = Modifier.align(Alignment.Center))
+                }
+                GameId.COLOR_CLASH -> {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(Brush.horizontalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF311B4D), Color(0xFF991B1B))))
+                        drawLine(ElectricCyan, Offset(size.width * 0.5f, 0f), Offset(size.width * 0.5f, size.height), strokeWidth = 3.dp.toPx())
+                        drawCircle(ElectricBlue, radius = 17.dp.toPx(), center = Offset(size.width * 0.24f, size.height * 0.5f))
+                        drawCircle(CrimsonAlert, radius = 17.dp.toPx(), center = Offset(size.width * 0.76f, size.height * 0.5f))
+                        drawCircle(AmberGold, radius = 6.dp.toPx(), center = Offset(size.width * 0.5f, size.height * 0.35f))
+                        drawCircle(PureWhite, radius = 5.dp.toPx(), center = Offset(size.width * 0.5f, size.height * 0.65f))
+                    }
+                    Text("RED VS BLUE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PureWhite, modifier = Modifier.align(Alignment.Center))
+                }
             }
         }
         Box(

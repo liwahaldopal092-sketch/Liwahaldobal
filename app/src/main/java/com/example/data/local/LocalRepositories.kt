@@ -13,13 +13,19 @@ import java.util.UUID
 
 private val Context.dataStore by preferencesDataStore(name = "onevone_club_prefs")
 
-class LocalDatabaseInitializer(private val db: OneVOneDatabase) {
+class LocalDatabaseInitializer(
+    private val db: OneVOneDatabase,
+    private val revokeStaleAdminSessions: Boolean = false
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val seededDeferred = CompletableDeferred<Unit>()
 
     fun seedIfNeeded() {
         scope.launch {
             try {
+                if (revokeStaleAdminSessions) {
+                    db.sessionDao().revokeAllAdminSessions()
+                }
                 if (db.playerDao().getAllOnce().isEmpty()) {
                     db.playerDao().insertAll(SeedData.initialPlayers().map { PlayerEntity.fromDomain(it) })
                     db.botDao().insertAll(SeedData.aiBots.map { BotProfileEntity.fromDomain(it) })
@@ -53,11 +59,65 @@ class LocalDatabaseInitializer(private val db: OneVOneDatabase) {
                             )
                         )
                     )
+                } else {
+                    val superAdmin = db.playerDao().getPlayerById("admin_super")
+                    if (superAdmin != null && !superAdmin.isPrimarySuperAdmin) {
+                        db.playerDao().upsert(superAdmin.copy(isPrimarySuperAdmin = true, adminRoleName = AdminRole.SUPER_ADMIN.name))
+                    }
                 }
+                ensureNewV2UpgradeSeedsIfMissing()
                 seedMessagingIfMissing()
             } finally {
                 seededDeferred.complete(Unit)
             }
+        }
+    }
+
+    private suspend fun ensureNewV2UpgradeSeedsIfMissing() {
+        val existingGameCodes = db.gameCatalogDao().getAllOnce().map { it.code }.toSet()
+        val missingGames = SeedData.initialGames().filter { it.id.code !in existingGameCodes }
+        if (missingGames.isNotEmpty()) {
+            db.gameCatalogDao().insertAll(missingGames.map { GameConfigEntity.fromDomain(it) })
+        }
+
+        val existingBotIds = db.botDao().getAllOnce().map { it.id }.toSet()
+        val missingBots = SeedData.aiBots.filter { it.id !in existingBotIds }
+        if (missingBots.isNotEmpty()) {
+            db.botDao().insertAll(missingBots.map { BotProfileEntity.fromDomain(it) })
+        }
+
+        val existingUpgradeIds = db.upgradeDao().getAllOnce().map { it.id }.toSet()
+        val missingUpgrades = SeedData.initialUpgrades().filter { it.id !in existingUpgradeIds }
+        if (missingUpgrades.isNotEmpty()) {
+            db.upgradeDao().insertAll(missingUpgrades.map { UpgradeEntity.fromDomain(it) })
+        }
+
+        if (db.platformV2Dao().getThemeByIdOnce("active_theme") == null) {
+            db.platformV2Dao().upsertTheme(ThemeConfigEntity.fromDomain(ThemeEditorConfig()))
+        }
+        if (db.platformV2Dao().getNavItemsOnce().isEmpty()) {
+            db.platformV2Dao().insertNavItems(DefaultPlatformV2Seed.defaultNavItems().map { NavItemConfigEntity.fromDomain(it) })
+        }
+        if (db.platformV2Dao().getCmsVersionsOnce().isEmpty()) {
+            val sections = db.cmsDao().getSectionsOnce().map { it.toDomain() }
+            db.platformV2Dao().upsertCmsVersion(
+                CmsVersionEntity.fromDomain(
+                    CmsVersionSnapshot(
+                        id = "cms_ver_v1_initial",
+                        versionNumber = 1,
+                        status = CmsVersionStatus.PUBLISHED,
+                        titleSummaryAr = "الإصدار الأساسي المنشور v1",
+                        titleSummaryEn = "Initial Published Layout v1",
+                        sectionsJson = DefaultPlatformV2Seed.serializeSections(sections),
+                        publishedAt = System.currentTimeMillis(),
+                        actorName = "System",
+                        notes = "Default 1V1 CLUB Home Layout"
+                    )
+                )
+            )
+        }
+        if (db.platformV2Dao().getPlatformSettingsOnce() == null) {
+            db.platformV2Dao().upsertPlatformSettings(PlatformSettingsEntity.fromDomain(PlatformSettings()))
         }
     }
 

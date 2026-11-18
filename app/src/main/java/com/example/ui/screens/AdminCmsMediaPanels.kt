@@ -168,59 +168,91 @@ fun AdminMediaLibraryModule(state: ClubUiState, actions: V2ViewModelActions) {
 
 @Composable
 fun AdminHomepageCmsModule(state: ClubUiState, actions: V2ViewModelActions) {
+    val isAr = state.language == AppLanguage.AR
+    var subTab by remember { mutableIntStateOf(0) } // 0=Sections, 1=Versions/Publish, 2=Bottom Nav, 3=Theme Studio
     var newTitleAr by remember { mutableStateOf("") }
     var newTitleEn by remember { mutableStateOf("") }
     var newSubEn by remember { mutableStateOf("") }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            GlassCard(accentColor = ElectricPurple) {
-                Text("Add Custom Homepage Section", style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                OutlinedTextField(value = newTitleEn, onValueChange = { newTitleEn = it }, label = { Text("Section Title (EN)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = newTitleAr, onValueChange = { newTitleAr = it }, label = { Text("عنوان القسم (AR)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = newSubEn, onValueChange = { newSubEn = it }, label = { Text("Description / Text") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                NeonGradientButton(
-                    text = "Add Live Homepage Card",
-                    enabled = newTitleEn.isNotBlank(),
-                    onClick = {
-                        actions.upsertCmsSection(
-                            CmsSection(
-                                id = "cms_${UUID.randomUUID().toString().take(6)}",
-                                type = CmsSectionType.ANNOUNCEMENT_CARD,
-                                titleAr = newTitleAr.ifBlank { newTitleEn }, titleEn = newTitleEn,
-                                subtitleAr = newSubEn, subtitleEn = newSubEn,
-                                iconKey = "campaign", visible = true,
-                                sortOrder = (state.cmsSections.maxOfOrNull { it.sortOrder } ?: 8) + 1,
-                                actionRoute = "games"
-                            )
-                        )
-                        newTitleEn = ""; newTitleAr = ""; newSubEn = ""
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "cms_add_section_btn"
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val labels = if (isAr) {
+                listOf("الأقسام", "المسودات والنشر", "شريط التنقل", "المظهر والألوان")
+            } else {
+                listOf("Sections", "Draft & Publish", "Bottom Nav", "Theme Studio")
+            }
+            items(labels.indices.toList()) { idx ->
+                FilterChip(
+                    selected = subTab == idx,
+                    onClick = { subTab = idx },
+                    label = { Text(labels[idx], maxLines = 1) },
+                    modifier = Modifier.testTag("cms_subtab_$idx")
                 )
             }
         }
-        items(state.cmsSections.sortedBy { it.sortOrder }, key = { it.id }) { sec ->
-            var editTitle by remember(sec.id, sec.titleEn) { mutableStateOf(sec.titleEn) }
-            GlassCard(accentColor = if (sec.visible) ElectricBlue else MutedSlate) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${sec.sortOrder}. ${sec.type.titleEn}", color = ElectricCyan, style = MaterialTheme.typography.labelMedium)
-                        Text(sec.titleAr, color = SoftSilver, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { actions.moveCmsSection(sec.id, -1) }) { Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = PureWhite) }
-                        IconButton(onClick = { actions.moveCmsSection(sec.id, 1) }) { Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = PureWhite) }
-                        Switch(checked = sec.visible, onCheckedChange = { actions.upsertCmsSection(sec.copy(visible = it)) })
+
+        when (subTab) {
+            1 -> AdminCmsVersionsSubPanel(state, actions)
+            2 -> AdminNavigationEditorSubPanel(state, actions)
+            3 -> AdminThemeEditorSubPanel(state, actions)
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    GlassCard(accentColor = ElectricPurple) {
+                        Text("Add Custom Homepage Section", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                        OutlinedTextField(value = newTitleEn, onValueChange = { newTitleEn = it }, label = { Text("Section Title (EN)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = newTitleAr, onValueChange = { newTitleAr = it }, label = { Text("عنوان القسم (AR)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = newSubEn, onValueChange = { newSubEn = it }, label = { Text("Description / Text") }, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(6.dp))
+                        NeonGradientButton(
+                            text = "Add Live Homepage Card",
+                            enabled = newTitleEn.isNotBlank(),
+                            onClick = {
+                                actions.upsertCmsSection(
+                                    CmsSection(
+                                        id = "cms_${UUID.randomUUID().toString().take(6)}",
+                                        type = CmsSectionType.ANNOUNCEMENT_CARD,
+                                        titleAr = newTitleAr.ifBlank { newTitleEn }, titleEn = newTitleEn,
+                                        subtitleAr = newSubEn, subtitleEn = newSubEn,
+                                        iconKey = "campaign", visible = true,
+                                        sortOrder = (state.cmsSections.maxOfOrNull { it.sortOrder } ?: 8) + 1,
+                                        actionRoute = "games"
+                                    )
+                                )
+                                newTitleEn = ""; newTitleAr = ""; newSubEn = ""
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "cms_add_section_btn"
+                        )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Section Title (EN)") }, singleLine = true, modifier = Modifier.weight(1f))
-                    Button(onClick = { actions.upsertCmsSection(sec.copy(titleEn = editTitle, titleAr = if (sec.titleAr.isBlank()) editTitle else sec.titleAr)) }) { Text("Save") }
-                    if (sec.type == CmsSectionType.ANNOUNCEMENT_CARD || sec.type == CmsSectionType.WALLET_HIGHLIGHT) {
-                        IconButton(onClick = { actions.deleteCmsSection(sec.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CrimsonAlert) }
+                items(state.cmsSections.sortedBy { it.sortOrder }, key = { it.id }) { sec ->
+                    var editTitle by remember(sec.id, sec.titleEn) { mutableStateOf(sec.titleEn) }
+                    GlassCard(accentColor = if (sec.visible) ElectricBlue else MutedSlate) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${sec.sortOrder}. ${sec.type.titleEn}", color = ElectricCyan, style = MaterialTheme.typography.labelMedium)
+                                Text(sec.titleAr, color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { actions.moveCmsSection(sec.id, -1) }) { Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = PureWhite) }
+                                IconButton(onClick = { actions.moveCmsSection(sec.id, 1) }) { Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = PureWhite) }
+                                Switch(checked = sec.visible, onCheckedChange = { actions.upsertCmsSection(sec.copy(visible = it)) })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Section Title (EN)") }, singleLine = true, modifier = Modifier.weight(1f))
+                            Button(onClick = { actions.upsertCmsSection(sec.copy(titleEn = editTitle, titleAr = if (sec.titleAr.isBlank()) editTitle else sec.titleAr)) }) { Text("Save") }
+                            if (sec.type == CmsSectionType.ANNOUNCEMENT_CARD || sec.type == CmsSectionType.WALLET_HIGHLIGHT) {
+                                IconButton(onClick = { actions.deleteCmsSection(sec.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CrimsonAlert) }
+                            }
+                        }
                     }
                 }
             }

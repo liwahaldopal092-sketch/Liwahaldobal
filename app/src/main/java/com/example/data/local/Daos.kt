@@ -43,6 +43,9 @@ interface PlayerDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(player: PlayerEntity)
+
+    @Query("DELETE FROM players WHERE id = :id")
+    suspend fun deleteById(id: String)
 }
 
 @Dao
@@ -67,6 +70,9 @@ interface GameCatalogDao {
 interface UpgradeDao {
     @Query("SELECT * FROM upgrades ORDER BY requiredLevel ASC, pricePoints ASC")
     fun observeUpgrades(): Flow<List<UpgradeEntity>>
+
+    @Query("SELECT * FROM upgrades")
+    suspend fun getAllOnce(): List<UpgradeEntity>
 
     @Query("SELECT * FROM upgrades WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): UpgradeEntity?

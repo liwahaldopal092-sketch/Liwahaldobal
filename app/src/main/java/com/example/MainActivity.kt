@@ -54,6 +54,8 @@ object Routes {
     const val TANK_SHOP = "game_tank_shop"
     const val ARENA_FIGHT = "game_arena_fight"
     const val ROCKET_DUEL = "game_rocket_duel"
+    const val BILLIARDS = "game_billiards"
+    const val COLOR_CLASH = "game_color_clash"
     const val NUMBER_DRAW = "game_number_draw"
     const val SCRATCHY = "game_scratchy"
     const val SPIN_WHEEL = "game_spin_wheel"
@@ -80,7 +82,10 @@ class MainActivity : ComponentActivity() {
             val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory(app.container))
             val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-            OneVOneClubTheme(language = state.language) {
+            OneVOneClubTheme(
+                language = state.language,
+                themeConfig = state.themeConfig
+            ) {
                 OneVOneClubRoot(
                     state = state,
                     viewModel = viewModel,
@@ -124,15 +129,30 @@ fun OneVOneClubRoot(
         }
     }
 
-    val navTabs = listOf(
-        NavTab(Routes.HOME, { s.navHome }, Icons.Filled.Home, Icons.Outlined.Home),
-        NavTab(Routes.GAMES, { s.navGames }, Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports),
-        NavTab(Routes.RANKED, { s.navRanked }, Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents),
-        NavTab(Routes.MESSAGES, { s.navMessages }, Icons.Filled.Chat, Icons.Outlined.Chat),
-        NavTab(Routes.WALLET, { s.navWallet }, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
-        NavTab(Routes.REWARDS, { s.navRewards }, Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
-        NavTab(Routes.PROFILE, { s.navProfile }, Icons.Filled.Person, Icons.Outlined.Person)
+    val baseTabMap = mapOf(
+        Routes.HOME to NavTab(Routes.HOME, { s.navHome }, Icons.Filled.Home, Icons.Outlined.Home),
+        Routes.GAMES to NavTab(Routes.GAMES, { s.navGames }, Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports),
+        Routes.RANKED to NavTab(Routes.RANKED, { s.navRanked }, Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents),
+        Routes.MESSAGES to NavTab(Routes.MESSAGES, { s.navMessages }, Icons.Filled.Chat, Icons.Outlined.Chat),
+        Routes.WALLET to NavTab(Routes.WALLET, { s.navWallet }, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
+        Routes.REWARDS to NavTab(Routes.REWARDS, { s.navRewards }, Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
+        Routes.PROFILE to NavTab(Routes.PROFILE, { s.navProfile }, Icons.Filled.Person, Icons.Outlined.Person)
     )
+    val navTabs = remember(state.navItems, state.language, s) {
+        if (state.navItems.isEmpty()) {
+            baseTabMap.values.toList()
+        } else {
+            val configured = state.navItems
+                .filter { it.enabled && it.route in baseTabMap }
+                .sortedBy { it.sortOrder }
+                .mapNotNull { cfg ->
+                    val base = baseTabMap[cfg.route] ?: return@mapNotNull null
+                    val labelText = if (state.language == com.example.i18n.AppLanguage.AR) cfg.labelAr else cfg.labelEn
+                    base.copy(labelProvider = { labelText.ifBlank { base.route } })
+                }
+            configured.ifEmpty { baseTabMap.values.toList() }
+        }
+    }
 
     val topLevelRoutes = setOf(Routes.HOME, Routes.GAMES, Routes.RANKED, Routes.MESSAGES, Routes.WALLET, Routes.REWARDS, Routes.PROFILE)
     val isSignedOut = state.allPlayers.isNotEmpty() && state.currentUser == null
@@ -162,6 +182,8 @@ fun OneVOneClubRoot(
             GameId.TANK_BATTLE -> Routes.TANK_BATTLE
             GameId.ARENA_FIGHT -> Routes.ARENA_FIGHT
             GameId.ROCKET_DUEL -> Routes.ROCKET_DUEL
+            GameId.BILLIARDS -> Routes.BILLIARDS
+            GameId.COLOR_CLASH -> Routes.COLOR_CLASH
             GameId.NUMBER_DRAW -> Routes.NUMBER_DRAW
             GameId.SCRATCHY -> Routes.SCRATCHY
             GameId.SPIN_WHEEL -> Routes.SPIN_WHEEL
@@ -293,6 +315,25 @@ fun OneVOneClubRoot(
                                     onOpenWallet = { navigateTopTab(Routes.WALLET) },
                                     onOpenProfile = { navigateTopTab(Routes.PROFILE) }
                                 )
+                            }
+                            if (showChrome && state.platformSettings.maintenanceMode) {
+                                Surface(
+                                    color = AmberGold.copy(alpha = 0.22f),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                                ) {
+                                    val notice = if (state.language == com.example.i18n.AppLanguage.AR) {
+                                        state.platformSettings.maintenanceMessageAr
+                                    } else {
+                                        state.platformSettings.maintenanceMessageEn
+                                    }
+                                    Text(
+                                        text = notice.ifBlank { "Maintenance notice active" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmberGold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
 
                             if (isSignedOut && !isAdminRoute) {
@@ -469,7 +510,13 @@ fun OneVOneClubRoot(
                                             onRevokeSession = { viewModel.revokeSession(it) },
                                             onExitAdminRole = { viewModel.exitAdminRole() },
                                             onClearBackupPreview = { viewModel.clearBackupPreview() },
-                                            onBack = { navController.popBackStack() }
+                                            onBack = { navController.popBackStack() },
+                                            onUnauthorizedRedirect = {
+                                                navController.navigate(Routes.ADMIN_AUTH) {
+                                                    popUpTo(Routes.ADMIN) { inclusive = true }
+                                                    launchSingleTop = true
+                                                }
+                                            }
                                         )
                                     }
                                     composable(Routes.BRAIN_DUEL) {
@@ -544,6 +591,36 @@ fun OneVOneClubRoot(
                                             onSetGraphicsQuality = { viewModel.setGraphicsQuality(it) },
                                             onSettleMatch = { pScore, bScore ->
                                                 viewModel.settleSkillMatch(GameId.ROCKET_DUEL, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                            },
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+                                    composable(Routes.BILLIARDS) {
+                                        val setup = state.activeMatchSetup
+                                        val bot = setup.bot ?: state.aiBots.firstOrNull { it.preferredGame == GameId.BILLIARDS } ?: state.aiBots.first()
+                                        GameBilliardsScreen(
+                                            state = state,
+                                            setup = setup,
+                                            onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
+                                            onUpgradeNextTier = { viewModel.upgradeItemNextLevel(it) },
+                                            onToggleEquip = { viewModel.toggleEquipItem(it) },
+                                            onSettleMatch = { pScore, bScore ->
+                                                viewModel.settleSkillMatch(GameId.BILLIARDS, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                            },
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+                                    composable(Routes.COLOR_CLASH) {
+                                        val setup = state.activeMatchSetup
+                                        val bot = setup.bot ?: state.aiBots.firstOrNull { it.preferredGame == GameId.COLOR_CLASH } ?: state.aiBots.first()
+                                        GameColorClashScreen(
+                                            state = state,
+                                            setup = setup,
+                                            onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
+                                            onUpgradeNextTier = { viewModel.upgradeItemNextLevel(it) },
+                                            onToggleEquip = { viewModel.toggleEquipItem(it) },
+                                            onSettleMatch = { pScore, bScore ->
+                                                viewModel.settleSkillMatch(GameId.COLOR_CLASH, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
                                             },
                                             onBack = { navController.popBackStack() }
                                         )

@@ -76,6 +76,25 @@ interface UserRepository {
     suspend fun setPlayerSuspended(adminToken: String, playerId: String, suspended: Boolean): Result<Unit>
     suspend fun setPlayerAccountStatus(adminToken: String, playerId: String, status: AccountStatus): Result<Unit>
     suspend fun assignAdminRole(adminToken: String, playerId: String, newRole: AdminRole): Result<Unit>
+    suspend fun createAdminAccount(
+        adminToken: String,
+        username: String,
+        email: String,
+        phone: String,
+        initialPassword: String,
+        role: AdminRole,
+        permissions: Set<AdminPermission>
+    ): Result<PlayerAccount>
+    suspend fun resetAdminPassword(adminToken: String, targetAdminId: String, newPassword: String): Result<Unit>
+    suspend fun changeMasterAdminPassword(adminToken: String, currentPassword: String, newPassword: String): Result<Unit>
+    suspend fun updateAdminPermissions(
+        adminToken: String,
+        targetAdminId: String,
+        role: AdminRole,
+        permissions: Set<AdminPermission>
+    ): Result<Unit>
+    suspend fun setAdminAccountActive(adminToken: String, targetAdminId: String, active: Boolean): Result<Unit>
+    suspend fun deleteAdminAccount(adminToken: String, targetAdminId: String): Result<Unit>
     suspend fun upsertBotProfile(adminToken: String, bot: BotProfile): Result<Unit>
     suspend fun deleteBotProfile(adminToken: String, botId: String): Result<Unit>
 }

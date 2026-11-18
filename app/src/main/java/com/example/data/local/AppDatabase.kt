@@ -40,9 +40,15 @@ import androidx.room.RoomDatabase
         UserChatProfileEntity::class,
         MessageReportEntity::class,
         SocialNotificationEntity::class,
-        ChatPolicyConfigEntity::class
+        ChatPolicyConfigEntity::class,
+        // V2.0 Platform Upgrade Entities
+        ThemeConfigEntity::class,
+        NavItemConfigEntity::class,
+        CmsVersionEntity::class,
+        CurrencyMigrationEntity::class,
+        PlatformSettingsEntity::class
     ],
-    version = 4,
+    version = 6,
     exportSchema = false
 )
 abstract class OneVOneDatabase : RoomDatabase() {
@@ -63,6 +69,8 @@ abstract class OneVOneDatabase : RoomDatabase() {
     abstract fun luckDao(): LuckDao
     // Messaging DAO
     abstract fun messagingDao(): MessagingDao
+    // V2.0 Platform Upgrade DAO
+    abstract fun platformV2Dao(): PlatformV2Dao
 
     companion object {
         fun build(context: Context): OneVOneDatabase =
@@ -70,6 +78,8 @@ abstract class OneVOneDatabase : RoomDatabase() {
                 context.applicationContext,
                 OneVOneDatabase::class.java,
                 "onevone_club_demo.db"
-            ).fallbackToDestructiveMigration(true).build()
+            )
+                .addMigrations(ONEVONE_MIGRATION_4_5, ONEVONE_MIGRATION_5_6)
+                .build()
     }
 }

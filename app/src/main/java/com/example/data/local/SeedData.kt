@@ -11,7 +11,9 @@ object SeedData {
         BotProfile("bot_vortex", "روبوت-فورتكس (متوسط)", "Bot-Vortex (Inter.)", "B3", 11, 1410, BotDifficulty.INTERMEDIATE, GameId.TANK_BATTLE, 41, 29),
         BotProfile("bot_nova", "روبوت-نوفا (متقدم)", "Bot-Nova (Advanced)", "B4", 16, 1690, BotDifficulty.ADVANCED, GameId.ARENA_FIGHT, 68, 22),
         BotProfile("bot_titan", "روبوت-تايتان (متقدم)", "Bot-Titan (Advanced)", "B5", 18, 1780, BotDifficulty.ADVANCED, GameId.ROCKET_DUEL, 74, 25),
-        BotProfile("bot_apex", "روبوت-أبيكس (خبير)", "Bot-Apex (Expert)", "B6", 25, 2120, BotDifficulty.EXPERT, GameId.BRAIN_DUEL, 120, 19)
+        BotProfile("bot_apex", "روبوت-أبيكس (خبير)", "Bot-Apex (Expert)", "B6", 25, 2120, BotDifficulty.EXPERT, GameId.BRAIN_DUEL, 120, 19),
+        BotProfile("bot_cue_pro", "روبوت-كيو ماستر (متوسط)", "Bot-CueMaster (Inter.)", "B7", 14, 1490, BotDifficulty.INTERMEDIATE, GameId.BILLIARDS, 45, 21),
+        BotProfile("bot_clash_ai", "روبوت-كلاش تكتيكي (متقدم)", "Bot-ClashBot (Advanced)", "B8", 17, 1720, BotDifficulty.ADVANCED, GameId.COLOR_CLASH, 61, 27)
     )
 
     private fun hashedPlayer(
@@ -35,7 +37,8 @@ object SeedData {
         rawRecoveryKey: String,
         role: AdminRole = AdminRole.NONE,
         badges: List<String> = emptyList(),
-        favoriteGame: GameId = GameId.BRAIN_DUEL
+        favoriteGame: GameId = GameId.BRAIN_DUEL,
+        isPrimarySuperAdmin: Boolean = false
     ): PlayerAccount {
         val salt = PasswordHasher.generateSaltHex()
         val hash = PasswordHasher.hashPassword(rawPassword, salt)
@@ -48,7 +51,8 @@ object SeedData {
             isBot = false, isSuspended = false, adminRole = role, badges = badges, favoriteGame = favoriteGame,
             email = email, phone = phone, accountStatus = AccountStatus.ACTIVE,
             referralCode = referralCode, passwordHash = hash, passwordSalt = salt,
-            recoveryKeyHash = recHash, createdAt = now, lastLoginAt = now
+            recoveryKeyHash = recHash, createdAt = now, lastLoginAt = now,
+            isPrimarySuperAdmin = isPrimarySuperAdmin
         )
     }
 
@@ -133,7 +137,8 @@ object SeedData {
             avatarTag = "SA", level = 50, xp = 15000, elo = 2500, wins = 0, losses = 0, winStreak = 0, lossStreak = 0,
             email = "superadmin@1v1club.local", phone = "+963900009999",
             referralCode = "1V1-ROOT001", rawPassword = "1v1@SuperAdmin", rawRecoveryKey = "1V1-ROOT-9999",
-            role = AdminRole.SUPER_ADMIN, badges = listOf("System Architect")
+            role = AdminRole.SUPER_ADMIN, badges = listOf("System Architect"),
+            isPrimarySuperAdmin = true
         ),
         hashedPlayer(
             id = "admin_ops", username = "OpsModerator", displayNameAr = "مشرف العمليات", displayNameEn = "Operations Admin",
@@ -234,6 +239,28 @@ object SeedData {
             category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
             supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 150, isChanceDemoOnly = true,
             difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 15, sortOrder = 8
+        ),
+        GameCatalogItem(
+            id = GameId.BILLIARDS, titleAr = "تحدي البلياردو 3D", titleEn = "BILLIARDS CHALLENGE 3D",
+            subtitleAr = "بلياردو 8-Ball ثلاثي الأبعاد", subtitleEn = "3D 8-Ball Physics Pool",
+            descAr = "طاولة بلياردو 3D حقيقية مع فيزياء تصادم دقيقة، دوران الكرة، وعصي مخصصة 1 ضد 1.",
+            descEn = "Interactive 3D 8-Ball pool with real cue aiming, spin English, pocket physics, and cosmetic cue shop.",
+            category = GameCategory.SKILL_DUEL, featured = true, entryFeeDemo = 100, defaultRewardDemo = 150,
+            rulesAr = "قواعد 8-Ball القياسية: أدخل مجموعتك كاملة ثم الكرة السوداء 8، وتجنب أخطاء إسقاط الكرة البيضاء.",
+            rulesEn = "Standard 8-Ball rules: pocket your suit group then legally sink the 8-ball while avoiding scratches.",
+            difficultyLevel = 2, stagesCount = 1, roundsCount = 1, roundDurationSec = 180, minLevelRequired = 1,
+            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 9
+        ),
+        GameCatalogItem(
+            id = GameId.COLOR_CLASH, titleAr = "صراع الألوان 3D (Color Clash)", titleEn = "COLOR CLASH 3D",
+            subtitleAr = "حرب الأراضي والأبراج 1 ضد 1", subtitleEn = "3D Territory & Turret Warfare",
+            descAr = "معركة 3D تكتيكية بين الفريق الأحمر والأزرق: أطلق الأسلحة من البطاقات السفلية واستولِ على الساحة.",
+            descEn = "3D RED vs BLUE tactical territory battle with bottom weapon deck, turrets, barriers, and base siege.",
+            category = GameCategory.SKILL_DUEL, featured = true, entryFeeDemo = 100, defaultRewardDemo = 150,
+            rulesAr = "انشر الأسلحة والأبراج عبر طاقة الساحة للاستيلاء على المنطقة الزرقاء/الحمراء وتدمير القاعدة الرئيسية للخصم.",
+            rulesEn = "Deploy tactical weapons & turrets with arena energy to capture opponent territory and destroy their base.",
+            difficultyLevel = 2, stagesCount = 3, roundsCount = 1, roundDurationSec = 120, minLevelRequired = 1,
+            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 10
         )
     )
 

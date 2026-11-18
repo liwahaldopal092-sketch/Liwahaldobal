@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.domain.economy.CompetitionEconomy
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
@@ -47,9 +48,9 @@ fun EsportsScreenBackground(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        ObsidianGraphite,
-                        DeepNavySurface,
-                        ObsidianGraphite
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.background
                     )
                 )
             ),
@@ -293,9 +294,11 @@ fun TopPlayerHudBar(
                     ) {
                         Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = AmberGold, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "$points",
+                            text = SypCurrencyFormatter.formatSyp(points, language),
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -606,12 +609,12 @@ fun MatchmakingDialog(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                         Text(
-                            text = "${s.totalPoolLabel}: ${payout.totalPool} ${s.pointsLabel} (${game.entryFeeDemo} × 2)",
+                            text = "${s.totalPoolLabel}: ${SypCurrencyFormatter.formatSyp(payout.totalPool, language)} (${game.entryFeeDemo} × 2)",
                             style = MaterialTheme.typography.bodySmall,
                             color = SoftSilver
                         )
                         Text(
-                            text = "${s.winnerRewardLabel}: ${payout.winnerReward} • ${s.platformCommissionLabel}: ${payout.platformCommission}",
+                            text = "${s.winnerRewardLabel}: ${SypCurrencyFormatter.formatSyp(payout.winnerReward, language)} • ${s.platformCommissionLabel}: ${SypCurrencyFormatter.formatSyp(payout.platformCommission, language)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = ElectricCyan
                         )
@@ -738,16 +741,17 @@ fun MatchSettlementCard(
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.matchSummary, style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+    val lang = if (s.navHome == "الرئيسية") AppLanguage.AR else AppLanguage.EN
                 if (record.mode == GameMode.PRACTICE || record.entryFeePerPlayer == 0) {
                     Text(
-                        text = "${s.modePractice} • 0 ${s.pointsLabel}",
+                        text = "${s.modePractice} • ${SypCurrencyFormatter.formatSyp(0, lang)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SoftSilver
                     )
                 } else {
-                    Text("${s.totalPoolLabel}: ${record.totalPool} ${s.pointsLabel}", style = MaterialTheme.typography.bodySmall, color = SoftSilver)
-                    Text("${s.platformCommissionLabel}: ${record.platformCommission} ${s.pointsLabel}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
-                    Text("${s.winnerRewardLabel}: ${record.winnerReward} ${s.pointsLabel}", style = MaterialTheme.typography.labelLarge, color = EmeraldWin)
+                    Text("${s.totalPoolLabel}: ${SypCurrencyFormatter.formatSyp(record.totalPool, lang)}", style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                    Text("${s.platformCommissionLabel}: ${SypCurrencyFormatter.formatSyp(record.platformCommission, lang)}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                    Text("${s.winnerRewardLabel}: ${SypCurrencyFormatter.formatSyp(record.winnerReward, lang)}", style = MaterialTheme.typography.labelLarge, color = EmeraldWin)
                 }
                 if (record.eloDelta != 0) {
                     val sign = if (record.eloDelta > 0) "+" else ""

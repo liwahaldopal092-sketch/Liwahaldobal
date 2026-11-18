@@ -24,6 +24,8 @@ import com.example.ui.ClubUiState
 import com.example.ui.MatchSetup
 import com.example.ui.components.*
 import com.example.ui.games.*
+import com.example.ui.games3d.Combat3dSceneMappers
+import com.example.ui.games3d.Gl3dViewport
 import com.example.ui.theme.*
 import kotlinx.coroutines.isActive
 
@@ -57,6 +59,8 @@ fun GameTankBattleScreen(
     var selectedAmmo by remember { mutableStateOf(TankRoundAmmo.STANDARD) }
     var playStyle by remember(setup.playStyle) { mutableStateOf(setup.playStyle) }
     var overviewZoom by remember { mutableStateOf(false) }
+    var camYaw by remember { mutableFloatStateOf(0f) }
+    var camPitch by remember { mutableFloatStateOf(40f) }
     var sessionKey by remember { mutableIntStateOf(0) }
 
     // Switch to Landscape only during active Tank combat; keep Garage/Armory in Portrait
@@ -129,10 +133,20 @@ fun GameTankBattleScreen(
             .background(ObsidianGraphite)
             .testTag("tank_landscape_arena")
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            frameCounter
-            drawTankBattleWorld(world, stats, selectedEnv, state.graphicsQuality, fx, overviewZoom)
+        val scene3d = remember(frameCounter, selectedEnv, overviewZoom, state.graphicsQuality) {
+            Combat3dSceneMappers.mapTankWorldTo3d(world, stats, selectedEnv, state.graphicsQuality, fx, overviewZoom)
         }
+        Gl3dViewport(
+            scene = scene3d,
+            cameraYawDeg = camYaw,
+            cameraPitchDeg = camPitch,
+            onCameraOrbit = { dy, dp ->
+                camYaw = (camYaw + dy) % 360f
+                camPitch = (camPitch + dp).coerceIn(18f, 75f)
+            },
+            modifier = Modifier.fillMaxSize(),
+            testTag = "tank_3d_gl_viewport"
+        )
 
         // Top Translucent Esports HUD + Radar
         Row(
@@ -285,10 +299,33 @@ fun GameTankBattleScreen(
                             }
                         )
                         GamingTactileButton(
+                            label = if (isAr) "سلاح" else "AMMO",
+                            icon = Icons.Default.SwapHoriz,
+                            color = selectedAmmo.color,
+                            sizeDp = btnSize * 0.78f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onClick = {
+                                val ammos = TankRoundAmmo.entries
+                                selectedAmmo = ammos[(selectedAmmo.ordinal + 1) % ammos.size]
+                            }
+                        )
+                        GamingTactileButton(
+                            label = if (isAr) "تلقيم" else "RELOAD",
+                            icon = Icons.Default.Refresh,
+                            color = ElectricCyan,
+                            sizeDp = btnSize * 0.78f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onClick = {
+                                world = world.copy(player = world.player.copy(reloadMs = 0))
+                            }
+                        )
+                        GamingTactileButton(
                             label = if (playStyle == PlayStyle.REAL_TIME) "RT" else "TURN",
                             icon = Icons.Default.Sync,
                             color = ElectricPurpleGlow,
-                            sizeDp = btnSize * 0.78f,
+                            sizeDp = btnSize * 0.72f,
                             opacity = ctrl.buttonOpacity,
                             vibrationEnabled = ctrl.vibrationEnabled,
                             onClick = { playStyle = if (playStyle == PlayStyle.REAL_TIME) PlayStyle.TURN_BASED else PlayStyle.REAL_TIME }

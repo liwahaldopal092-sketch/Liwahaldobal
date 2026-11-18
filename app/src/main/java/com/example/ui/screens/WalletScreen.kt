@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
@@ -65,18 +66,23 @@ fun WalletScreen(
                     Text(v2.walletOverviewTitle, style = MaterialTheme.typography.titleLarge, color = PureWhite)
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("${state.wallet.currentPoints} ${s.pointsLabel}", style = MaterialTheme.typography.displayLarge, color = PureWhite, modifier = Modifier.testTag("wallet_total_points"))
+                Text(
+                    SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang),
+                    style = MaterialTheme.typography.displayLarge,
+                    color = PureWhite,
+                    modifier = Modifier.testTag("wallet_total_points")
+                )
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CategoryChip(v2.purchasedPointsLabel, state.wallet.purchasedPoints, ElectricBlue, Modifier.weight(1f))
-                    CategoryChip(v2.promoPointsLabel, state.wallet.promoPoints, AmberGold, Modifier.weight(1f))
-                    CategoryChip(v2.competitionPointsLabel, state.wallet.competitionPoints, EmeraldWin, Modifier.weight(1f))
+                    CategoryChip(v2.purchasedPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.purchasedPoints, lang), ElectricBlue, Modifier.weight(1f))
+                    CategoryChip(v2.promoPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.promoPoints, lang), AmberGold, Modifier.weight(1f))
+                    CategoryChip(v2.competitionPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.competitionPoints, lang), EmeraldWin, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${s.availableLabel}: ${state.wallet.availablePoints}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
-                    Text("${s.reservedLabel}: ${state.wallet.reservedPoints}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
-                    Text("${s.earnedLabel}: ${state.wallet.totalEarned}", style = MaterialTheme.typography.bodySmall, color = ElectricCyan)
+                    Text("${s.availableLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.availablePoints, lang)}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
+                    Text("${s.reservedLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.reservedPoints, lang)}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
+                    Text("${s.earnedLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.totalEarned, lang)}", style = MaterialTheme.typography.bodySmall, color = ElectricCyan)
                 }
             }
         }
@@ -117,7 +123,7 @@ fun WalletScreen(
                                     Text(if (lang == AppLanguage.AR) pkg.titleAr else pkg.titleEn, style = MaterialTheme.typography.titleSmall, color = PureWhite)
                                     if (pkg.isLimitedTime) StatusBadge("LIMITED", AmberGold)
                                 }
-                                Text("${pkg.points} + ${pkg.bonusPoints} Bonus ${s.pointsLabel}", style = MaterialTheme.typography.titleMedium, color = ElectricCyan)
+                                Text("${SypCurrencyFormatter.formatSyp(pkg.points, lang)} + ${SypCurrencyFormatter.formatSyp(pkg.bonusPoints, lang)}", style = MaterialTheme.typography.titleMedium, color = ElectricCyan)
                                 Text(if (lang == AppLanguage.AR) pkg.priceLabelAr else pkg.priceLabelEn, style = MaterialTheme.typography.bodySmall, color = MutedSlate)
                             }
                             NeonGradientButton(
@@ -182,7 +188,7 @@ fun WalletScreen(
                         Text(if (lang == AppLanguage.AR) tx.descriptionAr else tx.descriptionEn, style = MaterialTheme.typography.titleSmall, color = PureWhite)
                         Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
                     }
-                    Text(if (tx.amount >= 0) "+${tx.amount}" else "${tx.amount}", style = MaterialTheme.typography.titleMedium, color = amtCol, fontWeight = FontWeight.Bold)
+                    Text(SypCurrencyFormatter.formatSignedSyp(tx.amount, lang), style = MaterialTheme.typography.titleMedium, color = amtCol, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -198,8 +204,8 @@ fun WalletScreen(
                     Text(if (lang == AppLanguage.AR) detail.descriptionAr else detail.descriptionEn)
                     Text("Type: ${detail.type.name}")
                     Text("Category: ${detail.pointCategory.name}")
-                    Text("Before: ${detail.balanceBefore} -> After: ${detail.balanceAfter}")
-                    Text("Fee: ${detail.feeAmount} | Method: ${detail.paymentMethod}")
+                    Text("Before: ${SypCurrencyFormatter.formatSyp(detail.balanceBefore, lang)} -> After: ${SypCurrencyFormatter.formatSyp(detail.balanceAfter, lang)}")
+                    Text("Fee: ${SypCurrencyFormatter.formatSyp(detail.feeAmount, lang)} | Method: ${detail.paymentMethod}")
                     Text("Status: ${detail.status.name}")
                     if (detail.metadata.isNotBlank()) Text("Meta: ${detail.metadata}")
                 }
@@ -210,10 +216,10 @@ fun WalletScreen(
 }
 
 @Composable
-private fun CategoryChip(label: String, amount: Int, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+private fun CategoryChip(label: String, formattedAmount: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     GlassCard(accentColor = color, modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = SoftSilver, maxLines = 1)
         Spacer(Modifier.height(2.dp))
-        Text("$amount", style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.Bold)
+        Text(formattedAmount, style = MaterialTheme.typography.titleSmall, color = color, fontWeight = FontWeight.Bold)
     }
 }

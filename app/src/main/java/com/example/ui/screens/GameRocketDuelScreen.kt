@@ -24,6 +24,8 @@ import com.example.ui.ClubUiState
 import com.example.ui.MatchSetup
 import com.example.ui.components.*
 import com.example.ui.games.*
+import com.example.ui.games3d.Combat3dSceneMappers
+import com.example.ui.games3d.Gl3dViewport
 import com.example.ui.theme.*
 import kotlinx.coroutines.isActive
 
@@ -53,6 +55,8 @@ fun GameRocketDuelScreen(
     var showArmory by remember { mutableStateOf(false) }
     var showCustomizer by remember { mutableStateOf(false) }
     var zone by remember { mutableStateOf(SpaceZone.ORBITAL_RIFT) }
+    var camYaw by remember { mutableFloatStateOf(0f) }
+    var camPitch by remember { mutableFloatStateOf(42f) }
     var sessionKey by remember { mutableIntStateOf(0) }
 
     // Landscape only during active gameplay (Portrait inside Armory)
@@ -125,11 +129,20 @@ fun GameRocketDuelScreen(
             .background(ObsidianGraphite)
             .testTag("rocket_landscape_arena")
     ) {
-        // Full-Screen Orbital Battlefield Canvas
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            frameCounter // subscribe
-            drawRocketDuelWorld(world, stats, zone, state.graphicsQuality, fx, parallaxShift)
+        val scene3d = remember(frameCounter, zone, state.graphicsQuality) {
+            Combat3dSceneMappers.mapRocketDuelTo3d(world, stats, zone, state.graphicsQuality, fx)
         }
+        Gl3dViewport(
+            scene = scene3d,
+            cameraYawDeg = camYaw,
+            cameraPitchDeg = camPitch,
+            onCameraOrbit = { dy, dp ->
+                camYaw = (camYaw + dy) % 360f
+                camPitch = (camPitch + dp).coerceIn(18f, 75f)
+            },
+            modifier = Modifier.fillMaxSize(),
+            testTag = "rocket_3d_gl_viewport"
+        )
 
         // Top Translucent Esports HUD
         Row(

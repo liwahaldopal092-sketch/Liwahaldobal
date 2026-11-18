@@ -27,10 +27,14 @@ import com.example.ui.components.*
 import com.example.ui.games.parseHexColor
 import com.example.ui.theme.*
 
+import com.example.domain.economy.SypCurrencyFormatter
+
 enum class ArsenalTab(val titleAr: String, val titleEn: String) {
     TANK_GARAGE("مرآب الدبابات", "Tank Garage"),
     MISSILE_ARSENAL("ترسانة الصواريخ", "Missiles"),
     COMBAT_GEAR("الأسلحة والدروع", "Combat Gear"),
+    BILLIARDS_SHOP("متجر البلياردو", "Billiards Shop"),
+    COLOR_CLASH_SHOP("ترسانة صراع الألوان", "Color Clash"),
     INVENTORY("المخزون والمقارنة", "Inventory")
 }
 
@@ -61,6 +65,15 @@ fun EquipmentShopAndInventoryScreen(
             ArsenalTab.TANK_GARAGE -> state.upgrades.filter { it.itemKind.isTankItem }
             ArsenalTab.MISSILE_ARSENAL -> state.upgrades.filter { it.itemKind.isMissileItem }
             ArsenalTab.COMBAT_GEAR -> state.upgrades.filter { it.itemKind.isCombatItem }
+            ArsenalTab.BILLIARDS_SHOP -> state.upgrades.filter {
+                it.itemKind == EquipmentKind.BILLIARDS_CUE ||
+                    it.itemKind == EquipmentKind.BILLIARDS_TABLE ||
+                    it.itemKind == EquipmentKind.BILLIARDS_BALLS
+            }
+            ArsenalTab.COLOR_CLASH_SHOP -> state.upgrades.filter {
+                it.itemKind == EquipmentKind.COLOR_CLASH_WEAPON ||
+                    it.itemKind == EquipmentKind.COLOR_CLASH_TURRET
+            }
             ArsenalTab.INVENTORY -> when (inventoryFilter) {
                 "OWNED" -> state.upgrades.filter { it.owned }
                 "LOCKED" -> state.upgrades.filter { !it.owned }
@@ -81,7 +94,7 @@ fun EquipmentShopAndInventoryScreen(
         if (onBack != null) {
             SubScreenTopBar(
                 title = if (isAr) "الترسانة والمخزون" else "ARMORY & INVENTORY",
-                subtitle = "${s.pointsLabel}: $availablePoints • ${s.levelLabel} $playerLevel",
+                subtitle = "${SypCurrencyFormatter.formatSyp(availablePoints, lang)} • ${s.levelLabel} $playerLevel",
                 onBack = onBack
             )
         }
@@ -116,19 +129,23 @@ fun EquipmentShopAndInventoryScreen(
                                 ArsenalTab.TANK_GARAGE -> "${if (isAr) tankStats.tankNameAr else tankStats.tankNameEn} (${tankStats.tankClass.code})"
                                 ArsenalTab.MISSILE_ARSENAL -> if (isAr) missileStats.modelNameAr else missileStats.modelNameEn
                                 ArsenalTab.COMBAT_GEAR -> "${if (isAr) combatStats.swordNameAr else combatStats.swordNameEn} + ${if (isAr) combatStats.shieldNameAr else combatStats.shieldNameEn}"
+                                ArsenalTab.BILLIARDS_SHOP -> if (isAr) "عصي وطاولات وكرات البلياردو ثلاثي الأبعاد" else "3D Billiards Cues, Table Felts & Balls"
+                                ArsenalTab.COLOR_CLASH_SHOP -> if (isAr) "أسلحة وأبراج معركة صراع الألوان ثلاثية الأبعاد" else "Color Clash 3D Weapons & Defensive Turrets"
                                 ArsenalTab.INVENTORY -> "${if (isAr) "المقتنيات المملوكة" else "Owned Gear"}: ${state.upgrades.count { it.owned }}/${state.upgrades.size}"
                             },
                             style = MaterialTheme.typography.titleSmall,
                             color = PureWhite,
                             modifier = Modifier.weight(1f)
                         )
-                        StatusBadge("$availablePoints ${s.pointsLabel}", AmberGold)
+                        StatusBadge(SypCurrencyFormatter.formatSyp(availablePoints, lang), AmberGold)
                     }
                     Spacer(Modifier.height(6.dp))
                     val summaryLine = when (selectedTab) {
                         ArsenalTab.TANK_GARAGE -> "HP ${tankStats.maxHp} • ARM ${tankStats.maxArmor} • DMG ${tankStats.cannonDamage} • REL ${tankStats.reloadMs}ms • TURRET ${tankStats.turretRotationDegPerSec.toInt()}°/s"
                         ArsenalTab.MISSILE_ARSENAL -> "HP ${missileStats.maxHp} • DMG ${missileStats.missileDamage} • ACC ${missileStats.accuracyPercent}% • AMMO ${missileStats.ammoCapacity} • SPD x${"%.2f".format(missileStats.speedMultiplier)}"
                         ArsenalTab.COMBAT_GEAR -> "HP ${combatStats.maxHp} • STA ${combatStats.maxStamina} • ATK ${combatStats.attackPower} • BLK ${combatStats.blockReductionPercent}% • SPD x${"%.2f".format(combatStats.attackSpeedMultiplier)}"
+                        ArsenalTab.BILLIARDS_SHOP -> if (isAr) "جهّز عصا بلياردو احترافية وزد دقة التسديد والسبين" else "Equip pro cues, emerald/blue felt & crystal ball sets"
+                        ArsenalTab.COLOR_CLASH_SHOP -> if (isAr) "قم بترقية المدافع والليزر والأبراج لفرض السيطرة" else "Upgrade cannons, lasers & bastion turrets for territory control"
                         ArsenalTab.INVENTORY -> if (isAr) "قارن الإحصائيات وبدّل الدبابات والسيوف والدروع بحرية" else "Compare stats side-by-side & switch tanks, missiles, swords and armor"
                     }
                     Text(summaryLine, style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
@@ -187,7 +204,7 @@ fun EquipmentShopAndInventoryScreen(
                                 Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = PureWhite, style = MaterialTheme.typography.bodyMedium)
                                 Text(tx.txRef, color = MutedSlate, style = MaterialTheme.typography.labelSmall)
                             }
-                            Text("${tx.amount} ${s.pointsLabel}", color = AmberGold, fontWeight = FontWeight.Bold)
+                            Text(SypCurrencyFormatter.formatSignedSyp(tx.amount, lang), color = AmberGold, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -323,7 +340,7 @@ private fun ArsenalEquipmentCard(
                         item.equipped -> s.equipped
                         item.owned -> s.equip
                         !meetsLevel -> "${s.levelLabel} ${item.requiredLevel}"
-                        else -> "${item.pricePoints} ${s.pointsLabel}"
+                        else -> SypCurrencyFormatter.formatSyp(item.pricePoints, language)
                     },
                     maxLines = 1
                 )

@@ -26,6 +26,9 @@ interface SessionDao {
     @Query("UPDATE user_sessions SET revoked = 1 WHERE id = :sessionId")
     suspend fun revokeById(sessionId: String)
 
+    @Query("UPDATE user_sessions SET revoked = 1 WHERE userId = :userId")
+    suspend fun revokeSessionsForUser(userId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(session: UserSessionEntity)
 }
@@ -34,6 +37,9 @@ interface SessionDao {
 interface BotDao {
     @Query("SELECT * FROM bot_profiles ORDER BY rating ASC")
     fun observeBots(): Flow<List<BotProfileEntity>>
+
+    @Query("SELECT * FROM bot_profiles")
+    suspend fun getAllOnce(): List<BotProfileEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(bots: List<BotProfileEntity>)

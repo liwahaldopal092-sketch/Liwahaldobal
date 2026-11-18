@@ -2,9 +2,11 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -12,8 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.AccountStatus
 import com.example.domain.model.AdminRole
+import com.example.domain.model.PlayerAccount
 import com.example.domain.security.AdminPermissionMatrix
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
@@ -23,34 +27,71 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun formatAdminTimestamp(ts: Long): String {
+    if (ts <= 0L) return "--"
+    return SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(ts))
+}
 
 @Composable
-fun AdminOverviewModule(state: ClubUiState) {
+fun AdminOverviewModule(
+    state: ClubUiState,
+    visibleModules: List<AdminModule> = emptyList(),
+    onSelectModule: (AdminModule) -> Unit = {}
+) {
     val s = LocalStrings.current
     val lang = state.language
+    val isAr = lang == AppLanguage.AR
     val alertCount = remember(state.securityEvents) {
         state.securityEvents.count { it.severity == "WARN" || it.severity == "CRITICAL" }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                AdminKpi("Users", "${state.allPlayers.size}", ElectricBlue, Modifier.weight(1f))
-                AdminKpi("Matches", "${state.matchHistory.size}", ElectricPurpleGlow, Modifier.weight(1f))
-                AdminKpi("Games", "${state.games.count { it.enabled }}/${state.games.size}", EmeraldWin, Modifier.weight(1f))
+                AdminKpi(if (isAr) "المستخدمون" else "Users", "${state.allPlayers.size}", ElectricBlue, Modifier.weight(1f))
+                AdminKpi(if (isAr) "المباريات" else "Matches", "${state.matchHistory.size}", ElectricPurpleGlow, Modifier.weight(1f))
+                AdminKpi(if (isAr) "الألعاب" else "Games", "${state.games.count { it.enabled }}/${state.games.size}", EmeraldWin, Modifier.weight(1f))
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                AdminKpi("Luck Draws", "${state.luckAttempts.size}", AmberGold, Modifier.weight(1f))
-                AdminKpi("Referrals", "${state.referralRecords.size}", ElectricCyan, Modifier.weight(1f))
-                AdminKpi("Sec Alerts", "$alertCount", if (alertCount > 0) CrimsonAlert else EmeraldWin, Modifier.weight(1f))
+                AdminKpi(if (isAr) "الحظ" else "Luck Draws", "${state.luckAttempts.size}", AmberGold, Modifier.weight(1f))
+                AdminKpi(if (isAr) "الإحالات" else "Referrals", "${state.referralRecords.size}", ElectricCyan, Modifier.weight(1f))
+                AdminKpi(if (isAr) "تنبيهات" else "Sec Alerts", "$alertCount", if (alertCount > 0) CrimsonAlert else EmeraldWin, Modifier.weight(1f))
+            }
+        }
+        if (visibleModules.size > 1) {
+            item {
+                GlassCard(accentColor = ElectricPurple) {
+                    Text(
+                        text = if (isAr) "الأقسام الإدارية المصرح بها (${visibleModules.size})" else "Authorized Admin Sections (${visibleModules.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = PureWhite
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(visibleModules.filter { it != AdminModule.OVERVIEW }, key = { "ov_${it.id}" }) { mod ->
+                            FilledTonalButton(
+                                onClick = { onSelectModule(mod) },
+                                modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("overview_jump_${mod.id}")
+                            ) {
+                                Icon(mod.icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isAr) mod.titleAr else mod.titleEn, maxLines = 1)
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${state.wallet.currentPoints} PTS", color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                Text("Purchased: ${state.wallet.purchasedPoints} • Promo: ${state.wallet.promoPoints} • Competition: ${state.wallet.competitionPoints}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
-                Text("CMS Sections: ${state.cmsSections.count { it.visible }}/${state.cmsSections.size} • Media Assets: ${state.mediaAssets.size}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                Text("Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang)}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                Text("Purchased: ${SypCurrencyFormatter.formatSyp(state.wallet.purchasedPoints, lang)} • Promo: ${SypCurrencyFormatter.formatSyp(state.wallet.promoPoints, lang)} • Competition: ${SypCurrencyFormatter.formatSyp(state.wallet.competitionPoints, lang)}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                Text("CMS Sections: ${state.cmsSections.count { it.visible }}/${state.cmsSections.size} • Media Assets: ${state.mediaAssets.size} • Chat Threads: ${state.conversations.size}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
             }
         }
         item { Text(s.txLedgerTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite) }
@@ -58,7 +99,7 @@ fun AdminOverviewModule(state: ClubUiState) {
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLanguage.AR) tx.descriptionAr else tx.descriptionEn, color = PureWhite, style = MaterialTheme.typography.bodyMedium)
+                        Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = PureWhite, style = MaterialTheme.typography.bodyMedium)
                         Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
                     }
                     Text("${tx.amount}", color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
@@ -79,6 +120,7 @@ private fun AdminKpi(title: String, value: String, color: Color, modifier: Modif
 
 @Composable
 fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
+    val isAr = state.language == AppLanguage.AR
     var search by remember { mutableStateOf("") }
     val filtered = remember(state.allPlayers, search) {
         state.allPlayers.filter {
@@ -87,22 +129,34 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search Username / Email / Referral") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                label = { Text(if (isAr) "بحث باسم المستخدم / البريد / رمز الإحالة" else "Search Username / Email / Referral") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         items(filtered, key = { it.id }) { p ->
             val refCount = state.referralRecords.count { it.referrerUserId == p.id }
+            val canAlterStatus = !p.isPrimarySuperAdmin &&
+                p.adminRole != AdminRole.SUPER_ADMIN &&
+                p.id != state.activeAdminSession?.userId &&
+                (p.adminRole == AdminRole.NONE || state.activeAdminRole == AdminRole.SUPER_ADMIN)
+
             GlassCard(accentColor = if (p.accountStatus == AccountStatus.ACTIVE) GlassBorder else CrimsonAlert) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(p.username, color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                            if (p.adminRole != AdminRole.NONE) StatusBadge(p.adminRole.name, ElectricCyan)
+                            if (p.adminRole != AdminRole.NONE) StatusBadge(p.adminRole.name, if (p.isPrimarySuperAdmin) AmberGold else ElectricCyan)
+                            if (p.isPrimarySuperAdmin) Icon(Icons.Default.Lock, contentDescription = "Protected Owner", tint = AmberGold, modifier = Modifier.size(14.dp))
                         }
                         Text("${p.email.ifBlank { "No email" }} • Code: ${p.referralCode} • Refs: $refCount", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
                         Text("Elo ${p.eloRating} • LVL ${p.level} • W:${p.wins}/L:${p.losses} • ${p.accountStatus.name}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                if (p.id != state.activeAdminSession?.userId) {
+                if (canAlterStatus) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         AccountStatus.entries.forEach { st ->
@@ -132,7 +186,7 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
                 Text("Platform Economy & Performance Report", style = MaterialTheme.typography.titleMedium, color = PureWhite)
                 Spacer(Modifier.height(6.dp))
                 Text("Total Matches Recorded: ${state.matchHistory.size} (Player Wins: $winsCount)", color = SoftSilver)
-                Text("Total Luck Attempts: ${state.luckAttempts.size} (Total Luck Payouts: $luckPayoutTotal PTS)", color = AmberGold)
+                Text("Total Luck Attempts: ${state.luckAttempts.size} (Total Luck Payouts: ${SypCurrencyFormatter.formatSyp(luckPayoutTotal, state.language)})", color = AmberGold)
                 Text("Total Referrals Logged: ${state.referralRecords.size}", color = EmeraldWin)
                 Spacer(Modifier.height(10.dp))
                 NeonGradientButton(
@@ -167,60 +221,92 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
 }
 
 @Composable
-fun AdminSecurityModule(state: ClubUiState, actions: V2ViewModelActions, onRevokeSession: (String) -> Unit) {
+fun AdminSecurityModule(
+    state: ClubUiState,
+    actions: V2ViewModelActions,
+    onRevokeSession: (String) -> Unit
+) {
+    val isAr = state.language == AppLanguage.AR
     val currentRole = state.activeAdminRole
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val currentOperator: PlayerAccount? = remember(state.allPlayers, state.activeAdminSession?.userId) {
+        state.allPlayers.firstOrNull { it.id == state.activeAdminSession?.userId }
+    }
+    val effectivePerms = remember(currentOperator, currentRole) {
+        if (currentOperator != null) AdminPermissionMatrix.effectivePermissions(currentOperator)
+        else (AdminPermissionMatrix.permissionsFor(currentRole) - AdminPermissionMatrix.superAdminExclusivePermissions)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("admin_security_module"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Active RBAC Role: ${currentRole.titleEn}", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(
+                    text = if (isAr) "الدور الإداري النشط: ${currentRole.titleAr}" else "Active RBAC Role: ${currentRole.titleEn}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PureWhite
+                )
                 Spacer(Modifier.height(6.dp))
-                AdminPermissionMatrix.permissionsFor(currentRole).forEach { perm ->
-                    Text("✓ ${perm.titleEn}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
+                effectivePerms.forEach { perm ->
+                    Text("✓ ${if (isAr) perm.titleAr else perm.titleEn}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
                 }
             }
         }
-        if (currentRole == AdminRole.SUPER_ADMIN) {
-            item { Text("Operator Role Assignment (Super Admin)", style = MaterialTheme.typography.titleMedium, color = PureWhite) }
-            items(state.allPlayers.filter { !it.isBot }, key = { "role_${it.id}" }) { p ->
-                GlassCard {
-                    Text("${p.username} (${p.email})", color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                        AdminRole.entries.forEach { r ->
-                            FilterChip(
-                                selected = p.adminRole == r,
-                                onClick = { actions.assignRole(p, r) },
-                                label = { Text(r.name.take(5), maxLines = 1) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+        if (currentRole == AdminRole.SUPER_ADMIN && currentOperator?.isPrimarySuperAdmin == true) {
+            item {
+                SuperAdminMasterSection(
+                    state = state,
+                    currentOperator = currentOperator,
+                    actions = actions
+                )
             }
         }
-        item { Text("Active & Recent Sessions", style = MaterialTheme.typography.titleMedium, color = PureWhite) }
-        items(state.allSessions.take(8), key = { it.id }) { ses ->
+        item {
+            Text(
+                text = if (isAr) "الجلسات النشطة والحديثة" else "Active & Recent Sessions",
+                style = MaterialTheme.typography.titleMedium,
+                color = PureWhite
+            )
+        }
+        items(state.allSessions.take(10), key = { it.id }) { ses ->
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${ses.userId} • ${if (ses.isAdminSession) ses.adminRole.name else "PLAYER"}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                        Text("${ses.deviceLabel} • ${if (ses.revoked) "REVOKED" else "ACTIVE"}", color = if (ses.revoked) CrimsonAlert else EmeraldWin, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = "${ses.deviceLabel} • ${formatAdminTimestamp(ses.createdAt)} • ${if (ses.revoked) "REVOKED" else "ACTIVE"}",
+                            color = if (ses.revoked) CrimsonAlert else EmeraldWin,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                     if (!ses.revoked && ses.id != state.activeAdminSession?.id) {
-                        OutlinedButton(onClick = { onRevokeSession(ses.id) }) { Text("Revoke") }
+                        OutlinedButton(onClick = { onRevokeSession(ses.id) }) { Text(if (isAr) "إلغاء" else "Revoke") }
                     }
                 }
             }
         }
-        item { Text("Security Events Feed", style = MaterialTheme.typography.titleMedium, color = PureWhite) }
-        items(state.securityEvents.take(12), key = { it.id }) { ev ->
-            GlassCard(accentColor = if (ev.severity == "CRITICAL") CrimsonAlert else AmberGold) {
+        item {
+            Text(
+                text = if (isAr) "سجل أحداث الأمان والتحقق" else "Security & Access Events Feed",
+                style = MaterialTheme.typography.titleMedium,
+                color = PureWhite
+            )
+        }
+        items(state.securityEvents.take(20), key = { it.id }) { ev ->
+            val accent = when (ev.severity) {
+                "CRITICAL" -> CrimsonAlert
+                "WARN" -> AmberGold
+                else -> ElectricCyan
+            }
+            GlassCard(accentColor = accent) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StatusBadge(ev.eventType, if (ev.severity == "CRITICAL") CrimsonAlert else AmberGold)
-                    Text(ev.actorUsername, color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                    StatusBadge(ev.eventType, accent)
+                    Text("${ev.actorUsername} • ${formatAdminTimestamp(ev.timestamp)}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(if (state.language == AppLanguage.AR) ev.detailsAr else ev.detailsEn, color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                Text(if (isAr) ev.detailsAr else ev.detailsEn, color = SoftSilver, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -229,6 +315,7 @@ fun AdminSecurityModule(state: ClubUiState, actions: V2ViewModelActions, onRevok
 @Composable
 fun AdminAuditLogsModule(state: ClubUiState) {
     val lang = state.language
+    val isAr = lang == AppLanguage.AR
     var query by remember { mutableStateOf("") }
     val filtered = remember(state.auditLogs, query) {
         state.auditLogs.filter {
@@ -236,15 +323,23 @@ fun AdminAuditLogsModule(state: ClubUiState) {
         }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Filter Audit Logs") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text(if (isAr) "تصفية سجل التدقيق" else "Filter Audit Logs") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         items(filtered, key = { it.id }) { log ->
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     StatusBadge(log.actorRole.name, ElectricCyan)
-                    Text(log.actorName, style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                    Text("${log.actorName} • ${formatAdminTimestamp(log.timestamp)}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(if (lang == AppLanguage.AR) log.actionAr else log.actionEn, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
+                Text(if (isAr) log.actionAr else log.actionEn, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
                 Text("Target: ${log.targetId}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
                 if (log.beforeSummary.isNotBlank() || log.afterSummary.isNotBlank()) {
                     Text("Before: ${log.beforeSummary} -> After: ${log.afterSummary}", style = MaterialTheme.typography.labelSmall, color = AmberGold)
@@ -253,3 +348,4 @@ fun AdminAuditLogsModule(state: ClubUiState) {
         }
     }
 }
+

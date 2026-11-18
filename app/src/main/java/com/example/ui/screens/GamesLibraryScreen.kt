@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.GameCatalogItem
 import com.example.domain.model.GameCategory
 import com.example.domain.model.GameId
@@ -158,7 +159,7 @@ fun GamesLibraryScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "${game.roundsCount} ${if (lang == AppLanguage.AR) "جولات" else "Rounds"} • ${game.roundDurationSec}s • ${if (lang == AppLanguage.AR) "الدخول:" else "Entry:"} ${game.entryFeeDemo} ${s.pointsLabel}",
+                    text = "${game.roundsCount} ${if (lang == AppLanguage.AR) "جولات" else "Rounds"} • ${game.roundDurationSec}s • ${if (lang == AppLanguage.AR) "الدخول:" else "Entry:"} ${SypCurrencyFormatter.formatSyp(game.entryFeeDemo, lang)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = ElectricCyan
                 )

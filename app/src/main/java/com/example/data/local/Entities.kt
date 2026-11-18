@@ -37,7 +37,9 @@ data class PlayerEntity(
     val passwordSalt: String = "",
     val recoveryKeyHash: String = "",
     val createdAt: Long = 0L,
-    val lastLoginAt: Long = 0L
+    val lastLoginAt: Long = 0L,
+    val isPrimarySuperAdmin: Boolean = false,
+    val customPermissionsCsv: String? = null
 ) {
     fun toDomain() = PlayerAccount(
         id = id, username = username, displayNameAr = displayNameAr, displayNameEn = displayNameEn,
@@ -53,7 +55,9 @@ data class PlayerEntity(
             ?: if (isSuspended) AccountStatus.SUSPENDED else AccountStatus.ACTIVE,
         referralCode = referralCode, referredByCode = referredByCode, avatarMediaId = avatarMediaId,
         passwordHash = passwordHash, passwordSalt = passwordSalt, recoveryKeyHash = recoveryKeyHash,
-        createdAt = createdAt, lastLoginAt = lastLoginAt
+        createdAt = createdAt, lastLoginAt = lastLoginAt,
+        isPrimarySuperAdmin = isPrimarySuperAdmin,
+        customPermissions = com.example.domain.security.AdminPermissionMatrix.deserializePermissions(customPermissionsCsv)
     )
 
     companion object {
@@ -68,7 +72,9 @@ data class PlayerEntity(
             email = p.email, phone = p.phone, accountStatusName = p.accountStatus.name,
             referralCode = p.referralCode, referredByCode = p.referredByCode, avatarMediaId = p.avatarMediaId,
             passwordHash = p.passwordHash, passwordSalt = p.passwordSalt, recoveryKeyHash = p.recoveryKeyHash,
-            createdAt = p.createdAt, lastLoginAt = p.lastLoginAt
+            createdAt = p.createdAt, lastLoginAt = p.lastLoginAt,
+            isPrimarySuperAdmin = p.isPrimarySuperAdmin,
+            customPermissionsCsv = com.example.domain.security.AdminPermissionMatrix.serializePermissions(p.customPermissions)
         )
     }
 }

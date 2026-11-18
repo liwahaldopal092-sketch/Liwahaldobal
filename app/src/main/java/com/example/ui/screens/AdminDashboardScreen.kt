@@ -51,7 +51,9 @@ enum class AdminModule(
     SECURITY(14, AdminPermission.MANAGE_SECURITY, "الأمان والصلاحيات", "Security", Icons.Default.Security),
     AUDIT_LOGS(15, AdminPermission.VIEW_AUDIT_LOGS, "سجل التدقيق", "Audit Logs", Icons.Default.FactCheck),
     ARSENAL(16, AdminPermission.MANAGE_GAME_DEEP_SETTINGS, "الترسانة والمعدات", "Arsenal & Gear", Icons.Default.MilitaryTech),
-    CHAT_MANAGEMENT(17, AdminPermission.MANAGE_CHAT, "إدارة الدردشة", "Chat Moderation", Icons.Default.Forum)
+    CHAT_MANAGEMENT(17, AdminPermission.MANAGE_CHAT, "إدارة الدردشة", "Chat Moderation", Icons.Default.Forum),
+    CURRENCY_MIGRATION(18, AdminPermission.MANAGE_WALLET_ECONOMY, "ترحيل الليرة السورية", "SYP Migration", Icons.Default.CurrencyExchange),
+    PLATFORM_SETTINGS(19, AdminPermission.MANAGE_SECURITY, "إعدادات المنصة", "Platform Settings", Icons.Default.SettingsSuggest)
 }
 
 @Composable
@@ -62,15 +64,22 @@ fun AdminDashboardScreen(
     onRevokeSession: (String) -> Unit,
     onExitAdminRole: () -> Unit,
     onClearBackupPreview: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onUnauthorizedRedirect: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val s = LocalStrings.current
     val lang = state.language
     val role = state.activeAdminRole
     val session = state.activeAdminSession
+    var didTriggerLogout by remember { mutableStateOf(false) }
 
     if (session == null || session.revoked || role == AdminRole.NONE) {
+        LaunchedEffect(didTriggerLogout) {
+            if (!didTriggerLogout) {
+                onUnauthorizedRedirect()
+            }
+        }
         EsportsScreenBackground {
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(24.dp).testTag("admin_access_denied")) {
                 SubScreenTopBar(title = s.adminPortal, onBack = onBack)
@@ -89,10 +98,27 @@ fun AdminDashboardScreen(
         return
     }
 
-    val visibleModules = remember(role) {
-        AdminModule.entries.filter { AdminPermissionMatrix.hasPermission(role, it.permission) }
+    val currentOperator = remember(state.allPlayers, session.userId) {
+        state.allPlayers.firstOrNull { it.id == session.userId }
     }
-    var selectedModule by remember(role) { mutableStateOf(visibleModules.firstOrNull() ?: AdminModule.OVERVIEW) }
+    val effectivePermissions = remember(currentOperator, role) {
+        if (currentOperator != null) {
+            AdminPermissionMatrix.effectivePermissions(currentOperator)
+        } else {
+            AdminPermissionMatrix.permissionsFor(role) - AdminPermissionMatrix.superAdminExclusivePermissions
+        }
+    }
+
+    val visibleModules = remember(effectivePermissions) {
+        AdminModule.entries.filter { it.permission in effectivePermissions }
+    }
+    var selectedModule by remember(session.id) { mutableStateOf(visibleModules.firstOrNull() ?: AdminModule.OVERVIEW) }
+
+    LaunchedEffect(visibleModules) {
+        if (visibleModules.isNotEmpty() && selectedModule !in visibleModules) {
+            selectedModule = visibleModules.first()
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
@@ -107,11 +133,12 @@ fun AdminDashboardScreen(
             ) {
                 SubScreenTopBar(
                     title = s.adminDashboardTitle,
-                    subtitle = "${if (lang == AppLanguage.AR) role.titleAr else role.titleEn} • ${session.id}",
+                    subtitle = "${currentOperator?.username ?: ""} • ${if (lang == AppLanguage.AR) role.titleAr else role.titleEn}",
                     onBack = onBack,
                     trailing = {
                         IconButton(
                             onClick = {
+                                didTriggerLogout = true
                                 onExitAdminRole()
                                 onBack()
                             },
@@ -122,61 +149,77 @@ fun AdminDashboardScreen(
                     }
                 )
 
-                if (!isWide) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(visibleModules, key = { it.id }) { mod ->
-                            FilterChip(
-                                selected = selectedModule == mod,
-                                onClick = { selectedModule = mod },
-                                leadingIcon = { Icon(mod.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                label = { Text(if (lang == AppLanguage.AR) mod.titleAr else mod.titleEn, maxLines = 1) },
-                                modifier = Modifier.testTag("admin_tab_${mod.id}")
-                            )
-                        }
+                if (visibleModules.isEmpty()) {
+                    GlassCard(accentColor = AmberGold, modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = if (lang == AppLanguage.AR)
+                                "لا توجد أقسام إدارية مصرح بها لهذا الحساب حالياً. تواصل مع المدير الأعلى."
+                            else
+                                "No administrative sections are currently assigned to this operator. Contact Primary Super Admin.",
+                            color = AmberGold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
-                }
-
-                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    if (isWide) {
-                        NavigationRail(
-                            containerColor = DeepNavySurface,
-                            contentColor = PureWhite,
-                            modifier = Modifier.verticalScroll(rememberScrollState())
+                } else {
+                    if (!isWide) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            visibleModules.forEach { mod ->
-                                NavigationRailItem(
+                            items(visibleModules, key = { it.id }) { mod ->
+                                FilterChip(
                                     selected = selectedModule == mod,
                                     onClick = { selectedModule = mod },
-                                    icon = { Icon(mod.icon, contentDescription = mod.titleEn) },
-                                    label = { Text(if (lang == AppLanguage.AR) mod.titleAr else mod.titleEn, maxLines = 1) }
+                                    leadingIcon = { Icon(mod.icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = { Text(if (lang == AppLanguage.AR) mod.titleAr else mod.titleEn, maxLines = 1) },
+                                    modifier = Modifier.testTag("admin_tab_${mod.id}")
                                 )
                             }
                         }
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        when (selectedModule) {
-                            AdminModule.OVERVIEW -> AdminOverviewModule(state)
-                            AdminModule.USERS -> AdminUsersModule(state, actions)
-                            AdminModule.GAMES -> AdminGamesModule(state, actions)
-                            AdminModule.GAME_SETTINGS -> AdminIndividualGameSettingsModule(state, actions)
-                            AdminModule.LUCK -> AdminLuckActivitiesModule(state, actions)
-                            AdminModule.ECONOMY -> AdminWalletEconomyModule(state, actions)
-                            AdminModule.PACKAGES -> AdminPackagesModule(state, actions)
-                            AdminModule.REFERRALS -> AdminReferralsModule(state, actions)
-                            AdminModule.REWARDS -> AdminRewardsModule(state, actions)
-                            AdminModule.PROMOS -> AdminPromosModule(state, actions)
-                            AdminModule.MEDIA -> AdminMediaLibraryModule(state, actions)
-                            AdminModule.CMS -> AdminHomepageCmsModule(state, actions)
-                            AdminModule.TRANSACTIONS -> AdminTransactionsModule(state)
-                            AdminModule.REPORTS -> AdminReportsModule(state, actions, onClearBackupPreview)
-                            AdminModule.SECURITY -> AdminSecurityModule(state, actions, onRevokeSession)
-                            AdminModule.AUDIT_LOGS -> AdminAuditLogsModule(state)
-                            AdminModule.ARSENAL -> AdminNextGenGearModule(state, actions)
-                            AdminModule.CHAT_MANAGEMENT -> AdminChatManagementModule(state, chatActions)
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (isWide) {
+                            NavigationRail(
+                                containerColor = DeepNavySurface,
+                                contentColor = PureWhite,
+                                modifier = Modifier.verticalScroll(rememberScrollState())
+                            ) {
+                                visibleModules.forEach { mod ->
+                                    NavigationRailItem(
+                                        selected = selectedModule == mod,
+                                        onClick = { selectedModule = mod },
+                                        icon = { Icon(mod.icon, contentDescription = mod.titleEn) },
+                                        label = { Text(if (lang == AppLanguage.AR) mod.titleAr else mod.titleEn, maxLines = 1) },
+                                        modifier = Modifier.testTag("admin_tab_${mod.id}")
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            when (selectedModule) {
+                                AdminModule.OVERVIEW -> AdminOverviewModule(state, visibleModules) { selectedModule = it }
+                                AdminModule.USERS -> AdminUsersModule(state, actions)
+                                AdminModule.GAMES -> AdminGamesModule(state, actions)
+                                AdminModule.GAME_SETTINGS -> AdminIndividualGameSettingsModule(state, actions)
+                                AdminModule.LUCK -> AdminLuckActivitiesModule(state, actions)
+                                AdminModule.ECONOMY -> AdminWalletEconomyModule(state, actions)
+                                AdminModule.PACKAGES -> AdminPackagesModule(state, actions)
+                                AdminModule.REFERRALS -> AdminReferralsModule(state, actions)
+                                AdminModule.REWARDS -> AdminRewardsModule(state, actions)
+                                AdminModule.PROMOS -> AdminPromosModule(state, actions)
+                                AdminModule.MEDIA -> AdminMediaLibraryModule(state, actions)
+                                AdminModule.CMS -> AdminHomepageCmsModule(state, actions)
+                                AdminModule.TRANSACTIONS -> AdminTransactionsModule(state)
+                                AdminModule.REPORTS -> AdminReportsModule(state, actions, onClearBackupPreview)
+                                AdminModule.SECURITY -> AdminSecurityModule(state, actions, onRevokeSession)
+                                AdminModule.AUDIT_LOGS -> AdminAuditLogsModule(state)
+                                AdminModule.ARSENAL -> AdminNextGenGearModule(state, actions)
+                                AdminModule.CHAT_MANAGEMENT -> AdminChatManagementModule(state, chatActions)
+                                AdminModule.CURRENCY_MIGRATION -> AdminCurrencyMigrationModule(state, actions)
+                                AdminModule.PLATFORM_SETTINGS -> AdminPlatformSettingsModule(state, actions)
+                            }
                         }
                     }
                 }

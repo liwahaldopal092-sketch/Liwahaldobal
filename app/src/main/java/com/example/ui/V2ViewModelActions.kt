@@ -13,7 +13,8 @@ class V2ViewModelActions(
     private val scope: CoroutineScope,
     private val stateProvider: () -> ClubUiState,
     private val statusBanner: MutableStateFlow<String?>,
-    private val backupPreview: MutableStateFlow<String?>
+    private val backupPreview: MutableStateFlow<String?>,
+    private val currencyPreviewRows: MutableStateFlow<List<CurrencyMigrationPreviewRow>> = MutableStateFlow(emptyList())
 ) {
     private fun token(): String = stateProvider().activeAdminSession?.token.orEmpty()
     private fun actorName(): String {
@@ -178,6 +179,97 @@ class V2ViewModelActions(
         }
     }
 
+    fun createAdminOperator(
+        username: String,
+        email: String,
+        phone: String,
+        password: String,
+        role: AdminRole,
+        permissions: Set<com.example.domain.security.AdminPermission>,
+        onSuccess: () -> Unit = {}
+    ) {
+        scope.launch {
+            val res = container.userRepository.createAdminAccount(token(), username, email, phone, password, role, permissions)
+            res.onSuccess {
+                statusBanner.value = if (isAr()) "تم إنشاء حساب المشرف: $username" else "Created administrator: $username"
+                onSuccess()
+            }.onFailure { err ->
+                statusBanner.value = err.message ?: "Action failed"
+            }
+        }
+    }
+
+    fun resetOperatorPassword(targetAdminId: String, targetUsername: String, newPassword: String, onSuccess: () -> Unit = {}) {
+        scope.launch {
+            val res = container.userRepository.resetAdminPassword(token(), targetAdminId, newPassword)
+            res.onSuccess {
+                statusBanner.value = if (isAr()) "تم تحديث كلمة مرور $targetUsername" else "Password updated for $targetUsername"
+                onSuccess()
+            }.onFailure { err ->
+                statusBanner.value = err.message ?: "Action failed"
+            }
+        }
+    }
+
+    fun changeMasterPassword(currentPassword: String, newPassword: String, onSuccess: () -> Unit = {}) {
+        scope.launch {
+            val res = container.userRepository.changeMasterAdminPassword(token(), currentPassword, newPassword)
+            res.onSuccess {
+                statusBanner.value = if (isAr())
+                    "تم تحديث كلمة مرور المدير الأعلى بنجاح"
+                else
+                    "Master Administrator password updated securely"
+                onSuccess()
+            }.onFailure { err ->
+                statusBanner.value = err.message ?: "Action failed"
+            }
+        }
+    }
+
+    fun updateOperatorPermissions(
+        targetAdminId: String,
+        targetUsername: String,
+        role: AdminRole,
+        permissions: Set<com.example.domain.security.AdminPermission>,
+        onSuccess: () -> Unit = {}
+    ) {
+        scope.launch {
+            val res = container.userRepository.updateAdminPermissions(token(), targetAdminId, role, permissions)
+            res.onSuccess {
+                statusBanner.value = if (isAr()) "تم تحديث صلاحيات $targetUsername" else "Updated permissions for $targetUsername"
+                onSuccess()
+            }.onFailure { err ->
+                statusBanner.value = err.message ?: "Action failed"
+            }
+        }
+    }
+
+    fun toggleOperatorActive(targetAdminId: String, targetUsername: String, active: Boolean) {
+        scope.launch {
+            val res = container.userRepository.setAdminAccountActive(token(), targetAdminId, active)
+            res.onSuccess {
+                statusBanner.value = if (isAr()) {
+                    if (active) "تم تفعيل حساب $targetUsername" else "تم تعطيل حساب $targetUsername"
+                } else {
+                    if (active) "Activated $targetUsername" else "Deactivated $targetUsername"
+                }
+            }.onFailure { err ->
+                statusBanner.value = err.message ?: "Action failed"
+            }
+        }
+    }
+
+    fun deleteAdminOperator(targetAdminId: String, targetUsername: String) {
+        scope.launch {
+            val res = container.userRepository.deleteAdminAccount(token(), targetAdminId)
+            res.onSuccess {
+                statusBanner.value = if (isAr()) "تم حذف حساب المشرف $targetUsername" else "Deleted administrator $targetUsername"
+            }.onFailure { err ->
+                statusBanner.value = err.message ?: "Action failed"
+            }
+        }
+    }
+
     fun updateReferralConfig(config: ReferralConfig) {
         scope.launch {
             val res = container.referralRepository.updateReferralConfig(token(), config)
@@ -260,6 +352,98 @@ class V2ViewModelActions(
         scope.launch {
             container.adminRepository.exportBackupJson(token())
                 .onSuccess { backupPreview.value = it }
+                .onFailure { statusBanner.value = it.message }
+        }
+    }
+
+    // --- V2.0 Dynamic UI, Theme Editor, Navigation Manager, CMS Publishing ---
+    fun saveTheme(config: ThemeEditorConfig, isPublish: Boolean) {
+        scope.launch {
+            val res = container.dynamicUiRepository.saveThemeConfig(token(), config, isPublish)
+            handleResult(
+                res,
+                if (isPublish) "تم نشر المظهر العام بنجاح" else "تم حفظ مسودة المظهر العام",
+                if (isPublish) "Global theme published live" else "Global theme draft saved",
+                "active_theme"
+            )
+        }
+    }
+
+    fun resetThemeDefaults() {
+        scope.launch {
+            val res = container.dynamicUiRepository.resetThemeDefaults(token())
+            handleResult(res, "تمت استعادة الهوية الافتراضية لـ 1V1 CLUB", "Restored 1V1 CLUB default theme", "active_theme")
+        }
+    }
+
+    fun upsertNavItem(item: NavItemConfig) {
+        scope.launch {
+            val res = container.dynamicUiRepository.upsertNavItem(token(), item)
+            handleResult(res, "تم تحديث شريط التنقل: ${item.labelAr}", "Updated navigation item: ${item.route}", item.route)
+        }
+    }
+
+    fun saveCmsDraft(summaryAr: String, summaryEn: String, notes: String) {
+        scope.launch {
+            val res = container.dynamicUiRepository.saveCmsDraft(token(), summaryAr, summaryEn, notes)
+            handleResult(res, "تم حفظ مسودة الواجهة", "Saved CMS draft", "cms_draft")
+        }
+    }
+
+    fun publishCmsNow(summaryAr: String, summaryEn: String, notes: String) {
+        scope.launch {
+            val res = container.dynamicUiRepository.publishCmsNow(token(), summaryAr, summaryEn, notes)
+            handleResult(res, "تم نشر الواجهة الرئيسية مباشرة", "Published Homepage CMS live", "cms_publish")
+        }
+    }
+
+    fun scheduleCmsVersion(versionId: String, delayHours: Int) {
+        scope.launch {
+            val scheduledAt = System.currentTimeMillis() + delayHours.coerceAtLeast(1) * 3_600_000L
+            val res = container.dynamicUiRepository.scheduleCmsVersion(token(), versionId, scheduledAt)
+            handleResult(res, "تمت جدولة نشر الإصدار خلال $delayHours ساعة", "Scheduled release in ${delayHours}h", versionId)
+        }
+    }
+
+    fun restoreCmsVersion(versionId: String) {
+        scope.launch {
+            val res = container.dynamicUiRepository.restoreCmsVersion(token(), versionId)
+            handleResult(res, "تمت استعادة ونشر الإصدار السابق", "Restored previous CMS version", versionId)
+        }
+    }
+
+    fun updatePlatformSettings(settings: PlatformSettings) {
+        scope.launch {
+            val res = container.dynamicUiRepository.updatePlatformSettings(token(), settings)
+            handleResult(res, "تم حفظ إعدادات المنصة العامة", "Updated global platform settings", "global_platform_settings")
+        }
+    }
+
+    // --- V2.0 Syrian Pound (SYP) Controlled Currency Migration ---
+    fun previewCurrencyMigration(conversionRate: Double) {
+        scope.launch {
+            container.currencyMigrationRepository.previewConversion(conversionRate)
+                .onSuccess { rows ->
+                    currencyPreviewRows.value = rows
+                    statusBanner.value = if (isAr())
+                        "تمت معاينة التحويل لـ ${rows.size} حساب بمعامل $conversionRate"
+                    else
+                        "Previewed conversion for ${rows.size} accounts (rate x$conversionRate)"
+                }
+                .onFailure { statusBanner.value = it.message }
+        }
+    }
+
+    fun executeCurrencyMigration(conversionRate: Double, notes: String) {
+        scope.launch {
+            container.currencyMigrationRepository.executeOneTimeMigration(token(), conversionRate, notes)
+                .onSuccess { rec ->
+                    currencyPreviewRows.value = emptyList()
+                    statusBanner.value = if (isAr())
+                        "تم اعتماد ترحيل ${rec.migratedAccountsCount} حساب إلى الليرة السورية"
+                    else
+                        "Migrated ${rec.migratedAccountsCount} accounts to SYP"
+                }
                 .onFailure { statusBanner.value = it.message }
         }
     }

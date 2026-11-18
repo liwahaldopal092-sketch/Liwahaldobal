@@ -18,48 +18,71 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.example.domain.model.ThemeEditorConfig
 import com.example.i18n.AppLanguage
 import com.example.i18n.ArabicStrings
 import com.example.i18n.EnglishStrings
 import com.example.i18n.LocalStrings
 
-val DarkColorScheme: ColorScheme = darkColorScheme(
-    primary = ElectricPurple, // #7665F5
-    onPrimary = PureWhite,
-    primaryContainer = ElectricPurpleContainer,
-    onPrimaryContainer = PureWhite,
-    secondary = ElectricBlue, // #35A9FF
-    onSecondary = DarkGraphite,
-    secondaryContainer = ElectricBlueContainer,
-    onSecondaryContainer = PureWhite,
-    tertiary = ElectricCyan,
-    onTertiary = DarkGraphite,
-    tertiaryContainer = Color(0xFF103744),
-    onTertiaryContainer = PureWhite,
-    background = DarkGraphite, // #1A1A1A
-    onBackground = PureWhite,
-    surface = DeepNavy, // #22252C
-    onSurface = PureWhite,
-    surfaceVariant = ElevatedNavyCard,
-    onSurfaceVariant = SoftSilver,
-    surfaceDim = DarkGraphite,
-    surfaceBright = GlassNavyOverlay,
-    surfaceContainerLowest = DarkGraphite,
-    surfaceContainerLow = DeepNavyLow,
-    surfaceContainer = DeepNavy,
-    surfaceContainerHigh = ElevatedNavyCard,
-    surfaceContainerHighest = DeepNavyHighest,
-    inverseSurface = PureWhite,
-    inverseOnSurface = DarkGraphite,
-    inversePrimary = ElectricPurpleGlow,
-    outline = GlassBorder,
-    outlineVariant = SubtleDivider,
-    scrim = Color(0xCC0D0E12),
-    error = CrimsonAlert,
-    onError = PureWhite,
-    errorContainer = Color(0xFF4C1419),
-    onErrorContainer = Color(0xFFFFDAD6)
-)
+fun parseThemeHexOrDefault(hex: String, fallback: Color): Color {
+    return try {
+        val clean = hex.trim().removePrefix("#")
+        when (clean.length) {
+            6 -> Color(("FF$clean").toLong(16))
+            8 -> Color(clean.toLong(16))
+            else -> fallback
+        }
+    } catch (_: Exception) {
+        fallback
+    }
+}
+
+fun buildDynamicDarkColorScheme(config: ThemeEditorConfig): ColorScheme {
+    val primary = parseThemeHexOrDefault(config.primaryHex, ElectricPurple)
+    val secondary = parseThemeHexOrDefault(config.secondaryHex, ElectricBlue)
+    val tertiary = parseThemeHexOrDefault(config.accentCyanHex, ElectricCyan)
+    val bg = parseThemeHexOrDefault(config.backgroundHex, DarkGraphite)
+    val surf = parseThemeHexOrDefault(config.surfaceHex, DeepNavy)
+    return darkColorScheme(
+        primary = primary,
+        onPrimary = PureWhite,
+        primaryContainer = ElectricPurpleContainer,
+        onPrimaryContainer = PureWhite,
+        secondary = secondary,
+        onSecondary = bg,
+        secondaryContainer = ElectricBlueContainer,
+        onSecondaryContainer = PureWhite,
+        tertiary = tertiary,
+        onTertiary = bg,
+        tertiaryContainer = Color(0xFF103744),
+        onTertiaryContainer = PureWhite,
+        background = bg,
+        onBackground = PureWhite,
+        surface = surf,
+        onSurface = PureWhite,
+        surfaceVariant = ElevatedNavyCard,
+        onSurfaceVariant = SoftSilver,
+        surfaceDim = bg,
+        surfaceBright = GlassNavyOverlay,
+        surfaceContainerLowest = bg,
+        surfaceContainerLow = DeepNavyLow,
+        surfaceContainer = surf,
+        surfaceContainerHigh = ElevatedNavyCard,
+        surfaceContainerHighest = DeepNavyHighest,
+        inverseSurface = PureWhite,
+        inverseOnSurface = bg,
+        inversePrimary = ElectricPurpleGlow,
+        outline = GlassBorder,
+        outlineVariant = SubtleDivider,
+        scrim = Color(0xCC0D0E12),
+        error = CrimsonAlert,
+        onError = PureWhite,
+        errorContainer = Color(0xFF4C1419),
+        onErrorContainer = Color(0xFFFFDAD6)
+    )
+}
+
+val DarkColorScheme: ColorScheme = buildDynamicDarkColorScheme(ThemeEditorConfig())
 
 val EsportsDarkColorScheme: ColorScheme = DarkColorScheme
 
@@ -92,11 +115,26 @@ val EsportsShapes = Shapes(
 @Composable
 fun OneVOneClubTheme(
     language: AppLanguage = AppLanguage.AR,
+    themeConfig: ThemeEditorConfig = ThemeEditorConfig(),
     content: @Composable () -> Unit
 ) {
     val layoutDirection = if (language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
     val strings = if (language == AppLanguage.AR) ArabicStrings else EnglishStrings
     val view = LocalView.current
+
+    val dynamicColors = buildDynamicDarkColorScheme(themeConfig)
+    val baseRadius = themeConfig.cardCornerRadiusDp.coerceIn(8, 28)
+    val dynamicShapes = Shapes(
+        extraSmall = RoundedCornerShape((baseRadius - 8).coerceAtLeast(4).dp),
+        small = RoundedCornerShape((baseRadius - 4).coerceAtLeast(6).dp),
+        medium = RoundedCornerShape(baseRadius.dp),
+        large = RoundedCornerShape((baseRadius + 4).dp),
+        extraLarge = RoundedCornerShape((baseRadius + 10).dp)
+    )
+    val ext = EsportsExtendedColors(
+        brandGradient = Brush.horizontalGradient(listOf(dynamicColors.primary, dynamicColors.secondary)),
+        surfaceGradient = Brush.verticalGradient(listOf(dynamicColors.background, dynamicColors.surface, dynamicColors.background))
+    )
 
     if (!view.isInEditMode) {
         SideEffect {
@@ -112,12 +150,12 @@ fun OneVOneClubTheme(
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,
         LocalStrings provides strings,
-        LocalEsportsColors provides EsportsExtendedColors()
+        LocalEsportsColors provides ext
     ) {
         MaterialTheme(
-            colorScheme = DarkColorScheme,
+            colorScheme = dynamicColors,
             typography = OneVOneTypography,
-            shapes = EsportsShapes,
+            shapes = dynamicShapes,
             content = content
         )
     }

@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.MissionType
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
@@ -67,7 +68,7 @@ fun RewardsHubScreen(
                 ) {
                     Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp), tint = ElectricCyan)
                     Spacer(Modifier.width(6.dp))
-                    Text("${state.wallet.currentPoints} ${s.pointsLabel}", color = ElectricCyan)
+                    Text(SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang), color = ElectricCyan)
                 }
             }
         }
@@ -81,7 +82,7 @@ fun RewardsHubScreen(
                             Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = AmberGold)
                             Text(s.dailyLoginReward, style = MaterialTheme.typography.titleMedium, color = PureWhite)
                         }
-                        Text("+${state.economyConfig.dailyLoginPoints} ${s.pointsLabel} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = AmberGold)
+                        Text("+${SypCurrencyFormatter.formatSyp(state.economyConfig.dailyLoginPoints, lang)} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = AmberGold)
                     }
                     Button(
                         onClick = onClaimDailyLogin,
@@ -101,7 +102,7 @@ fun RewardsHubScreen(
                         Column {
                             Text(v2.referralProgramTitle, style = MaterialTheme.typography.titleSmall, color = PureWhite)
                             Text(
-                                text = "+${state.referralConfig.referrerRewardPoints} / +${state.referralConfig.inviteeWelcomePoints} ${s.pointsLabel}",
+                                text = "+${SypCurrencyFormatter.formatSyp(state.referralConfig.referrerRewardPoints, lang)} / +${SypCurrencyFormatter.formatSyp(state.referralConfig.inviteeWelcomePoints, lang)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ElectricCyan
                             )
@@ -137,7 +138,7 @@ fun RewardsHubScreen(
                             trackColor = SubtleDivider
                         )
                         Text(
-                            text = "${m.progress}/${m.target} • +${m.rewardPoints} ${s.pointsLabel} • +${m.rewardXp} XP",
+                            text = "${m.progress}/${m.target} • +${SypCurrencyFormatter.formatSyp(m.rewardPoints, lang)} • +${m.rewardXp} XP",
                             style = MaterialTheme.typography.labelSmall,
                             color = ElectricCyan
                         )

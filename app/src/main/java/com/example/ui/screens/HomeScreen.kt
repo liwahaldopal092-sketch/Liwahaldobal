@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.SeedDataV2
 import com.example.domain.economy.CompetitionEconomy
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
@@ -161,7 +162,7 @@ fun HomeScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(s.dailyLoginReward, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                                    Text("+${state.economyConfig.dailyLoginPoints} ${s.pointsLabel} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = AmberGold)
+                                    Text("+${SypCurrencyFormatter.formatSyp(state.economyConfig.dailyLoginPoints, lang)} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = AmberGold)
                                 }
                                 Button(
                                     onClick = onClaimDailyLogin,
@@ -226,7 +227,7 @@ fun HomeScreen(
                                     Text(if (lang == AppLanguage.AR) game.subtitleAr else game.subtitleEn, style = MaterialTheme.typography.bodySmall, color = ElectricBlue, maxLines = 1)
                                     Spacer(Modifier.height(8.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        StatusBadge("${game.entryFeeDemo} ${s.pointsLabel}", ElectricPurpleGlow)
+                                        StatusBadge(SypCurrencyFormatter.formatSyp(game.entryFeeDemo, lang), ElectricPurpleGlow)
                                         Text(s.playNow, style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
                                     }
                                 }
@@ -331,7 +332,7 @@ fun HomeScreen(
                                                 Text("$gameTitle • vs ${m.opponentName}", style = MaterialTheme.typography.titleSmall, color = PureWhite)
                                                 Text("${m.playerScore} - ${m.opponentScore} • ${if (m.opponentIsBot) s.aiBotBadge else "1V1"}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
                                             }
-                                            StatusBadge(if (m.won) "+${m.winnerReward} ${s.pointsLabel}" else if (m.draw) "DRAW" else "-${m.entryFeePerPlayer}", if (m.won) EmeraldWin else if (m.draw) ElectricBlue else CrimsonAlert)
+                                            StatusBadge(if (m.won) "+${SypCurrencyFormatter.formatSyp(m.winnerReward, lang)}" else if (m.draw) "DRAW" else "-${SypCurrencyFormatter.formatSyp(m.entryFeePerPlayer, lang)}", if (m.won) EmeraldWin else if (m.draw) ElectricBlue else CrimsonAlert)
                                         }
                                     }
                                 }
@@ -367,7 +368,7 @@ fun HomeScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
                                 Text(secTitle, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                Text("${state.wallet.currentPoints} ${s.pointsLabel}", style = MaterialTheme.typography.titleLarge, color = EmeraldWin)
+                                Text(SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang), style = MaterialTheme.typography.titleLarge, color = EmeraldWin)
                             }
                             Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = EmeraldWin)
                         }
@@ -546,7 +547,7 @@ fun HomeProfileSummaryHeader(
                 ) {
                     Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = AmberGold, modifier = Modifier.size(16.dp))
-                        Text("$points ${s.pointsLabel}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text(SypCurrencyFormatter.formatSyp(points, language), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 Surface(

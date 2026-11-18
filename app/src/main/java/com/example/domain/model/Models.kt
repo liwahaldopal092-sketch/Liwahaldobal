@@ -8,7 +8,9 @@ enum class GameId(val code: String) {
     NUMBER_DRAW("number_draw"),
     SCRATCHY("scratchy"),
     SPIN_WHEEL("spin_wheel"),
-    LUCKY_777("lucky_777");
+    LUCKY_777("lucky_777"),
+    BILLIARDS("billiards_challenge"),
+    COLOR_CLASH("color_clash");
 
     companion object {
         fun fromCode(code: String): GameId = entries.firstOrNull { it.code == code } ?: BRAIN_DUEL
@@ -53,9 +55,9 @@ enum class AccountStatus(val titleAr: String, val titleEn: String) {
 }
 
 enum class PointCategory(val titleAr: String, val titleEn: String) {
-    PURCHASED("نقاط مشتراة (اختبارية)", "Purchased (Test)"),
-    PROMO("نقاط ترويجية مجانية", "Free Promotional"),
-    COMPETITION("نقاط المنافسات والمكافآت", "Competition & Rewards")
+    PURCHASED("رصيد مشحون / مقتنيات (ل.س)", "Purchased Credits (SYP)"),
+    PROMO("رصيد ترويجي ومكافآت (ل.س)", "Promotional Credits (SYP)"),
+    COMPETITION("أرباح المنافسات والبطولات (ل.س)", "Competition & Rewards (SYP)")
 }
 
 enum class BotDifficulty(val labelAr: String, val labelEn: String, val ratingBase: Int) {
@@ -111,7 +113,9 @@ data class PlayerAccount(
     val passwordSalt: String = "",
     val recoveryKeyHash: String = "",
     val createdAt: Long = 0L,
-    val lastLoginAt: Long = 0L
+    val lastLoginAt: Long = 0L,
+    val isPrimarySuperAdmin: Boolean = false,
+    val customPermissions: Set<com.example.domain.security.AdminPermission>? = null
 )
 
 data class GameCatalogItem(
@@ -253,7 +257,10 @@ enum class TxType {
     TOURNAMENT_PRIZE_PAYOUT,
     UPGRADE_PURCHASE,
     ADMIN_ADJUSTMENT,
-    SHAM_CASH_REQUEST
+    SHAM_CASH_REQUEST,
+    DEPOSIT,
+    REFUND,
+    PROMO_CREDIT
 }
 
 data class WalletTransaction(

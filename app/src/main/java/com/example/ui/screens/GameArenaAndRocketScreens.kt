@@ -24,6 +24,8 @@ import com.example.ui.ClubUiState
 import com.example.ui.MatchSetup
 import com.example.ui.components.*
 import com.example.ui.games.*
+import com.example.ui.games3d.Combat3dSceneMappers
+import com.example.ui.games3d.Gl3dViewport
 import com.example.ui.theme.*
 import kotlinx.coroutines.isActive
 
@@ -54,6 +56,8 @@ fun GameArenaFightScreen(
     var showCustomizer by remember { mutableStateOf(false) }
     var fighterStyle by remember { mutableStateOf(CyberFighterStyle.BLADEMASTER) }
     var stage by remember { mutableStateOf(ArenaStageTheme.NEON_COLOSSEUM) }
+    var camYaw by remember { mutableFloatStateOf(0f) }
+    var camPitch by remember { mutableFloatStateOf(26f) }
     var sessionKey by remember { mutableIntStateOf(0) }
 
     // Landscape only inside Combat Arena gameplay; Portrait inside Weapons/Armor Armory
@@ -129,10 +133,20 @@ fun GameArenaFightScreen(
             .background(ObsidianGraphite)
             .testTag("arena_landscape_arena")
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            frameCounter
-            drawArenaFightWorld(world, stats, fighterStyle, stage, state.graphicsQuality, fx)
+        val scene3d = remember(frameCounter, fighterStyle, stage, state.graphicsQuality) {
+            Combat3dSceneMappers.mapArenaFightTo3d(world, stats, fighterStyle, stage, state.graphicsQuality, fx)
         }
+        Gl3dViewport(
+            scene = scene3d,
+            cameraYawDeg = camYaw,
+            cameraPitchDeg = camPitch,
+            onCameraOrbit = { dy, dp ->
+                camYaw = (camYaw + dy).coerceIn(-65f, 65f)
+                camPitch = (camPitch + dp).coerceIn(14f, 60f)
+            },
+            modifier = Modifier.fillMaxSize(),
+            testTag = "arena_3d_gl_viewport"
+        )
 
         // Top Translucent Fighter HUD
         Row(

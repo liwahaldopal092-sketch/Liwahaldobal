@@ -24,15 +24,43 @@ class AdminAuthorizationGuard(private val db: OneVOneDatabase) {
             throw SecurityException("Admin session unauthorized or expired")
         }
         val actor = db.playerDao().getPlayerById(session.userId)?.toDomain()
-        if (actor == null || actor.accountStatus != AccountStatus.ACTIVE || actor.adminRole != session.adminRole) {
+        if (actor == null || actor.accountStatus != AccountStatus.ACTIVE || actor.isSuspended || actor.adminRole != session.adminRole) {
             logUnauthorized(session.userId, "Account role mismatch or suspended during $permission")
             throw SecurityException("Operator account is suspended or lacks role ${session.adminRole}")
         }
-        if (!AdminPermissionMatrix.hasPermission(session.adminRole, permission)) {
-            logUnauthorized(actor.username, "Role ${session.adminRole} lacks permission $permission")
+        if (!AdminPermissionMatrix.hasEffectivePermission(actor, permission)) {
+            logUnauthorized(actor.username, "Operator ${actor.username} (${session.adminRole}) lacks permission $permission")
             throw SecurityException("Permission denied: ${permission.titleEn}")
         }
         return session
+    }
+
+    suspend fun requirePrimarySuperAdmin(adminToken: String): Pair<UserSession, PlayerAccount> {
+        val session = requirePermission(adminToken, AdminPermission.MANAGE_SECURITY)
+        val actor = db.playerDao().getPlayerById(session.userId)?.toDomain()
+            ?: throw SecurityException("Primary Super Admin account not found")
+        if (!actor.isPrimarySuperAdmin || actor.adminRole != AdminRole.SUPER_ADMIN || session.adminRole != AdminRole.SUPER_ADMIN) {
+            logUnauthorized(actor.username, "Non-primary operator attempted Super Admin exclusive operation")
+            throw SecurityException("Action restricted exclusively to Primary Super Admin")
+        }
+        return session to actor
+    }
+
+    suspend fun logSecurityCritical(actorId: String, actorName: String, type: String, ar: String, en: String) {
+        db.adminDao().insertSecurityEvent(
+            SecurityEventEntity.fromDomain(
+                SecurityEvent(
+                    id = "sec_${UUID.randomUUID().toString().take(8)}",
+                    actorUserId = actorId,
+                    actorUsername = actorName,
+                    eventType = type,
+                    severity = "CRITICAL",
+                    detailsAr = ar,
+                    detailsEn = en,
+                    timestamp = System.currentTimeMillis()
+                )
+            )
+        )
     }
 
     private suspend fun logUnauthorized(actor: String, detail: String) {
@@ -289,6 +317,15 @@ class LocalAuthRepository(
             ?: db.playerDao().findByUsername(clean)
             ?: return Result.failure(IllegalArgumentException("Account not found"))
 
+        if (entity.adminRoleName != AdminRole.NONE.name && !entity.isPrimarySuperAdmin) {
+            logSecurity(
+                entity.id, entity.username, "ADMIN_SELF_RECOVERY_BLOCKED", "WARN",
+                "منع إعادة تعيين كلمة مرور المشرف ذاتياً: المدير الأعلى فقط يملك الصلاحية",
+                "Blocked admin self-recovery: only Primary Super Admin can reset admin passwords"
+            )
+            return Result.failure(SecurityException("Only the Super Admin can reset administrator passwords"))
+        }
+
         val keyHash = PasswordHasher.sha256Hex(recoveryKey.trim().uppercase())
         if (keyHash != entity.recoveryKeyHash) {
             logSecurity(entity.id, entity.username, "PASSWORD_RECOVERY_FAILED", "WARN", "فشل استعادة كلمة المرور بمفتاح غير صالح", "Invalid recovery key during password reset")
@@ -305,6 +342,9 @@ class LocalAuthRepository(
     override suspend fun changePassword(userId: String, currentPassword: String, newPassword: String): Result<Unit> {
         InputValidators.validatePassword(newPassword).onFailure { return Result.failure(it) }
         val entity = db.playerDao().getPlayerById(userId) ?: return Result.failure(IllegalArgumentException("User not found"))
+        if (entity.adminRoleName != AdminRole.NONE.name && !entity.isPrimarySuperAdmin) {
+            return Result.failure(SecurityException("Only the Super Admin can change administrator passwords"))
+        }
         if (!PasswordHasher.verifyPassword(currentPassword, entity.passwordSalt, entity.passwordHash)) {
             return Result.failure(IllegalArgumentException("Current password is incorrect"))
         }
@@ -344,12 +384,17 @@ class LocalAuthRepository(
             logSecurity(operator.id, operator.username, "PLAYER_ESCALATION_BLOCKED", "CRITICAL", "منع حساب لاعب عادي من دخول لوحة الإدارة: ${operator.username}", "Blocked non-admin player ${operator.username} from admin portal")
             return Result.failure(SecurityException("Normal player accounts cannot access administrative portal"))
         }
+        if (requestedRole == AdminRole.SUPER_ADMIN && !operator.isPrimarySuperAdmin) {
+            logSecurity(operator.id, operator.username, "SUPER_ADMIN_IMPERSONATION_BLOCKED", "CRITICAL", "منع محاولة انتحال صلاحية المدير الأعلى: ${operator.username}", "Blocked Super Admin login by non-primary operator ${operator.username}")
+            return Result.failure(SecurityException("Only the Primary Super Admin can open Super Admin sessions"))
+        }
         val roleRank = mapOf(AdminRole.NONE to 0, AdminRole.MANAGER to 1, AdminRole.ADMIN to 2, AdminRole.SUPER_ADMIN to 3)
         if ((roleRank[operator.adminRole] ?: 0) < (roleRank[requestedRole] ?: 0)) {
-            logSecurity(operator.id, operator.username, "ADMIN_ROLE_ESCALATION_BLOCKED", "WARN", "دور المشرف غير كافٍ للدور المطلوب", "Operator role insufficient for $requestedRole")
+            logSecurity(operator.id, operator.username, "ADMIN_ROLE_ESCALATION_BLOCKED", "CRITICAL", "دور المشرف غير كافٍ للدور المطلوب: ${operator.username}", "Operator role insufficient for $requestedRole")
             return Result.failure(SecurityException("Operator lacks clearance for $requestedRole"))
         }
         if (operator.accountStatus != AccountStatus.ACTIVE || operator.isSuspended) {
+            logSecurity(operator.id, operator.username, "SUSPENDED_ADMIN_LOGIN_BLOCKED", "WARN", "رفض دخول حساب إداري معلق: ${operator.username}", "Suspended admin login blocked: ${operator.username}")
             return Result.failure(SecurityException("Operator account is suspended"))
         }
         if (!PasswordHasher.verifyPassword(password, operator.passwordSalt, operator.passwordHash)) {
@@ -477,15 +522,369 @@ class LocalUserRepository(
         setPlayerAccountStatus(adminToken, playerId, if (suspended) AccountStatus.SUSPENDED else AccountStatus.ACTIVE)
 
     override suspend fun setPlayerAccountStatus(adminToken: String, playerId: String, status: AccountStatus): Result<Unit> = runCatching {
-        guard.requirePermission(adminToken, AdminPermission.MANAGE_USERS)
+        val session = guard.requirePermission(adminToken, AdminPermission.MANAGE_USERS)
         val p = db.playerDao().getPlayerById(playerId) ?: throw IllegalArgumentException("Player not found")
+        if (p.isPrimarySuperAdmin || p.adminRoleName == AdminRole.SUPER_ADMIN.name) {
+            guard.logSecurityCritical(
+                session.userId, p.username, "PRIMARY_SUPER_ADMIN_PROTECTED",
+                "تم رفض محاولة تعديل حالة حساب المدير الأعلى المحمي",
+                "Blocked status modification attempt against protected Primary Super Admin"
+            )
+            throw SecurityException("Primary Super Admin account is permanently protected from modification")
+        }
+        if (p.adminRoleName != AdminRole.NONE.name && session.adminRole != AdminRole.SUPER_ADMIN) {
+            guard.logSecurityCritical(
+                session.userId, p.username, "ADMIN_ACCOUNT_MOD_BLOCKED",
+                "فقط المدير الأعلى يمكنه تعديل حالة حسابات المشرفين",
+                "Only Primary Super Admin can suspend or activate administrator accounts"
+            )
+            throw SecurityException("Only Primary Super Admin can modify administrator status")
+        }
         db.playerDao().upsert(p.copy(accountStatusName = status.name, isSuspended = status != AccountStatus.ACTIVE))
+        if (status != AccountStatus.ACTIVE) {
+            db.sessionDao().revokeSessionsForUser(playerId)
+        }
     }
 
     override suspend fun assignAdminRole(adminToken: String, playerId: String, newRole: AdminRole): Result<Unit> = runCatching {
-        guard.requirePermission(adminToken, AdminPermission.MANAGE_SECURITY)
+        val (_, actor) = guard.requirePrimarySuperAdmin(adminToken)
+        if (newRole == AdminRole.SUPER_ADMIN) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "SUPER_ADMIN_CREATION_BLOCKED",
+                "ممنوع إنشاء أو ترقية أي حساب إلى دور المدير الأعلى",
+                "Prohibited: no administrator can promote or create another Super Admin"
+            )
+            throw SecurityException("Creating or promoting another Super Admin is prohibited")
+        }
         val p = db.playerDao().getPlayerById(playerId) ?: throw IllegalArgumentException("User not found")
-        db.playerDao().upsert(p.copy(adminRoleName = newRole.name))
+        if (p.isPrimarySuperAdmin) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "PRIMARY_SUPER_ADMIN_PROTECTED",
+                "الحساب الرئيسي للمدير الأعلى محمي دائماً من التعديل",
+                "Primary Super Admin account cannot be demoted or modified"
+            )
+            throw SecurityException("Primary Super Admin account cannot be modified")
+        }
+        val defaultPerms = AdminPermissionMatrix.permissionsFor(newRole) - AdminPermissionMatrix.superAdminExclusivePermissions
+        db.playerDao().upsert(
+            p.copy(
+                adminRoleName = newRole.name,
+                customPermissionsCsv = if (newRole == AdminRole.NONE) null else AdminPermissionMatrix.serializePermissions(defaultPerms)
+            )
+        )
+        if (newRole == AdminRole.NONE) {
+            db.sessionDao().revokeSessionsForUser(playerId)
+        }
+        logAuditAndSecurity(
+            actor = actor,
+            targetId = p.id,
+            actionAr = "تغيير دور ${p.username} إلى ${newRole.titleAr}",
+            actionEn = "Updated ${p.username} role to ${newRole.titleEn}",
+            eventType = "ADMIN_ROLE_UPDATED",
+            beforeSummary = p.adminRoleName,
+            afterSummary = newRole.name
+        )
+    }
+
+    override suspend fun createAdminAccount(
+        adminToken: String,
+        username: String,
+        email: String,
+        phone: String,
+        initialPassword: String,
+        role: AdminRole,
+        permissions: Set<AdminPermission>
+    ): Result<PlayerAccount> = runCatching {
+        val (_, actor) = guard.requirePrimarySuperAdmin(adminToken)
+        if (role == AdminRole.SUPER_ADMIN || role == AdminRole.NONE) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "SUPER_ADMIN_CREATION_BLOCKED",
+                "رفض إنشاء حساب بدور غير مسموح: ${role.name}",
+                "Blocked admin account creation with disallowed role ${role.name}"
+            )
+            throw SecurityException("Super Admin can only create ADMIN or MANAGER accounts")
+        }
+        val cleanName = username.trim()
+        val cleanEmail = email.trim().lowercase()
+        val cleanPhone = phone.trim().replace(" ", "")
+        if (cleanName.length < 3) throw IllegalArgumentException("Username must be at least 3 characters")
+        if (cleanEmail.isNotBlank() && !InputValidators.isValidEmail(cleanEmail)) {
+            throw IllegalArgumentException("Invalid email format")
+        }
+        if (cleanPhone.isNotBlank() && !InputValidators.isValidPhone(cleanPhone)) {
+            throw IllegalArgumentException("Invalid phone number format")
+        }
+        InputValidators.validatePassword(initialPassword).getOrThrow()
+        if (db.playerDao().findByUsername(cleanName) != null) {
+            throw IllegalStateException("Username already exists")
+        }
+        if (cleanEmail.isNotBlank() && db.playerDao().findByEmail(cleanEmail) != null) {
+            throw IllegalStateException("Email already registered")
+        }
+        if (cleanPhone.isNotBlank() && db.playerDao().findByPhone(cleanPhone) != null) {
+            throw IllegalStateException("Phone already registered")
+        }
+
+        val salt = PasswordHasher.generateSaltHex()
+        val hash = PasswordHasher.hashPassword(initialPassword, salt)
+        val recHash = PasswordHasher.sha256Hex(PasswordHasher.generateRecoveryKey())
+        val sanitizedPerms = permissions - AdminPermissionMatrix.superAdminExclusivePermissions
+        val now = System.currentTimeMillis()
+        val newAdmin = PlayerAccount(
+            id = "adm_${UUID.randomUUID().toString().take(8)}",
+            username = cleanName,
+            displayNameAr = cleanName,
+            displayNameEn = cleanName,
+            avatarTag = cleanName.take(2).uppercase(),
+            level = 30,
+            xp = 8000,
+            eloRating = 1800,
+            wins = 0,
+            losses = 0,
+            winStreak = 0,
+            lossStreak = 0,
+            isCurrentUser = false,
+            isDemoAccount = false,
+            isBot = false,
+            isSuspended = false,
+            adminRole = role,
+            badges = listOf(role.titleEn),
+            favoriteGame = GameId.BRAIN_DUEL,
+            email = cleanEmail,
+            phone = cleanPhone,
+            accountStatus = AccountStatus.ACTIVE,
+            referralCode = ReferralCodeGenerator.generate(cleanName),
+            passwordHash = hash,
+            passwordSalt = salt,
+            recoveryKeyHash = recHash,
+            createdAt = now,
+            lastLoginAt = 0L,
+            isPrimarySuperAdmin = false,
+            customPermissions = sanitizedPerms
+        )
+        db.playerDao().upsert(PlayerEntity.fromDomain(newAdmin))
+        logAuditAndSecurity(
+            actor = actor,
+            targetId = newAdmin.id,
+            actionAr = "إنشاء حساب مشرف جديد: $cleanName (${role.titleAr})",
+            actionEn = "Created administrator account: $cleanName (${role.titleEn})",
+            eventType = "ADMIN_ACCOUNT_CREATED",
+            beforeSummary = "NONE",
+            afterSummary = "${role.name} [${sanitizedPerms.size} perms]"
+        )
+        newAdmin
+    }
+
+    override suspend fun resetAdminPassword(adminToken: String, targetAdminId: String, newPassword: String): Result<Unit> = runCatching {
+        val (_, actor) = guard.requirePrimarySuperAdmin(adminToken)
+        InputValidators.validatePassword(newPassword).getOrThrow()
+        val target = db.playerDao().getPlayerById(targetAdminId)
+            ?: throw IllegalArgumentException("Administrator account not found")
+        if (target.adminRoleName == AdminRole.NONE.name) {
+            throw IllegalArgumentException("Target account is not an administrator")
+        }
+        if (target.isPrimarySuperAdmin && target.id != actor.id) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "PRIMARY_SUPER_ADMIN_PROTECTED",
+                "منع تغيير كلمة مرور المدير الأعلى الرئيسي من حساب آخر",
+                "Blocked password reset attempt on Primary Super Admin"
+            )
+            throw SecurityException("Primary Super Admin password is protected")
+        }
+        val newSalt = PasswordHasher.generateSaltHex()
+        val newHash = PasswordHasher.hashPassword(newPassword, newSalt)
+        db.playerDao().upsert(target.copy(passwordSalt = newSalt, passwordHash = newHash))
+        if (!target.isPrimarySuperAdmin) {
+            db.sessionDao().revokeSessionsForUser(target.id)
+        }
+        logAuditAndSecurity(
+            actor = actor,
+            targetId = target.id,
+            actionAr = "إعادة تعيين كلمة مرور المشرف ${target.username} (مشفرة)",
+            actionEn = "Reset password for administrator ${target.username} (hashed)",
+            eventType = "ADMIN_PASSWORD_RESET",
+            beforeSummary = "redacted",
+            afterSummary = "salted_pbkdf2_rotated"
+        )
+    }
+
+    override suspend fun changeMasterAdminPassword(
+        adminToken: String,
+        currentPassword: String,
+        newPassword: String
+    ): Result<Unit> = runCatching {
+        val (_, actor) = guard.requirePrimarySuperAdmin(adminToken)
+        if (currentPassword.isBlank()) {
+            throw IllegalArgumentException("Current Master password is required")
+        }
+        val actorEntity = db.playerDao().getPlayerById(actor.id)
+            ?: throw IllegalStateException("Primary Super Admin account not found")
+        if (!PasswordHasher.verifyPassword(currentPassword, actorEntity.passwordSalt, actorEntity.passwordHash)) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "MASTER_PASSWORD_CHANGE_BAD_CURRENT",
+                "فشل تغيير كلمة مرور المدير الأعلى: كلمة المرور الحالية غير صحيحة",
+                "Failed Master Admin password change: incorrect current password"
+            )
+            throw SecurityException("Current Master password is incorrect")
+        }
+        InputValidators.validatePassword(newPassword).getOrThrow()
+        val newSalt = PasswordHasher.generateSaltHex()
+        val newHash = PasswordHasher.hashPassword(newPassword, newSalt)
+        db.playerDao().upsert(actorEntity.copy(passwordSalt = newSalt, passwordHash = newHash))
+        logAuditAndSecurity(
+            actor = actor,
+            targetId = actor.id,
+            actionAr = "تحديث كلمة مرور المدير الأعلى الرئيسي (تشفير PBKDF2)",
+            actionEn = "Updated Primary Master Admin password (salted PBKDF2 rotated)",
+            eventType = "MASTER_ADMIN_PASSWORD_CHANGED",
+            beforeSummary = "redacted",
+            afterSummary = "salted_pbkdf2_rotated"
+        )
+    }
+
+    override suspend fun updateAdminPermissions(
+        adminToken: String,
+        targetAdminId: String,
+        role: AdminRole,
+        permissions: Set<AdminPermission>
+    ): Result<Unit> = runCatching {
+        val (_, actor) = guard.requirePrimarySuperAdmin(adminToken)
+        if (role == AdminRole.SUPER_ADMIN) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "SUPER_ADMIN_PROMOTION_BLOCKED",
+                "ممنوع الترقية إلى دور المدير الأعلى",
+                "Blocked privilege escalation to SUPER_ADMIN"
+            )
+            throw SecurityException("No administrator can be promoted to Super Admin")
+        }
+        val target = db.playerDao().getPlayerById(targetAdminId)
+            ?: throw IllegalArgumentException("Administrator account not found")
+        if (target.isPrimarySuperAdmin) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "PRIMARY_SUPER_ADMIN_PROTECTED",
+                "منع تعديل صلاحيات المدير الأعلى الرئيسي",
+                "Blocked permission alteration on Primary Super Admin"
+            )
+            throw SecurityException("Primary Super Admin permissions are permanently protected")
+        }
+        val sanitized = if (role == AdminRole.NONE) emptySet() else (permissions - AdminPermissionMatrix.superAdminExclusivePermissions)
+        val beforePerms = target.customPermissionsCsv ?: "ROLE_DEFAULT(${target.adminRoleName})"
+        val afterCsv = if (role == AdminRole.NONE) null else AdminPermissionMatrix.serializePermissions(sanitized)
+        db.playerDao().upsert(
+            target.copy(
+                adminRoleName = role.name,
+                customPermissionsCsv = afterCsv
+            )
+        )
+        if (role == AdminRole.NONE) {
+            db.sessionDao().revokeSessionsForUser(target.id)
+        }
+        logAuditAndSecurity(
+            actor = actor,
+            targetId = target.id,
+            actionAr = "تحديث صلاحيات المشرف ${target.username} (${sanitized.size} صلاحية)",
+            actionEn = "Updated permissions for ${target.username} (${role.name}: ${sanitized.size} sections)",
+            eventType = "ADMIN_PERMISSIONS_UPDATED",
+            beforeSummary = beforePerms,
+            afterSummary = "${role.name}:${afterCsv.orEmpty()}"
+        )
+    }
+
+    override suspend fun setAdminAccountActive(adminToken: String, targetAdminId: String, active: Boolean): Result<Unit> = runCatching {
+        val (_, actor) = guard.requirePrimarySuperAdmin(adminToken)
+        val target = db.playerDao().getPlayerById(targetAdminId)
+            ?: throw IllegalArgumentException("Administrator account not found")
+        if (target.isPrimarySuperAdmin) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "PRIMARY_SUPER_ADMIN_PROTECTED",
+                "منع تعطيل حساب المدير الأعلى الرئيسي",
+                "Blocked deactivation attempt on Primary Super Admin"
+            )
+            throw SecurityException("Primary Super Admin cannot be deactivated")
+        }
+        val nextStatus = if (active) AccountStatus.ACTIVE else AccountStatus.SUSPENDED
+        db.playerDao().upsert(target.copy(accountStatusName = nextStatus.name, isSuspended = !active))
+        if (!active) {
+            db.sessionDao().revokeSessionsForUser(target.id)
+        }
+        logAuditAndSecurity(
+            actor = actor,
+            targetId = target.id,
+            actionAr = if (active) "تفعيل حساب المشرف ${target.username}" else "تعطيل حساب المشرف ${target.username}",
+            actionEn = if (active) "Activated administrator ${target.username}" else "Deactivated administrator ${target.username}",
+            eventType = if (active) "ADMIN_ACTIVATED" else "ADMIN_DEACTIVATED",
+            beforeSummary = target.accountStatusName,
+            afterSummary = nextStatus.name
+        )
+    }
+
+    override suspend fun deleteAdminAccount(adminToken: String, targetAdminId: String): Result<Unit> = runCatching {
+        val (_, actor) = guard.requirePrimarySuperAdmin(adminToken)
+        val target = db.playerDao().getPlayerById(targetAdminId)
+            ?: throw IllegalArgumentException("Administrator account not found")
+        if (target.isPrimarySuperAdmin || target.id == actor.id) {
+            guard.logSecurityCritical(
+                actor.id, actor.username, "PRIMARY_SUPER_ADMIN_PROTECTED",
+                "منع حذف حساب المدير الأعلى الرئيسي",
+                "Blocked deletion attempt on Primary Super Admin"
+            )
+            throw SecurityException("Primary Super Admin cannot be deleted")
+        }
+        if (target.adminRoleName == AdminRole.NONE.name) {
+            throw IllegalArgumentException("Target account is not an administrator")
+        }
+        db.sessionDao().revokeSessionsForUser(target.id)
+        db.playerDao().deleteById(target.id)
+        logAuditAndSecurity(
+            actor = actor,
+            targetId = target.id,
+            actionAr = "حذف حساب المشرف ${target.username}",
+            actionEn = "Deleted administrator account ${target.username}",
+            eventType = "ADMIN_ACCOUNT_DELETED",
+            beforeSummary = "${target.username} (${target.adminRoleName})",
+            afterSummary = "DELETED"
+        )
+    }
+
+    private suspend fun logAuditAndSecurity(
+        actor: PlayerAccount,
+        targetId: String,
+        actionAr: String,
+        actionEn: String,
+        eventType: String,
+        beforeSummary: String,
+        afterSummary: String
+    ) {
+        val now = System.currentTimeMillis()
+        db.adminDao().insertAuditLog(
+            AuditLogEntity.fromDomain(
+                AuditLogEntry(
+                    id = "aud_${UUID.randomUUID().toString().take(8)}",
+                    actorName = actor.username,
+                    actorRole = actor.adminRole,
+                    actionAr = actionAr,
+                    actionEn = actionEn,
+                    targetId = targetId,
+                    timestamp = now,
+                    beforeSummary = beforeSummary,
+                    afterSummary = afterSummary
+                )
+            )
+        )
+        db.adminDao().insertSecurityEvent(
+            SecurityEventEntity.fromDomain(
+                SecurityEvent(
+                    id = "sec_${UUID.randomUUID().toString().take(8)}",
+                    actorUserId = actor.id,
+                    actorUsername = actor.username,
+                    eventType = eventType,
+                    severity = "INFO",
+                    detailsAr = actionAr,
+                    detailsEn = actionEn,
+                    timestamp = now
+                )
+            )
+        )
     }
 
     override suspend fun upsertBotProfile(adminToken: String, bot: BotProfile): Result<Unit> = runCatching {

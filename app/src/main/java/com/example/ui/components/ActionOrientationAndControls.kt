@@ -316,6 +316,7 @@ fun GamingTactileButton(
     vibrationEnabled: Boolean = true,
     badge: String? = null,
     testTag: String? = null,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
     onPressChanged: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
 ) {
@@ -330,19 +331,19 @@ fun GamingTactileButton(
             .size(maxOf(sizeDp, 48.dp))
             .alpha(if (enabled) opacity.coerceIn(0.35f, 1.0f) else opacity * 0.45f)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .clip(CircleShape)
+            .clip(shape)
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        color.copy(alpha = if (pressed) 0.75f else 0.34f),
-                        DeepNavySurface.copy(alpha = 0.88f)
+                        color.copy(alpha = if (pressed) 0.80f else 0.34f),
+                        DeepNavySurface.copy(alpha = 0.90f)
                     )
                 )
             )
             .border(
                 width = if (pressed) 2.5.dp else 1.5.dp,
-                color = if (enabled) color else MutedSlate.copy(alpha = 0.4f),
-                shape = CircleShape
+                color = if (enabled) (if (pressed) PureWhite else color) else MutedSlate.copy(alpha = 0.4f),
+                shape = shape
             )
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -367,25 +368,226 @@ fun GamingTactileButton(
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(icon, contentDescription = label, tint = PureWhite, modifier = Modifier.size(sizeDp * 0.34f))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = PureWhite,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Icon(icon, contentDescription = label, tint = PureWhite, modifier = Modifier.size(maxOf(sizeDp, 48.dp) * 0.34f))
+            if (label.isNotBlank()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = PureWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         if (!badge.isNullOrBlank()) {
             Surface(
-                color = ObsidianGraphite.copy(alpha = 0.9f),
+                color = ObsidianGraphite.copy(alpha = 0.92f),
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.align(Alignment.TopEnd).padding(2.dp)
             ) {
                 Text(badge, style = MaterialTheme.typography.labelSmall, color = AmberGold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
             }
         }
+    }
+}
+
+/**
+ * Responsive 4-way tactile directional button D-Pad (UP, DOWN, LEFT, RIGHT) for combat games.
+ * Supports simultaneous multi-touch hold without circular joysticks or gesture collisions.
+ */
+@Composable
+fun TactileDirectionalPad(
+    modifier: Modifier = Modifier,
+    keySizeDp: Dp = 50.dp,
+    sensitivity: Float = 1.0f,
+    opacity: Float = 0.88f,
+    accentColor: Color = ElectricCyan,
+    vibrationEnabled: Boolean = true,
+    showVerticalKeys: Boolean = true,
+    upLabel: String = "▲",
+    downLabel: String = "▼",
+    leftLabel: String = "◀",
+    rightLabel: String = "▶",
+    onVectorChange: (Offset) -> Unit
+) {
+    var upHeld by remember { mutableStateOf(false) }
+    var downHeld by remember { mutableStateOf(false) }
+    var leftHeld by remember { mutableStateOf(false) }
+    var rightHeld by remember { mutableStateOf(false) }
+
+    val latestOnVector by rememberUpdatedState(onVectorChange)
+    val latestSens by rememberUpdatedState(sensitivity)
+
+    LaunchedEffect(upHeld, downHeld, leftHeld, rightHeld, latestSens) {
+        val rawX = (if (rightHeld) 1f else 0f) - (if (leftHeld) 1f else 0f)
+        val rawY = (if (downHeld) 1f else 0f) - (if (upHeld) 1f else 0f)
+        val len = hypot(rawX, rawY)
+        val vec = if (len > 0.01f) {
+            Offset(
+                ((rawX / len) * latestSens).coerceIn(-1f, 1f),
+                ((rawY / len) * latestSens).coerceIn(-1f, 1f)
+            )
+        } else Offset.Zero
+        latestOnVector(vec)
+    }
+
+    val safeKey = maxOf(keySizeDp, 48.dp)
+    val keyShape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = modifier.testTag("tactile_dpad_cluster"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (showVerticalKeys) {
+            GamingTactileButton(
+                label = upLabel,
+                icon = Icons.Default.KeyboardArrowUp,
+                color = accentColor,
+                sizeDp = safeKey,
+                opacity = opacity,
+                vibrationEnabled = vibrationEnabled,
+                shape = keyShape,
+                testTag = "dpad_up_btn",
+                onPressChanged = { upHeld = it },
+                onClick = {}
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(if (showVerticalKeys) 10.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GamingTactileButton(
+                label = leftLabel,
+                icon = Icons.Default.KeyboardArrowLeft,
+                color = accentColor,
+                sizeDp = safeKey,
+                opacity = opacity,
+                vibrationEnabled = vibrationEnabled,
+                shape = keyShape,
+                testTag = "dpad_left_btn",
+                onPressChanged = { leftHeld = it },
+                onClick = {}
+            )
+            if (showVerticalKeys) {
+                GamingTactileButton(
+                    label = downLabel,
+                    icon = Icons.Default.KeyboardArrowDown,
+                    color = accentColor,
+                    sizeDp = safeKey,
+                    opacity = opacity,
+                    vibrationEnabled = vibrationEnabled,
+                    shape = keyShape,
+                    testTag = "dpad_down_btn",
+                    onPressChanged = { downHeld = it },
+                    onClick = {}
+                )
+            }
+            GamingTactileButton(
+                label = rightLabel,
+                icon = Icons.Default.KeyboardArrowRight,
+                color = accentColor,
+                sizeDp = safeKey,
+                opacity = opacity,
+                vibrationEnabled = vibrationEnabled,
+                shape = keyShape,
+                testTag = "dpad_right_btn",
+                onPressChanged = { rightHeld = it },
+                onClick = {}
+            )
+        }
+    }
+}
+
+/**
+ * Responsive touch buttons for turret/weapon aiming (Rotate Left, Rotate Right, Target Lock).
+ */
+@Composable
+fun TactileAimControlCluster(
+    angleDeg: Float,
+    targetLocked: Boolean,
+    isAr: Boolean,
+    modifier: Modifier = Modifier,
+    keySizeDp: Dp = 50.dp,
+    sensitivity: Float = 1.0f,
+    opacity: Float = 0.88f,
+    accentColor: Color = AmberGold,
+    vibrationEnabled: Boolean = true,
+    onRotateDelta: (Float) -> Unit,
+    onToggleLock: () -> Unit
+) {
+    var rotLeftHeld by remember { mutableStateOf(false) }
+    var rotRightHeld by remember { mutableStateOf(false) }
+    val latestOnRotate by rememberUpdatedState(onRotateDelta)
+    val latestSens by rememberUpdatedState(sensitivity)
+
+    LaunchedEffect(rotLeftHeld, rotRightHeld, latestSens) {
+        if (!rotLeftHeld && !rotRightHeld) return@LaunchedEffect
+        var lastNs = 0L
+        while (rotLeftHeld || rotRightHeld) {
+            withFrameNanos { nowNs ->
+                if (lastNs == 0L) lastNs = nowNs
+                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.008f, 0.05f)
+                lastNs = nowNs
+                val dir = (if (rotRightHeld) 1f else 0f) - (if (rotLeftHeld) 1f else 0f)
+                if (dir != 0f) {
+                    latestOnRotate(dir * 145f * latestSens * dt)
+                }
+            }
+        }
+    }
+
+    val safeKey = maxOf(keySizeDp, 48.dp)
+    val keyShape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = modifier.testTag("tactile_aim_cluster"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            GamingTactileButton(
+                label = if (isAr) "يسار" else "AIM ↺",
+                icon = Icons.Default.RotateLeft,
+                color = accentColor,
+                sizeDp = safeKey,
+                opacity = opacity,
+                vibrationEnabled = vibrationEnabled,
+                shape = keyShape,
+                testTag = "aim_left_btn",
+                onPressChanged = { rotLeftHeld = it },
+                onClick = { latestOnRotate(-12f * latestSens) }
+            )
+            GamingTactileButton(
+                label = if (targetLocked) (if (isAr) "مقفول" else "LOCK") else (if (isAr) "توجيه" else "AIM"),
+                icon = Icons.Default.CenterFocusStrong,
+                color = if (targetLocked) EmeraldWin else ElectricCyan,
+                sizeDp = safeKey,
+                opacity = opacity,
+                vibrationEnabled = vibrationEnabled,
+                shape = keyShape,
+                testTag = "aim_lock_btn",
+                onClick = onToggleLock
+            )
+            GamingTactileButton(
+                label = if (isAr) "يمين" else "AIM ↻",
+                icon = Icons.Default.RotateRight,
+                color = accentColor,
+                sizeDp = safeKey,
+                opacity = opacity,
+                vibrationEnabled = vibrationEnabled,
+                shape = keyShape,
+                testTag = "aim_right_btn",
+                onPressChanged = { rotRightHeld = it },
+                onClick = { latestOnRotate(12f * latestSens) }
+            )
+        }
+        Text(
+            text = "${((angleDeg % 360f + 360f) % 360f).toInt()}°",
+            style = MaterialTheme.typography.labelSmall,
+            color = accentColor
+        )
     }
 }
 
@@ -417,7 +619,7 @@ fun ControlsAndGraphicsCustomizerDialog(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricCyan)
                     Text(
-                        text = if (isAr) "تخصيص التحكم والجرافيكس" else "Controls & Graphics Tuning",
+                        text = if (isAr) "تخصيص الأزرار والجرافيكس" else "Touch Buttons & Graphics Tuning",
                         style = MaterialTheme.typography.titleMedium,
                         color = PureWhite
                     )
@@ -453,18 +655,18 @@ fun ControlsAndGraphicsCustomizerDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${if (isAr) "حجم الأزرار" else "Button Scale"}: ${"%.2f".format(draft.buttonScale)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
-                        Slider(value = draft.buttonScale, onValueChange = { draft = draft.copy(buttonScale = it) }, valueRange = 0.75f..1.35f)
+                        Slider(value = draft.buttonScale, onValueChange = { draft = draft.copy(buttonScale = it) }, valueRange = 0.85f..1.35f)
                         Text("${if (isAr) "شفافية الأزرار" else "Control Opacity"}: ${(draft.buttonOpacity * 100).toInt()}%", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
                         Slider(value = draft.buttonOpacity, onValueChange = { draft = draft.copy(buttonOpacity = it) }, valueRange = 0.35f..1.0f)
-                        Text("${if (isAr) "إزاحة عصا اليسار X" else "Left Pad X Offset"}: ${draft.leftClusterOffsetX.toInt()}dp", color = SoftSilver, style = MaterialTheme.typography.labelSmall)
+                        Text("${if (isAr) "إزاحة أزرار الحركة X" else "Move Buttons X Offset"}: ${draft.leftClusterOffsetX.toInt()}dp", color = SoftSilver, style = MaterialTheme.typography.labelSmall)
                         Slider(value = draft.leftClusterOffsetX, onValueChange = { draft = draft.copy(leftClusterOffsetX = it) }, valueRange = -24f..48f)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${if (isAr) "حساسية الحركة" else "Move Sensitivity"}: ${"%.2f".format(draft.joystickSensitivity)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
+                        Text("${if (isAr) "استجابة أزرار الاتجاه" else "D-Pad Speed"}: ${"%.2f".format(draft.joystickSensitivity)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
                         Slider(value = draft.joystickSensitivity, onValueChange = { draft = draft.copy(joystickSensitivity = it) }, valueRange = 0.5f..2.0f)
-                        Text("${if (isAr) "حساسية التصويب" else "Aim Sensitivity"}: ${"%.2f".format(draft.aimSensitivity)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
+                        Text("${if (isAr) "سرعة أزرار التصويب" else "Aim Button Speed"}: ${"%.2f".format(draft.aimSensitivity)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
                         Slider(value = draft.aimSensitivity, onValueChange = { draft = draft.copy(aimSensitivity = it) }, valueRange = 0.5f..2.0f)
-                        Text("${if (isAr) "إزاحة أزرار اليمين X" else "Right Pad X Offset"}: ${draft.rightClusterOffsetX.toInt()}dp", color = SoftSilver, style = MaterialTheme.typography.labelSmall)
+                        Text("${if (isAr) "إزاحة أزرار الهجوم X" else "Action Buttons X Offset"}: ${draft.rightClusterOffsetX.toInt()}dp", color = SoftSilver, style = MaterialTheme.typography.labelSmall)
                         Slider(value = draft.rightClusterOffsetX, onValueChange = { draft = draft.copy(rightClusterOffsetX = it) }, valueRange = -48f..24f)
                     }
                 }

@@ -4,7 +4,10 @@ import android.app.Application
 import com.example.data.local.*
 import com.example.domain.repository.*
 
-class AppContainer(application: Application) {
+class AppContainer(
+    application: Application,
+    revokeStaleAdminSessions: Boolean = false
+) {
     val database: OneVOneDatabase = OneVOneDatabase.build(application)
     val adminGuard: AdminAuthorizationGuard = AdminAuthorizationGuard(database)
 
@@ -22,8 +25,10 @@ class AppContainer(application: Application) {
     val rewardsRepository: RewardsRepository = LocalRewardsRepository(database, walletRepository, adminGuard)
     val adminRepository: AdminRepository = LocalAdminRepository(database, adminGuard)
     val messagingRepository: MessagingRepository = LocalMessagingRepository(application, database, adminGuard)
+    val dynamicUiRepository: DynamicUiRepository = LocalDynamicUiRepository(database, adminGuard)
+    val currencyMigrationRepository: CurrencyMigrationRepository = LocalCurrencyMigrationRepository(database, adminGuard)
 
-    private val initializer = LocalDatabaseInitializer(database)
+    private val initializer = LocalDatabaseInitializer(database, revokeStaleAdminSessions)
 
     init {
         initializer.seedIfNeeded()
@@ -38,6 +43,6 @@ class OneVOneApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, revokeStaleAdminSessions = true)
     }
 }

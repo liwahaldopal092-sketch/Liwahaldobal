@@ -72,7 +72,14 @@ data class ClubUiState(
     val blockedUsers: List<BlockedUserRecord> = emptyList(),
     val socialNotifications: List<SocialNotification> = emptyList(),
     val messageReports: List<MessageReport> = emptyList(),
-    val totalMessagesCount: Int = 0
+    val totalMessagesCount: Int = 0,
+    // V2.0 Dynamic UI, SYP Migration & Platform Settings
+    val themeConfig: ThemeEditorConfig = ThemeEditorConfig(),
+    val navItems: List<NavItemConfig> = emptyList(),
+    val cmsVersions: List<CmsVersionSnapshot> = emptyList(),
+    val currencyMigrations: List<CurrencyMigrationRecord> = emptyList(),
+    val currencyPreviewRows: List<CurrencyMigrationPreviewRow> = emptyList(),
+    val platformSettings: PlatformSettings = PlatformSettings()
 )
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
@@ -81,6 +88,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _statusBanner = MutableStateFlow<String?>(null)
     private val _lastRecoveryKey = MutableStateFlow<String?>(null)
     private val _backupPreview = MutableStateFlow<String?>(null)
+    private val _currencyPreviewRows = MutableStateFlow<List<CurrencyMigrationPreviewRow>>(emptyList())
 
     private val baseDataFlow = combine(
         container.settingsRepository.language,
@@ -158,16 +166,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         ) { blk, notif, rep, total -> Tuple4(blk, notif, rep, total) }
     ) { policy, convs, profiles, friends, tail -> Tuple5(policy, convs, profiles, friends, tail) }
 
+    private val platformV2UpgradeFlow = combine(
+        container.dynamicUiRepository.activeTheme,
+        container.dynamicUiRepository.navItems,
+        container.dynamicUiRepository.cmsVersions,
+        container.currencyMigrationRepository.migrationRecords,
+        combine(
+            _currencyPreviewRows,
+            container.dynamicUiRepository.platformSettings
+        ) { prev, plat -> prev to plat }
+    ) { theme, navs, vers, migs, tail -> Tuple5(theme, navs, vers, migs, tail) }
+
     val uiState: StateFlow<ClubUiState> = combine(
-        baseDataFlow,
-        economyDataFlow,
-        metaDataFlow,
+        combine(baseDataFlow, economyDataFlow, metaDataFlow) { a, b, c -> Triple(a, b, c) },
         systemDataFlow,
-        combine(v2SessionRefFlow, v2CmsLuckFlow, messagingFlow) { a, b, c -> Triple(a, b, c) }
-    ) { base, econ, meta, sys, v2 ->
-        val sr = v2.first
-        val cl = v2.second
-        val msg = v2.third
+        v2SessionRefFlow,
+        v2CmsLuckFlow,
+        combine(messagingFlow, platformV2UpgradeFlow) { m, p -> m to p }
+    ) { core, sys, sr, cl, tail ->
+        val base = core.first
+        val econ = core.second
+        val meta = core.third
+        val msg = tail.first
+        val p2 = tail.second
         ClubUiState(
             language = base.a, currentUser = base.b, allPlayers = base.c, aiBots = base.d, games = base.e,
             upgrades = econ.a, questions = econ.b, wallet = econ.c, transactions = econ.d, packages = econ.e,
@@ -183,11 +204,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             controlSettings = cl.e.e.first, graphicsQuality = cl.e.e.second,
             chatPolicy = msg.a, conversations = msg.b, userChatProfiles = msg.c,
             friendships = msg.d, blockedUsers = msg.e.a, socialNotifications = msg.e.b,
-            messageReports = msg.e.c, totalMessagesCount = msg.e.d
+            messageReports = msg.e.c, totalMessagesCount = msg.e.d,
+            themeConfig = p2.a, navItems = p2.b, cmsVersions = p2.c,
+            currencyMigrations = p2.d, currencyPreviewRows = p2.e.first, platformSettings = p2.e.second
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClubUiState())
 
-    val adminActions = V2ViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner, _backupPreview)
+    val adminActions = V2ViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner, _backupPreview, _currencyPreviewRows)
     val chatActions = ChatViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner)
 
     fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =

@@ -1,7 +1,9 @@
 package com.example.domain.security
 
+import com.example.domain.model.AccountStatus
 import com.example.domain.model.AdminRole
 import com.example.domain.model.LuckPrizeTier
+import com.example.domain.model.PlayerAccount
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -29,6 +31,15 @@ enum class AdminPermission(val titleAr: String, val titleEn: String) {
 
 object AdminPermissionMatrix {
     private val superAdminPerms = AdminPermission.entries.toSet()
+
+    /** Permissions reserved strictly for the primary owner Super Admin account. */
+    val superAdminExclusivePermissions: Set<AdminPermission> = setOf(
+        AdminPermission.MANAGE_SECURITY
+    )
+
+    /** Permissions that Super Admin may grant or revoke per ADMIN / MANAGER account. */
+    val delegatablePermissions: Set<AdminPermission> =
+        superAdminPerms - superAdminExclusivePermissions
 
     private val adminPerms = setOf(
         AdminPermission.VIEW_OVERVIEW,
@@ -66,6 +77,32 @@ object AdminPermissionMatrix {
 
     fun hasPermission(role: AdminRole, permission: AdminPermission): Boolean =
         permission in permissionsFor(role)
+
+    fun effectivePermissions(account: PlayerAccount): Set<AdminPermission> {
+        if (account.accountStatus != AccountStatus.ACTIVE || account.isSuspended) return emptySet()
+        if (account.adminRole == AdminRole.SUPER_ADMIN && account.isPrimarySuperAdmin) {
+            return superAdminPerms
+        }
+        if (account.adminRole == AdminRole.NONE) return emptySet()
+        val base = account.customPermissions ?: permissionsFor(account.adminRole)
+        return base - superAdminExclusivePermissions
+    }
+
+    fun hasEffectivePermission(account: PlayerAccount, permission: AdminPermission): Boolean =
+        permission in effectivePermissions(account)
+
+    fun serializePermissions(perms: Set<AdminPermission>?): String? {
+        if (perms == null) return null
+        return (perms - superAdminExclusivePermissions).joinToString(",") { it.name }
+    }
+
+    fun deserializePermissions(csv: String?): Set<AdminPermission>? {
+        if (csv == null) return null
+        if (csv.isBlank()) return emptySet()
+        return csv.split(",")
+            .mapNotNull { token -> AdminPermission.entries.firstOrNull { it.name == token.trim() } }
+            .toSet() - superAdminExclusivePermissions
+    }
 }
 
 object PasswordHasher {
