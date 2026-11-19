@@ -59,6 +59,7 @@ fun ChatThreadScreen(
     chatActions: ChatViewModelActions,
     onAcceptChallengeOrJoinRoom: (GameId, String) -> Unit,
     onOpenFriendOrProfile: (String) -> Unit,
+    onStartCall: (String, String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -265,6 +266,12 @@ fun ChatThreadScreen(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!isOfficial) {
+                            IconButton(
+                                onClick = { onStartCall(otherId, otherPlayer?.username ?: otherId) },
+                                modifier = Modifier.size(48.dp).testTag("chat_call_btn")
+                            ) {
+                                Icon(Icons.Default.Call, contentDescription = "Voice Call", tint = EmeraldWin)
+                            }
                             IconButton(
                                 onClick = { showChallengePicker = true },
                                 modifier = Modifier.size(48.dp).testTag("chat_quick_challenge_btn")

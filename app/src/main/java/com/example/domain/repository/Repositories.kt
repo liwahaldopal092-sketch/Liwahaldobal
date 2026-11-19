@@ -53,12 +53,14 @@ interface SettingsRepository {
     val controlSettings: Flow<ControlSettings>
     val graphicsQuality: Flow<GraphicsQuality>
     val darkThemeEnabled: Flow<Boolean>
+    val audioSettings: Flow<AudioSettings>
     suspend fun setLanguage(language: AppLanguage)
     suspend fun consumeDailyAttempt(gameId: GameId): Boolean
     suspend fun claimDailyLogin(): Boolean
     suspend fun updateControlSettings(settings: ControlSettings)
     suspend fun setGraphicsQuality(quality: GraphicsQuality)
     suspend fun setDarkThemeEnabled(enabled: Boolean)
+    suspend fun updateAudioSettings(settings: AudioSettings)
 }
 
 interface UserRepository {
@@ -209,7 +211,10 @@ interface LuckRepository {
 interface MatchRepository {
     val matchHistory: Flow<List<MatchRecord>>
     val chanceHistory: Flow<List<ChanceHistoryEntry>>
+    val allGameStats: Flow<List<GameStats>>
+    fun observeUserGameStats(userId: String): Flow<List<GameStats>>
     suspend fun saveMatchRecord(record: MatchRecord)
+    suspend fun recordMatchForGameStats(userId: String, record: MatchRecord)
     suspend fun saveChanceHistory(entry: ChanceHistoryEntry)
 }
 

@@ -319,6 +319,59 @@ data class MatchRecordEntity(
     }
 }
 
+@Entity(tableName = "game_stats")
+data class GameStatsEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val gameCode: String,
+    val matchesPlayed: Int = 0,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    val highScore: Int = 0,
+    val totalScore: Long = 0L,
+    val totalPointsEarned: Int = 0,
+    val currentWinStreak: Int = 0,
+    val bestWinStreak: Int = 0,
+    val lastPlayedAt: Long = 0L
+) {
+    fun toDomain() = GameStats(
+        id = id,
+        userId = userId,
+        gameId = GameId.fromCode(gameCode),
+        matchesPlayed = matchesPlayed,
+        wins = wins,
+        losses = losses,
+        draws = draws,
+        highScore = highScore,
+        totalScore = totalScore,
+        totalPointsEarned = totalPointsEarned,
+        currentWinStreak = currentWinStreak,
+        bestWinStreak = bestWinStreak,
+        lastPlayedAt = lastPlayedAt
+    )
+
+    companion object {
+        fun keyFor(userId: String, gameId: GameId): String = "${userId}__${gameId.code}"
+
+        fun fromDomain(g: GameStats) = GameStatsEntity(
+            id = g.id,
+            userId = g.userId,
+            gameCode = g.gameId.code,
+            matchesPlayed = g.matchesPlayed,
+            wins = g.wins,
+            losses = g.losses,
+            draws = g.draws,
+            highScore = g.highScore,
+            totalScore = g.totalScore,
+            totalPointsEarned = g.totalPointsEarned,
+            currentWinStreak = g.currentWinStreak,
+            bestWinStreak = g.bestWinStreak,
+            lastPlayedAt = g.lastPlayedAt
+        )
+    }
+}
+
 @Entity(tableName = "missions")
 data class MissionEntity(
     @PrimaryKey val id: String, val typeName: String, val titleAr: String, val titleEn: String,

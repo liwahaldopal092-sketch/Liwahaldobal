@@ -49,7 +49,10 @@ fun HomeScreen(
     onClaimDailyLogin: () -> Unit,
     onClaimMission: (String) -> Unit,
     onRegisterTournament: (String) -> Unit,
-    onOpenNotifications: (() -> Unit)? = null
+    onOpenNotifications: (() -> Unit)? = null,
+    onNavigateToPlayers: () -> Unit = {},
+    onToggleMusic: () -> Unit = {},
+    onOpenPlayerProfile: (String) -> Unit = {}
 ) {
     val s = LocalStrings.current
     val lang = state.language
@@ -72,20 +75,39 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Player Summary Header
+        // Compact Quick Hub Shortcuts (header now sits in persistent ClubUnifiedTopHeader)
         item {
-            HomeProfileSummaryHeader(
-                user = user,
-                division = division,
-                points = state.wallet.currentPoints,
-                language = lang,
-                avatarMediaPath = mediaById[user?.avatarMediaId]?.filePath,
-                unreadNotifications = unreadNotifs,
-                onOpenNotifications = onOpenNotifications,
-                onOpenProfile = onOpenProfile,
-                onOpenWallet = onOpenWallet,
-                onToggleLanguage = onToggleLanguage
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onNavigateToRanked,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("home_quick_battles_btn")
+                ) {
+                    Icon(Icons.Default.EmojiEvents, contentDescription = null, modifier = Modifier.size(16.dp), tint = AmberGold)
+                    Spacer(Modifier.width(4.dp))
+                    Text(s.navBattles, maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onNavigateToPlayers,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("home_quick_players_btn")
+                ) {
+                    Icon(Icons.Default.Groups, contentDescription = null, modifier = Modifier.size(16.dp), tint = ElectricCyan)
+                    Spacer(Modifier.width(4.dp))
+                    Text(s.navPlayers, maxLines = 1)
+                }
+                FilledTonalIconButton(
+                    onClick = onToggleMusic,
+                    modifier = Modifier.size(48.dp).testTag("home_music_toggle_btn")
+                ) {
+                    Icon(
+                        imageVector = if (state.audioSettings.musicEnabled && !state.audioSettings.muteAll) Icons.Default.MusicNote else Icons.Default.MusicOff,
+                        contentDescription = if (lang == AppLanguage.AR) "تبديل الموسيقى" else "Toggle Music",
+                        tint = if (state.audioSettings.musicEnabled) EmeraldWin else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         // Dynamic Admin-Controlled CMS Sections
@@ -297,7 +319,14 @@ fun HomeScreen(
                         GlassCard {
                             state.allPlayers.sortedByDescending { it.eloRating }.take(3).forEachIndexed { idx, p ->
                                 val div = CompetitionEconomy.resolveDivision(p.eloRating, state.economyConfig.divisionThresholds)
-                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenPlayerProfile(p.id) }
+                                        .padding(vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text("#${idx + 1}", style = MaterialTheme.typography.titleSmall, color = AmberGold)
                                         Column {

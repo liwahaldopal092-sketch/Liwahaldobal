@@ -155,6 +155,7 @@ class ChatViewModelActions(
                 )
             )
             feedback(res, "تم إرسال تحدي 1v1", "1v1 Challenge sent!")
+            if (res.isSuccess) com.example.ui.audio.ClubAudioEngine.playSfx(com.example.ui.audio.SfxCue.CHALLENGE)
         }
     }
 

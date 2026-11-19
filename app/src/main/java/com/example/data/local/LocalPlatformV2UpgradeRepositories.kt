@@ -16,11 +16,9 @@ object DefaultPlatformV2Seed {
     fun defaultNavItems(): List<NavItemConfig> = listOf(
         NavItemConfig("home", "الرئيسية", "HOME", "home", 1, true, "home"),
         NavItemConfig("games", "الألعاب", "GAMES", "esports", 2, true, "games"),
-        NavItemConfig("ranked", "التصنيف", "RANKED", "trophy", 3, true, "ranked"),
-        NavItemConfig("messages", "الرسائل", "CHAT", "chat", 4, true, "messages"),
-        NavItemConfig("wallet", "المحفظة", "WALLET", "wallet", 5, true, "wallet"),
-        NavItemConfig("rewards", "المكافآت", "REWARDS", "gift", 6, true, "rewards"),
-        NavItemConfig("profile", "الملف", "PROFILE", "person", 7, true, "profile")
+        NavItemConfig("ranked", "المواجهات", "BATTLES", "trophy", 3, true, "ranked"),
+        NavItemConfig("players", "اللاعبون", "PLAYERS", "group", 4, true, "players"),
+        NavItemConfig("messages", "الرسائل", "MESSAGES", "chat", 5, true, "messages")
     )
 
     fun serializeSections(sections: List<CmsSection>): String {

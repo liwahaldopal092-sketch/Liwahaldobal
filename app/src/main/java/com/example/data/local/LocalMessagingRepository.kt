@@ -44,6 +44,14 @@ class LocalMessagingRepository(
     override val messageReports: Flow<List<MessageReport>> =
         db.messagingDao().observeReports().map { it.map(MessageReportEntity::toDomain) }
 
+    override val callHistory: Flow<List<CallRecord>> =
+        db.messagingDao().observeAllCallHistory().map { it.map(CallRecordEntity::toDomain) }
+
+    override suspend fun logCallRecord(record: CallRecord): Result<CallRecord> = runCatching {
+        db.messagingDao().upsertCallRecord(CallRecordEntity.fromDomain(record))
+        record
+    }
+
     override fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =
         db.messagingDao().observeMessagesForConversation(conversationId).map { list ->
             list.map(ChatMessageEntity::toDomain)

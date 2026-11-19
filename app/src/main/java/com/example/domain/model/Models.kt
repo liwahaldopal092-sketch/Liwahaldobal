@@ -239,6 +239,25 @@ data class MatchRecord(
     val timestamp: Long
 )
 
+data class GameStats(
+    val id: String,
+    val userId: String,
+    val gameId: GameId,
+    val matchesPlayed: Int = 0,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    val highScore: Int = 0,
+    val totalScore: Long = 0L,
+    val totalPointsEarned: Int = 0,
+    val currentWinStreak: Int = 0,
+    val bestWinStreak: Int = 0,
+    val lastPlayedAt: Long = 0L
+) {
+    val winRatePercent: Int
+        get() = if (matchesPlayed <= 0) 0 else ((wins * 100f) / matchesPlayed).toInt().coerceIn(0, 100)
+}
+
 enum class TxStatus { COMPLETED, PENDING_REVIEW, REJECTED, REVERSED }
 
 enum class TxType {

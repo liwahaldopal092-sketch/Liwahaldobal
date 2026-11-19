@@ -46,9 +46,13 @@ import androidx.room.RoomDatabase
         NavItemConfigEntity::class,
         CmsVersionEntity::class,
         CurrencyMigrationEntity::class,
-        PlatformSettingsEntity::class
+        PlatformSettingsEntity::class,
+        // Per-Game User Statistics Entity
+        GameStatsEntity::class,
+        // Voice Call History Entity
+        CallRecordEntity::class
     ],
-    version = 6,
+    version = 8,
     exportSchema = false
 )
 abstract class OneVOneDatabase : RoomDatabase() {
@@ -58,6 +62,7 @@ abstract class OneVOneDatabase : RoomDatabase() {
     abstract fun brainQuestionDao(): BrainQuestionDao
     abstract fun walletDao(): WalletDao
     abstract fun matchDao(): MatchDao
+    abstract fun gameStatsDao(): GameStatsDao
     abstract fun missionDao(): MissionDao
     abstract fun tournamentDao(): TournamentDao
     abstract fun adminDao(): AdminDao
@@ -79,7 +84,7 @@ abstract class OneVOneDatabase : RoomDatabase() {
                 OneVOneDatabase::class.java,
                 "onevone_club_demo.db"
             )
-                .addMigrations(ONEVONE_MIGRATION_4_5, ONEVONE_MIGRATION_5_6)
+                .addMigrations(ONEVONE_MIGRATION_4_5, ONEVONE_MIGRATION_5_6, ONEVONE_MIGRATION_6_7, ONEVONE_MIGRATION_7_8)
                 .build()
     }
 }

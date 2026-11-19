@@ -316,6 +316,45 @@ fun ProfileScreen(
             }
         }
 
+        // Per-Game Statistics (Room GameStatsEntity)
+        if (state.gameStats.isNotEmpty()) {
+            item {
+                GlassCard(accentColor = ElectricCyan, modifier = Modifier.testTag("profile_game_stats_card")) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.BarChart, contentDescription = null, tint = ElectricCyan)
+                        Text(
+                            text = if (lang == AppLanguage.AR) "إحصائيات الألعاب المحفوظة" else "Saved Per-Game Statistics",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    state.gameStats.sortedByDescending { it.matchesPlayed }.take(6).forEach { gs ->
+                        val gameTitle = state.games.firstOrNull { it.id == gs.gameId }?.let {
+                            if (lang == AppLanguage.AR) it.titleAr else it.titleEn
+                        } ?: gs.gameId.name
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = gameTitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "M:${gs.matchesPlayed} • W:${gs.wins} (${gs.winRatePercent}%) • HS:${gs.highScore}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ElectricCyan
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Badges & Owned Inventory
         item {
             GlassCard {

@@ -61,6 +61,10 @@ interface MessagingRepository {
     suspend fun markNotificationRead(notificationId: String, userId: String)
     suspend fun markAllNotificationsRead(userId: String)
 
+    // Voice Call History
+    val callHistory: Flow<List<CallRecord>>
+    suspend fun logCallRecord(record: CallRecord): Result<CallRecord>
+
     // Admin Chat Management (RBAC: AdminPermission.MANAGE_CHAT)
     suspend fun updateChatPolicy(adminToken: String, policy: ChatPolicyConfig): Result<Unit>
     suspend fun reviewMessageReport(adminToken: String, reportId: String, newStatus: MessageReportStatus, adminNote: String, deleteReportedMessage: Boolean): Result<Unit>
@@ -70,3 +74,4 @@ interface MessagingRepository {
     suspend fun sendAdminBroadcastAnnouncement(adminToken: String, titleAr: String, titleEn: String, bodyAr: String, bodyEn: String): Result<Int>
     suspend fun sendAdminDirectOfficialMessage(adminToken: String, targetUserId: String, bodyText: String, asSupportThread: Boolean): Result<ChatMessage>
 }
+

@@ -31,9 +31,27 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `bottom navigation tabs render all 6 tabs and keep admin separated from player profile`() {
+    fun `bottom navigation renders 5 primary tabs while header shortcuts open wallet rewards and profile without exposing admin`() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_player_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("sidebar_menu_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("header_rewards_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("hud_notifications_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("header_settings_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("hud_wallet_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("hud_profile_chip").assertIsDisplayed()
+
+        // Exactly 5 bottom nav tabs for ordinary player (Wallet, Rewards, Profile, Admin must NOT be in bottom nav)
+        composeRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_games").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_ranked").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_players").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_messages").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("nav_tab_wallet").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("nav_tab_rewards").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("nav_tab_profile").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("nav_tab_admin_dashboard").assertCountEquals(0)
+
         composeRule.onNodeWithTag("home_screen_list").assertIsDisplayed()
         composeRule.onNodeWithTag("home_screen_list").performScrollToNode(hasTestTag("home_daily_missions_section"))
         composeRule.onNodeWithTag("home_daily_missions_section").assertIsDisplayed()
@@ -50,8 +68,12 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ranked_screen").assertIsDisplayed()
 
-        // Dedicated Digital Wallet tab & compliance controls
-        composeRule.onNodeWithTag("nav_tab_wallet").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("nav_tab_players").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("players_directory_screen").assertIsDisplayed()
+
+        // Wallet via top header pill
+        composeRule.onNodeWithTag("hud_wallet_pill").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("wallet_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("wallet_total_points").assertIsDisplayed()
@@ -60,12 +82,13 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("wallet_screen").performScrollToNode(hasTestTag("blocked_transfer_btn"))
         composeRule.onNodeWithTag("blocked_transfer_btn").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_tab_rewards").assertIsDisplayed().performClick()
+        // Rewards via top header left shortcut
+        composeRule.onNodeWithTag("header_rewards_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("rewards_wallet_screen").assertIsDisplayed()
 
-        // Player Profile must have referral & account security, and ZERO admin portal nodes
-        composeRule.onNodeWithTag("nav_tab_profile").assertIsDisplayed().performClick()
+        // Player Profile via top header right chip
+        composeRule.onNodeWithTag("hud_profile_chip").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profile_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_screen").performScrollToNode(hasTestTag("profile_referral_code"))

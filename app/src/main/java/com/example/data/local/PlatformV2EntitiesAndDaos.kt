@@ -294,3 +294,45 @@ val ONEVONE_MIGRATION_5_6 = object : Migration(5, 6) {
         )
     }
 }
+
+val ONEVONE_MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `game_stats` (
+                `id` TEXT NOT NULL PRIMARY KEY,
+                `userId` TEXT NOT NULL,
+                `gameCode` TEXT NOT NULL,
+                `matchesPlayed` INTEGER NOT NULL,
+                `wins` INTEGER NOT NULL,
+                `losses` INTEGER NOT NULL,
+                `draws` INTEGER NOT NULL,
+                `highScore` INTEGER NOT NULL,
+                `totalScore` INTEGER NOT NULL,
+                `totalPointsEarned` INTEGER NOT NULL,
+                `currentWinStreak` INTEGER NOT NULL,
+                `bestWinStreak` INTEGER NOT NULL,
+                `lastPlayedAt` INTEGER NOT NULL
+            )"""
+        )
+    }
+}
+
+val ONEVONE_MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `call_history` (
+                `id` TEXT NOT NULL PRIMARY KEY,
+                `callerId` TEXT NOT NULL,
+                `receiverId` TEXT NOT NULL,
+                `peerName` TEXT NOT NULL,
+                `directionName` TEXT NOT NULL,
+                `statusName` TEXT NOT NULL,
+                `startedAt` INTEGER NOT NULL,
+                `endedAt` INTEGER NOT NULL,
+                `durationSec` INTEGER NOT NULL,
+                `errorMessage` TEXT NOT NULL
+            )"""
+        )
+    }
+}
+

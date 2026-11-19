@@ -369,3 +369,39 @@ data class ChatPolicyConfigEntity(
         )
     }
 }
+
+@Entity(tableName = "call_history")
+data class CallRecordEntity(
+    @PrimaryKey val id: String,
+    val callerId: String,
+    val receiverId: String,
+    val peerName: String,
+    val directionName: String,
+    val statusName: String,
+    val startedAt: Long,
+    val endedAt: Long,
+    val durationSec: Int,
+    val errorMessage: String
+) {
+    fun toDomain() = CallRecord(
+        id = id,
+        callerId = callerId,
+        receiverId = receiverId,
+        peerName = peerName,
+        direction = CallDirection.entries.firstOrNull { it.name == directionName } ?: CallDirection.OUTGOING,
+        status = CallStatus.entries.firstOrNull { it.name == statusName } ?: CallStatus.FAILED_NO_SIGNALING,
+        startedAt = startedAt,
+        endedAt = endedAt,
+        durationSec = durationSec,
+        errorMessage = errorMessage
+    )
+
+    companion object {
+        fun fromDomain(r: CallRecord) = CallRecordEntity(
+            r.id, r.callerId, r.receiverId, r.peerName,
+            r.direction.name, r.status.name,
+            r.startedAt, r.endedAt, r.durationSec, r.errorMessage
+        )
+    }
+}
+

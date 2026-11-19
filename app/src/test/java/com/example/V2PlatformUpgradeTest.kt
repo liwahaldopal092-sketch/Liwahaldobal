@@ -61,6 +61,44 @@ class V2PlatformUpgradeTest {
     }
 
     @Test
+    fun `room database persists Users, Wallets, and GameStats entities and updates stats per match`() = runBlocking {
+        val db = container.database
+        val player = db.playerDao().getCurrentUserOnce()
+        assertNotNull(player)
+        val userId = player!!.id
+
+        val wallet = db.walletDao().getWalletByUserIdOnce(userId)
+        assertNotNull(wallet)
+        assertTrue(wallet!!.currentPoints >= 0)
+
+        // Record two Tank Battle matches for user and verify GameStatsEntity aggregation
+        val m1 = MatchRecord(
+            id = "gs_m1", txRef = "TX-GS-1", gameId = GameId.TANK_BATTLE, mode = GameMode.RANKED,
+            playStyle = PlayStyle.REAL_TIME, opponentName = "Bot A", opponentIsBot = true, opponentRating = 1200,
+            playerScore = 310, opponentScore = 180, won = true, draw = false,
+            entryFeePerPlayer = 100, totalPool = 200, platformCommission = 20, winnerReward = 180,
+            eloDelta = 18, timestamp = 1_700_000_001_000L
+        )
+        val m2 = m1.copy(
+            id = "gs_m2", txRef = "TX-GS-2", playerScore = 420, opponentScore = 150,
+            winnerReward = 200, timestamp = 1_700_000_002_000L
+        )
+        val beforeStat = db.gameStatsDao().getStatOnce(userId, GameId.TANK_BATTLE.code)
+        val beforeMatches = beforeStat?.matchesPlayed ?: 0
+        val beforeWins = beforeStat?.wins ?: 0
+
+        container.matchRepository.recordMatchForGameStats(userId, m1)
+        container.matchRepository.recordMatchForGameStats(userId, m2)
+
+        val updatedStat = container.matchRepository.observeUserGameStats(userId).first()
+            .first { it.gameId == GameId.TANK_BATTLE }
+        assertEquals(beforeMatches + 2, updatedStat.matchesPlayed)
+        assertEquals(beforeWins + 2, updatedStat.wins)
+        assertTrue(updatedStat.highScore >= 420)
+        assertTrue(updatedStat.bestWinStreak >= 2)
+    }
+
+    @Test
     fun `dynamic theme studio, nav manager, cms versioning, and platform settings persist and enforce Super Admin RBAC`() = runBlocking {
         val superSes = container.authRepository.authenticateAdminPortal(
             "superadmin@1v1club.local",
@@ -211,7 +249,7 @@ class V2PlatformUpgradeTest {
         composeRule.waitForIdle()
 
         // Wallet displays Syrian Pound currency cleanly
-        composeRule.onNodeWithTag("nav_tab_wallet").performClick()
+        composeRule.onNodeWithTag("hud_wallet_pill").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("wallet_total_points").assertIsDisplayed()
         composeRule.onAllNodesWithText("ل.س", substring = true).fetchSemanticsNodes().let { nodes ->
@@ -235,13 +273,15 @@ class V2PlatformUpgradeTest {
         composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("game_card_billiards_challenge"))
         composeRule.onNodeWithTag("game_card_billiards_challenge").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("start_match_confirm_btn").performClick()
-        composeRule.waitUntil(3500) {
-            composeRule.onAllNodesWithTag("billiards_landscape_arena").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag("confirm_start_duel").performScrollTo().performClick()
+        repeat(8) { composeRule.mainClock.advanceTimeBy(50) }
+        composeRule.onNodeWithTag("billiards_landscape_arena").assertIsDisplayed()
         composeRule.onNodeWithTag("billiards_shoot_btn").assertIsDisplayed()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, composeRule.activity.requestedOrientation)
         composeRule.onNodeWithTag("subscreen_back_button").performClick()
+        repeat(10) { composeRule.mainClock.advanceTimeBy(80) }
+        composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
 
@@ -251,14 +291,16 @@ class V2PlatformUpgradeTest {
         composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("game_card_color_clash"))
         composeRule.onNodeWithTag("game_card_color_clash").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("start_match_confirm_btn").performClick()
-        composeRule.waitUntil(3500) {
-            composeRule.onAllNodesWithTag("color_clash_portrait_arena").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag("confirm_start_duel").performScrollTo().performClick()
+        repeat(8) { composeRule.mainClock.advanceTimeBy(50) }
+        composeRule.onNodeWithTag("color_clash_portrait_arena").assertIsDisplayed()
         composeRule.onNodeWithTag("cc_lane_1").assertIsDisplayed()
         composeRule.onNodeWithTag("cc_card_paint_cannon").assertIsDisplayed()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
         composeRule.onNodeWithTag("subscreen_back_button").performClick()
+        repeat(10) { composeRule.mainClock.advanceTimeBy(80) }
+        composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
 

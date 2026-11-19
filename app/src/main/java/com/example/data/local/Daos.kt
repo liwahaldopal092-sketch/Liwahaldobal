@@ -172,6 +172,30 @@ interface MatchDao {
 }
 
 @Dao
+interface GameStatsDao {
+    @Query("SELECT * FROM game_stats ORDER BY lastPlayedAt DESC")
+    fun observeAllGameStats(): Flow<List<GameStatsEntity>>
+
+    @Query("SELECT * FROM game_stats WHERE userId = :userId ORDER BY matchesPlayed DESC, lastPlayedAt DESC")
+    fun observeStatsForUser(userId: String): Flow<List<GameStatsEntity>>
+
+    @Query("SELECT * FROM game_stats WHERE gameCode = :gameCode ORDER BY wins DESC, highScore DESC")
+    fun observeStatsForGame(gameCode: String): Flow<List<GameStatsEntity>>
+
+    @Query("SELECT * FROM game_stats WHERE userId = :userId AND gameCode = :gameCode LIMIT 1")
+    suspend fun getStatOnce(userId: String, gameCode: String): GameStatsEntity?
+
+    @Query("SELECT COUNT(*) FROM game_stats")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(stat: GameStatsEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(stats: List<GameStatsEntity>)
+}
+
+@Dao
 interface MissionDao {
     @Query("SELECT * FROM missions")
     fun observeMissions(): Flow<List<MissionEntity>>

@@ -8,6 +8,9 @@ import com.example.AppContainer
 import com.example.domain.economy.CompetitionEconomy
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
+import com.example.ui.audio.ClubAudioEngine
+import com.example.ui.audio.MusicMood
+import com.example.ui.audio.SfxCue
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -80,7 +83,11 @@ data class ClubUiState(
     val cmsVersions: List<CmsVersionSnapshot> = emptyList(),
     val currencyMigrations: List<CurrencyMigrationRecord> = emptyList(),
     val currencyPreviewRows: List<CurrencyMigrationPreviewRow> = emptyList(),
-    val platformSettings: PlatformSettings = PlatformSettings()
+    val platformSettings: PlatformSettings = PlatformSettings(),
+    val gameStats: List<GameStats> = emptyList(),
+    // Audio & Calling State
+    val audioSettings: AudioSettings = AudioSettings(),
+    val callHistory: List<CallRecord> = emptyList()
 )
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
@@ -175,8 +182,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         container.currencyMigrationRepository.migrationRecords,
         combine(
             _currencyPreviewRows,
-            container.dynamicUiRepository.platformSettings
-        ) { prev, plat -> prev to plat }
+            container.dynamicUiRepository.platformSettings,
+            container.matchRepository.allGameStats,
+            container.settingsRepository.audioSettings,
+            container.messagingRepository.callHistory
+        ) { prev, plat, stats, audio, calls -> Tuple5(prev, plat, stats, audio, calls) }
     ) { theme, navs, vers, migs, tail -> Tuple5(theme, navs, vers, migs, tail) }
 
     val uiState: StateFlow<ClubUiState> = combine(
@@ -191,6 +201,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val meta = core.third
         val msg = tail.first
         val p2 = tail.second
+        val activeUserId = base.b?.id ?: "player_current"
         ClubUiState(
             language = base.a, currentUser = base.b, allPlayers = base.c, aiBots = base.d, games = base.e,
             upgrades = econ.a, questions = econ.b, wallet = econ.c, transactions = econ.d, packages = econ.e,
@@ -208,9 +219,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             friendships = msg.d, blockedUsers = msg.e.a, socialNotifications = msg.e.b,
             messageReports = msg.e.c, totalMessagesCount = msg.e.d,
             themeConfig = p2.a, navItems = p2.b, cmsVersions = p2.c,
-            currencyMigrations = p2.d, currencyPreviewRows = p2.e.first, platformSettings = p2.e.second
+            currencyMigrations = p2.d,
+            currencyPreviewRows = p2.e.a,
+            platformSettings = p2.e.b,
+            gameStats = p2.e.c.filter { it.userId == activeUserId },
+            audioSettings = p2.e.d,
+            callHistory = p2.e.e.filter { it.callerId == activeUserId || it.receiverId == activeUserId }
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClubUiState())
+
+    init {
+        viewModelScope.launch {
+            container.settingsRepository.audioSettings.collect { audio ->
+                ClubAudioEngine.applySettings(audio)
+            }
+        }
+    }
 
     val adminActions = V2ViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner, _backupPreview, _currencyPreviewRows)
     val chatActions = ChatViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner)
@@ -230,7 +254,49 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun setLanguage(lang: AppLanguage) { viewModelScope.launch { container.settingsRepository.setLanguage(lang) } }
     fun setDarkThemeEnabled(enabled: Boolean) { viewModelScope.launch { container.settingsRepository.setDarkThemeEnabled(enabled) } }
     fun toggleThemeMode() { setDarkThemeEnabled(!uiState.value.darkThemeEnabled) }
+    fun updateAudioSettings(settings: AudioSettings) {
+        viewModelScope.launch {
+            container.settingsRepository.updateAudioSettings(settings)
+            ClubAudioEngine.applySettings(settings)
+        }
+    }
+    fun toggleMusicEnabled() {
+        val current = uiState.value.audioSettings
+        val next = current.copy(musicEnabled = !current.musicEnabled, muteAll = false)
+        updateAudioSettings(next)
+    }
+    fun playSfx(cue: SfxCue) { ClubAudioEngine.playSfx(cue) }
+    fun setMusicMood(mood: MusicMood) { ClubAudioEngine.setMood(mood) }
     fun updateMatchSetup(setup: MatchSetup) { _activeMatchSetup.value = setup }
+
+    fun logCallRecord(
+        peerId: String,
+        peerName: String,
+        direction: CallDirection,
+        status: CallStatus,
+        durationSec: Int = 0,
+        errorMessage: String = ""
+    ) {
+        val me = uiState.value.currentUser?.id ?: return
+        val callerId = if (direction == CallDirection.OUTGOING) me else peerId
+        val receiverId = if (direction == CallDirection.OUTGOING) peerId else me
+        viewModelScope.launch {
+            container.messagingRepository.logCallRecord(
+                CallRecord(
+                    id = "call_${UUID.randomUUID().toString().take(8)}",
+                    callerId = callerId,
+                    receiverId = receiverId,
+                    peerName = peerName,
+                    direction = direction,
+                    status = status,
+                    startedAt = System.currentTimeMillis(),
+                    endedAt = System.currentTimeMillis(),
+                    durationSec = durationSec,
+                    errorMessage = errorMessage
+                )
+            )
+        }
+    }
 
     // --- User Accounts & Auth ---
     fun registerPlayer(username: String, email: String, phone: String, password: String, referralCode: String?, onSuccess: () -> Unit) {
@@ -397,12 +463,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         )
         viewModelScope.launch {
             container.matchRepository.saveMatchRecord(record)
+            container.matchRepository.recordMatchForGameStats(user.id, record)
             container.walletRepository.recordMatchSettlement(txRef, gameId, mode, entryFee, won, draw, payout.platformCommission, payout.winnerReward)
             container.userRepository.addXpAndRecordMatch(won, draw, eloDelta, if (won) 120 else if (draw) 65 else 40)
             if (gameId == GameId.BRAIN_DUEL) container.rewardsRepository.incrementMissionProgress("mis_d1", 1)
             if (gameId == GameId.TANK_BATTLE) container.rewardsRepository.incrementMissionProgress("mis_d2", 1)
             if (won) container.rewardsRepository.incrementMissionProgress("mis_w1", 1)
         }
+        if (won) playSfx(SfxCue.VICTORY) else playSfx(SfxCue.DEFEAT)
         return record
     }
 
@@ -456,6 +524,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     "مكافأة الدخول اليومي", "Daily Login Bonus", PointCategory.PROMO
                 )
                 container.userRepository.addXpAndRecordMatch(false, true, 0, cfg.dailyLoginXp)
+                playSfx(SfxCue.REWARD_CELEBRATION)
                 _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
                     "+${cfg.dailyLoginPoints} ل.س ترويجية + ${cfg.dailyLoginXp} XP" else "+${cfg.dailyLoginPoints} Promo SYP & +${cfg.dailyLoginXp} XP"
             }
@@ -466,6 +535,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.rewardsRepository.claimMission(missionId).onSuccess { m ->
                 container.userRepository.addXpAndRecordMatch(false, true, 0, m.rewardXp)
+                playSfx(SfxCue.REWARD_CELEBRATION)
                 _statusBanner.value = if (uiState.value.language == AppLanguage.AR) "تم استلام +${m.rewardPoints} ل.س" else "Claimed +${m.rewardPoints} SYP!"
             }.onFailure { _statusBanner.value = it.message }
         }

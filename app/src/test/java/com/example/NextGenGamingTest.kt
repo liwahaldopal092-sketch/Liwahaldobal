@@ -262,11 +262,13 @@ class NextGenGamingTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("nav_tab_profile").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("hud_profile_chip").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("theme_mode_light_chip").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("profile_screen").performScrollToNode(hasTestTag("theme_mode_light_chip"))
+        composeRule.onNodeWithTag("theme_mode_light_chip").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("theme_mode_dark_chip").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("profile_screen").performScrollToNode(hasTestTag("theme_mode_dark_chip"))
+        composeRule.onNodeWithTag("theme_mode_dark_chip").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         // Navigate to Games -> Tank Armory Shop -> verify 3D preview viewport & weapon category filter

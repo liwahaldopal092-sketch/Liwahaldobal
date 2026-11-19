@@ -119,6 +119,56 @@ class LocalDatabaseInitializer(
         if (db.platformV2Dao().getPlatformSettingsOnce() == null) {
             db.platformV2Dao().upsertPlatformSettings(PlatformSettingsEntity.fromDomain(PlatformSettings()))
         }
+        if (db.gameStatsDao().countAll() == 0) {
+            val currentUserId = db.playerDao().getCurrentUserOnce()?.id ?: "player_current"
+            val initialMatches = SeedData.initialMatches()
+            val aggregated = initialMatches.groupBy { it.gameId }.map { (gameId, matches) ->
+                var wins = 0
+                var losses = 0
+                var draws = 0
+                var high = 0
+                var totalScore = 0L
+                var totalPoints = 0
+                var curStreak = 0
+                var bestStreak = 0
+                var lastTs = 0L
+                matches.sortedBy { it.timestamp }.forEach { m ->
+                    if (m.won) {
+                        wins++
+                        curStreak++
+                        if (curStreak > bestStreak) bestStreak = curStreak
+                    } else if (m.draw) {
+                        draws++
+                        curStreak = 0
+                    } else {
+                        losses++
+                        curStreak = 0
+                    }
+                    if (m.playerScore > high) high = m.playerScore
+                    totalScore += m.playerScore
+                    totalPoints += m.winnerReward
+                    if (m.timestamp > lastTs) lastTs = m.timestamp
+                }
+                GameStatsEntity(
+                    id = GameStatsEntity.keyFor(currentUserId, gameId),
+                    userId = currentUserId,
+                    gameCode = gameId.code,
+                    matchesPlayed = matches.size,
+                    wins = wins,
+                    losses = losses,
+                    draws = draws,
+                    highScore = high,
+                    totalScore = totalScore,
+                    totalPointsEarned = totalPoints,
+                    currentWinStreak = curStreak,
+                    bestWinStreak = bestStreak,
+                    lastPlayedAt = lastTs
+                )
+            }
+            if (aggregated.isNotEmpty()) {
+                db.gameStatsDao().insertAll(aggregated)
+            }
+        }
     }
 
     private suspend fun seedMessagingIfMissing() {
@@ -335,6 +385,11 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
     private val keyRightOffY = floatPreferencesKey("ctrl_right_off_y")
     private val keyGraphics = stringPreferencesKey("graphics_quality")
     private val keyDarkTheme = booleanPreferencesKey("dark_theme_enabled")
+    private val keyAudioMaster = floatPreferencesKey("audio_master_volume")
+    private val keyAudioMusic = floatPreferencesKey("audio_music_volume")
+    private val keyAudioSfx = floatPreferencesKey("audio_sfx_volume")
+    private val keyAudioMute = booleanPreferencesKey("audio_mute_all")
+    private val keyAudioMusicOn = booleanPreferencesKey("audio_music_enabled")
 
     override val language: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
         when (prefs[keyLang]) {
@@ -371,6 +426,16 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
         prefs[keyDarkTheme] ?: true
     }
 
+    override val audioSettings: Flow<AudioSettings> = context.dataStore.data.map { prefs ->
+        AudioSettings(
+            masterVolume = prefs[keyAudioMaster] ?: 0.8f,
+            musicVolume = prefs[keyAudioMusic] ?: 0.45f,
+            sfxVolume = prefs[keyAudioSfx] ?: 0.85f,
+            muteAll = prefs[keyAudioMute] ?: false,
+            musicEnabled = prefs[keyAudioMusicOn] ?: false
+        )
+    }
+
     override suspend fun setLanguage(language: AppLanguage) {
         context.dataStore.edit { it[keyLang] = language.code }
     }
@@ -396,6 +461,16 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
 
     override suspend fun setDarkThemeEnabled(enabled: Boolean) {
         context.dataStore.edit { it[keyDarkTheme] = enabled }
+    }
+
+    override suspend fun updateAudioSettings(settings: AudioSettings) {
+        context.dataStore.edit { prefs ->
+            prefs[keyAudioMaster] = settings.masterVolume.coerceIn(0f, 1f)
+            prefs[keyAudioMusic] = settings.musicVolume.coerceIn(0f, 1f)
+            prefs[keyAudioSfx] = settings.sfxVolume.coerceIn(0f, 1f)
+            prefs[keyAudioMute] = settings.muteAll
+            prefs[keyAudioMusicOn] = settings.musicEnabled
+        }
     }
 
     override suspend fun consumeDailyAttempt(gameId: GameId): Boolean {
@@ -821,7 +896,35 @@ class LocalWalletRepository(
 class LocalMatchRepository(private val db: OneVOneDatabase) : MatchRepository {
     override val matchHistory: Flow<List<MatchRecord>> = db.matchDao().observeMatchHistory().map { it.map(MatchRecordEntity::toDomain) }
     override val chanceHistory: Flow<List<ChanceHistoryEntry>> = db.matchDao().observeChanceHistory().map { it.map(ChanceHistoryEntity::toDomain) }
+    override val allGameStats: Flow<List<GameStats>> = db.gameStatsDao().observeAllGameStats().map { it.map(GameStatsEntity::toDomain) }
+    override fun observeUserGameStats(userId: String): Flow<List<GameStats>> =
+        db.gameStatsDao().observeStatsForUser(userId).map { it.map(GameStatsEntity::toDomain) }
+
     override suspend fun saveMatchRecord(record: MatchRecord) { db.matchDao().insertMatch(MatchRecordEntity.fromDomain(record)) }
+
+    override suspend fun recordMatchForGameStats(userId: String, record: MatchRecord) {
+        val dao = db.gameStatsDao()
+        val existing = dao.getStatOnce(userId, record.gameId.code)
+        val nextStreak = if (record.won) (existing?.currentWinStreak ?: 0) + 1 else 0
+        val nextBest = maxOf(existing?.bestWinStreak ?: 0, nextStreak)
+        val updated = GameStatsEntity(
+            id = existing?.id ?: GameStatsEntity.keyFor(userId, record.gameId),
+            userId = userId,
+            gameCode = record.gameId.code,
+            matchesPlayed = (existing?.matchesPlayed ?: 0) + 1,
+            wins = (existing?.wins ?: 0) + if (record.won) 1 else 0,
+            losses = (existing?.losses ?: 0) + if (!record.won && !record.draw) 1 else 0,
+            draws = (existing?.draws ?: 0) + if (record.draw) 1 else 0,
+            highScore = maxOf(existing?.highScore ?: 0, record.playerScore),
+            totalScore = (existing?.totalScore ?: 0L) + record.playerScore,
+            totalPointsEarned = (existing?.totalPointsEarned ?: 0) + if (record.won) record.winnerReward else 0,
+            currentWinStreak = nextStreak,
+            bestWinStreak = nextBest,
+            lastPlayedAt = maxOf(existing?.lastPlayedAt ?: 0L, record.timestamp)
+        )
+        dao.upsert(updated)
+    }
+
     override suspend fun saveChanceHistory(entry: ChanceHistoryEntry) { db.matchDao().insertChanceHistory(ChanceHistoryEntity.fromDomain(entry)) }
 }
 

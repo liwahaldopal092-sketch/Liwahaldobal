@@ -117,4 +117,12 @@ interface MessagingDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertChatPolicy(entity: ChatPolicyConfigEntity)
+
+    // Call History
+    @Query("SELECT * FROM call_history ORDER BY startedAt DESC")
+    fun observeAllCallHistory(): Flow<List<CallRecordEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCallRecord(entity: CallRecordEntity)
 }
+

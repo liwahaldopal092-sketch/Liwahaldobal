@@ -280,3 +280,49 @@ object ChatSecurityEngine {
         return Result.success(Unit)
     }
 }
+
+enum class CallDirection(val titleAr: String, val titleEn: String) {
+    OUTGOING("مكالمة صادرة", "Outgoing"),
+    INCOMING("مكالمة واردة", "Incoming")
+}
+
+enum class CallStatus(val titleAr: String, val titleEn: String) {
+    RINGING("جارٍ الرنين...", "Ringing..."),
+    CONNECTING("جارٍ الاتصال...", "Connecting..."),
+    CONNECTED("متصل", "Connected"),
+    ENDED("انتهت المكالمة", "Ended"),
+    MISSED("مكالمة فائتة", "Missed"),
+    REJECTED("مرفوضة", "Declined"),
+    FAILED_NO_SIGNALING("فشل الاتصال — خادم الإشارة غير مهيأ", "Signaling Server Required")
+}
+
+data class CallRecord(
+    val id: String,
+    val callerId: String,
+    val receiverId: String,
+    val peerName: String,
+    val direction: CallDirection = CallDirection.OUTGOING,
+    val status: CallStatus = CallStatus.FAILED_NO_SIGNALING,
+    val startedAt: Long = System.currentTimeMillis(),
+    val endedAt: Long = 0L,
+    val durationSec: Int = 0,
+    val errorMessage: String = ""
+)
+
+data class AudioSettings(
+    val masterVolume: Float = 0.8f,
+    val musicVolume: Float = 0.45f,
+    val sfxVolume: Float = 0.85f,
+    val muteAll: Boolean = false,
+    val musicEnabled: Boolean = false
+)
+
+object CallSignalingConfig {
+    // External WebRTC signaling + TURN/STUN infrastructure URLs (not provisioned locally)
+    const val SIGNALING_WSS_URL: String = ""
+    const val TURN_SERVER_URL: String = ""
+
+    fun isConfigured(): Boolean =
+        SIGNALING_WSS_URL.isNotBlank() && TURN_SERVER_URL.isNotBlank()
+}
+

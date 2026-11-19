@@ -23,9 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.domain.economy.CompetitionEconomy
@@ -776,3 +778,354 @@ fun MatchSettlementCard(
         }
     }
 }
+
+@Composable
+fun ClubUnifiedTopHeader(
+    user: PlayerAccount?,
+    points: Int,
+    language: AppLanguage,
+    avatarMediaPath: String? = null,
+    unreadNotifications: Int = 0,
+    musicEnabled: Boolean = false,
+    onOpenDrawer: () -> Unit,
+    onOpenRewards: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenWallet: () -> Unit,
+    onOpenProfile: () -> Unit
+) {
+    val s = LocalStrings.current
+    val isAr = language == AppLanguage.AR
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("home_player_header")
+    ) {
+        // Explicit visual Left (actions) and Right (account + balance) placement in both RTL & LTR
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // LEFT SIDE: Menu drawer + Rewards + Notifications (with badge) + Settings
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = onOpenDrawer,
+                        modifier = Modifier.size(44.dp).testTag("sidebar_menu_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = if (isAr) "القائمة الجانبية" else "Navigation Drawer",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenRewards,
+                        modifier = Modifier.size(44.dp).testTag("header_rewards_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CardGiftcard,
+                            contentDescription = s.rewardsHubTitle,
+                            tint = AmberGold
+                        )
+                    }
+                    Box(modifier = Modifier.testTag("hud_notifications_btn")) {
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = if (isAr) "الإشعارات" else "Notifications",
+                                tint = if (unreadNotifications > 0) AmberGold else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (unreadNotifications > 0) {
+                            Badge(
+                                containerColor = CrimsonAlert,
+                                contentColor = PureWhite,
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            ) {
+                                Text(if (unreadNotifications > 9) "9+" else "$unreadNotifications")
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(44.dp).testTag("header_settings_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (musicEnabled) Icons.Default.Tune else Icons.Default.Settings,
+                            contentDescription = s.settingsTitle,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
+
+                // RIGHT SIDE: SYP Balance Pill + Authenticated Player Account Chip (Avatar, Username, Level)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Surface(
+                        onClick = onOpenWallet,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp).testTag("hud_wallet_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = AmberGold, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = SypCurrencyFormatter.formatSyp(points, language),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenProfile)
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag("hud_profile_chip")
+                    ) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = user?.username ?: "Player",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 88.dp)
+                            )
+                            Text(
+                                text = "${s.levelLabel} ${user?.level ?: 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val hasPhoto = LocalMediaAssetImage(
+                                filePath = avatarMediaPath,
+                                contentDescription = user?.username ?: "Avatar",
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (!hasPhoto) {
+                                Text(
+                                    text = user?.avatarTag ?: "1V1",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ClubSidebarDrawerContent(
+    user: PlayerAccount?,
+    points: Int,
+    language: AppLanguage,
+    avatarMediaPath: String? = null,
+    unreadNotifications: Int = 0,
+    musicEnabled: Boolean = false,
+    showAdminEntry: Boolean = false,
+    onNavigate: (String) -> Unit,
+    onOpenSupport: () -> Unit,
+    onToggleMusic: () -> Unit,
+    onToggleLanguage: () -> Unit,
+    onClose: () -> Unit
+) {
+    val s = LocalStrings.current
+    val isAr = language == AppLanguage.AR
+
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerContentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.width(300.dp).testTag("club_sidebar_drawer")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // Drawer Player Card
+            GlassCard(accentColor = ElectricPurple) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(ElectricPurple, ElectricCyan))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val hasPhoto = LocalMediaAssetImage(
+                            filePath = avatarMediaPath,
+                            contentDescription = user?.username ?: "Avatar",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (!hasPhoto) {
+                            Text(user?.avatarTag ?: "1V1", style = MaterialTheme.typography.titleSmall, color = PureWhite, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(user?.username ?: "Player", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("${s.levelLabel} ${user?.level ?: 1} • ${SypCurrencyFormatter.formatSyp(points, language)}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            DrawerNavRow(
+                icon = Icons.Default.Person,
+                label = if (isAr) "ملفي الشخصي" else "My Profile",
+                tag = "sidebar_item_profile",
+                onClick = { onClose(); onNavigate("profile") }
+            )
+            DrawerNavRow(
+                icon = Icons.Default.AccountBalanceWallet,
+                label = s.walletTitle,
+                tag = "sidebar_item_wallet",
+                onClick = { onClose(); onNavigate("wallet") }
+            )
+            DrawerNavRow(
+                icon = Icons.Default.CardGiftcard,
+                label = s.rewardsHubTitle,
+                tag = "sidebar_item_rewards",
+                onClick = { onClose(); onNavigate("rewards") }
+            )
+            DrawerNavRow(
+                icon = Icons.Default.Notifications,
+                label = if (isAr) "الإشعارات" else "Notifications",
+                badgeCount = unreadNotifications,
+                tag = "sidebar_item_notifications",
+                onClick = { onClose(); onNavigate("notifications") }
+            )
+            DrawerNavRow(
+                icon = Icons.Default.People,
+                label = if (isAr) "الأصدقاء وجهات الاتصال" else "Friends & Contacts",
+                tag = "sidebar_item_friends",
+                onClick = { onClose(); onNavigate("friends") }
+            )
+            DrawerNavRow(
+                icon = Icons.Default.Call,
+                label = s.callHistoryTitle,
+                tag = "sidebar_item_calls",
+                onClick = { onClose(); onNavigate("call_history") }
+            )
+            DrawerNavRow(
+                icon = Icons.Default.MilitaryTech,
+                label = if (isAr) "الترسانة والتطويرات 3D" else "Arsenal & 3D Loadouts",
+                tag = "sidebar_item_arsenal",
+                onClick = { onClose(); onNavigate("arsenal_inventory") }
+            )
+
+            HorizontalDivider(color = SubtleDivider, modifier = Modifier.padding(vertical = 6.dp))
+
+            DrawerNavRow(
+                icon = if (musicEnabled) Icons.Default.MusicNote else Icons.Default.MusicOff,
+                label = if (isAr) (if (musicEnabled) "الموسيقى: مفعّلة" else "الموسيقى: متوقفة") else (if (musicEnabled) "Music: Playing" else "Music: Paused"),
+                tag = "sidebar_item_music",
+                onClick = onToggleMusic
+            )
+            DrawerNavRow(
+                icon = Icons.Default.Language,
+                label = if (isAr) "التبديل إلى English" else "Switch to العربية",
+                tag = "sidebar_item_language",
+                onClick = onToggleLanguage
+            )
+            DrawerNavRow(
+                icon = Icons.Default.SupportAgent,
+                label = if (isAr) "الدعم الفني الرسمي" else "Help & Support",
+                tag = "sidebar_item_support",
+                onClick = { onClose(); onOpenSupport() }
+            )
+            DrawerNavRow(
+                icon = Icons.Default.Settings,
+                label = s.settingsTitle,
+                tag = "sidebar_item_settings",
+                onClick = { onClose(); onNavigate("settings") }
+            )
+
+            if (showAdminEntry) {
+                HorizontalDivider(color = SubtleDivider, modifier = Modifier.padding(vertical = 6.dp))
+                DrawerNavRow(
+                    icon = Icons.Default.AdminPanelSettings,
+                    label = s.adminDashboardTitle,
+                    tint = AmberGold,
+                    tag = "sidebar_item_admin",
+                    onClick = { onClose(); onNavigate("admin_dashboard") }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerNavRow(
+    icon: ImageVector,
+    label: String,
+    badgeCount: Int = 0,
+    tint: Color = MaterialTheme.colorScheme.secondary,
+    tag: String,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        label = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (badgeCount > 0) {
+                    Badge(containerColor = CrimsonAlert, contentColor = PureWhite) {
+                        Text("$badgeCount")
+                    }
+                }
+            }
+        },
+        selected = false,
+        onClick = onClick,
+        icon = { Icon(icon, contentDescription = null, tint = tint) },
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag(tag)
+    )
+}
+
