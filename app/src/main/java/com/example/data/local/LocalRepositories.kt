@@ -334,6 +334,7 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
     private val keyRightOffX = floatPreferencesKey("ctrl_right_off_x")
     private val keyRightOffY = floatPreferencesKey("ctrl_right_off_y")
     private val keyGraphics = stringPreferencesKey("graphics_quality")
+    private val keyDarkTheme = booleanPreferencesKey("dark_theme_enabled")
 
     override val language: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
         when (prefs[keyLang]) {
@@ -366,6 +367,10 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
         GraphicsQuality.entries.firstOrNull { it.name == prefs[keyGraphics] } ?: GraphicsQuality.HIGH
     }
 
+    override val darkThemeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[keyDarkTheme] ?: true
+    }
+
     override suspend fun setLanguage(language: AppLanguage) {
         context.dataStore.edit { it[keyLang] = language.code }
     }
@@ -387,6 +392,10 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
 
     override suspend fun setGraphicsQuality(quality: GraphicsQuality) {
         context.dataStore.edit { it[keyGraphics] = quality.name }
+    }
+
+    override suspend fun setDarkThemeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[keyDarkTheme] = enabled }
     }
 
     override suspend fun consumeDailyAttempt(gameId: GameId): Boolean {

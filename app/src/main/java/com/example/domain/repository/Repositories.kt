@@ -52,11 +52,13 @@ interface SettingsRepository {
     val dailyLoginClaimed: Flow<Boolean>
     val controlSettings: Flow<ControlSettings>
     val graphicsQuality: Flow<GraphicsQuality>
+    val darkThemeEnabled: Flow<Boolean>
     suspend fun setLanguage(language: AppLanguage)
     suspend fun consumeDailyAttempt(gameId: GameId): Boolean
     suspend fun claimDailyLogin(): Boolean
     suspend fun updateControlSettings(settings: ControlSettings)
     suspend fun setGraphicsQuality(quality: GraphicsQuality)
+    suspend fun setDarkThemeEnabled(enabled: Boolean)
 }
 
 interface UserRepository {

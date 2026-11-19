@@ -64,6 +64,7 @@ data class ClubUiState(
     // V3 Next-Gen Gaming State
     val controlSettings: ControlSettings = ControlSettings(),
     val graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH,
+    val darkThemeEnabled: Boolean = true,
     // V3 Real-Time Chat, Friends & Notifications State
     val chatPolicy: ChatPolicyConfig = ChatPolicyConfig(),
     val conversations: List<Conversation> = emptyList(),
@@ -148,8 +149,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             _backupPreview,
             combine(
                 container.settingsRepository.controlSettings,
-                container.settingsRepository.graphicsQuality
-            ) { ctrl, gfx -> ctrl to gfx }
+                container.settingsRepository.graphicsQuality,
+                container.settingsRepository.darkThemeEnabled
+            ) { ctrl, gfx, dark -> Triple(ctrl, gfx, dark) }
         ) { att, sec, recKey, bak, v3 -> Tuple5(att, sec, recKey, bak, v3) }
     ) { cms, media, lkCfg, lkTiers, extra -> Tuple5(cms, media, lkCfg, lkTiers, extra) }
 
@@ -201,7 +203,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             cmsSections = cl.a, mediaAssets = cl.b, luckConfigs = cl.c, luckPrizeTiers = cl.d,
             luckAttempts = cl.e.a, securityEvents = cl.e.b,
             lastRecoveryKeyGenerated = cl.e.c, backupExportPreview = cl.e.d,
-            controlSettings = cl.e.e.first, graphicsQuality = cl.e.e.second,
+            controlSettings = cl.e.e.first, graphicsQuality = cl.e.e.second, darkThemeEnabled = cl.e.e.third,
             chatPolicy = msg.a, conversations = msg.b, userChatProfiles = msg.c,
             friendships = msg.d, blockedUsers = msg.e.a, socialNotifications = msg.e.b,
             messageReports = msg.e.c, totalMessagesCount = msg.e.d,
@@ -226,6 +228,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setLanguage(lang: AppLanguage) { viewModelScope.launch { container.settingsRepository.setLanguage(lang) } }
+    fun setDarkThemeEnabled(enabled: Boolean) { viewModelScope.launch { container.settingsRepository.setDarkThemeEnabled(enabled) } }
+    fun toggleThemeMode() { setDarkThemeEnabled(!uiState.value.darkThemeEnabled) }
     fun updateMatchSetup(setup: MatchSetup) { _activeMatchSetup.value = setup }
 
     // --- User Accounts & Auth ---
@@ -324,7 +328,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             container.referralRepository.redeemReferralCode(uid, code)
                 .onSuccess { rec ->
                     _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
-                        "تم تفعيل رمز الإحالة (+${rec.inviteeReward} نقطة)" else "Referral applied (+${rec.inviteeReward} pts)"
+                        "تم تفعيل رمز الإحالة (+${rec.inviteeReward} ل.س)" else "Referral applied (+${rec.inviteeReward} SYP)"
                 }
                 .onFailure { _statusBanner.value = it.message }
         }
@@ -337,7 +341,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             container.walletRepository.simulateTestPackagePurchase(uid, pkg)
                 .onSuccess { tx ->
                     _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
-                        "محاكاة شراء اختبارية: +${tx.amount} نقطة" else "Simulated purchase: +${tx.amount} pts"
+                        "محاكاة شراء اختبارية: +${tx.amount} ل.س" else "Simulated purchase: +${tx.amount} SYP"
                 }
                 .onFailure { _statusBanner.value = it.message }
         }
@@ -453,7 +457,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 )
                 container.userRepository.addXpAndRecordMatch(false, true, 0, cfg.dailyLoginXp)
                 _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
-                    "+${cfg.dailyLoginPoints} نقطة ترويجية + ${cfg.dailyLoginXp} XP" else "+${cfg.dailyLoginPoints} Promo Pts & +${cfg.dailyLoginXp} XP"
+                    "+${cfg.dailyLoginPoints} ل.س ترويجية + ${cfg.dailyLoginXp} XP" else "+${cfg.dailyLoginPoints} Promo SYP & +${cfg.dailyLoginXp} XP"
             }
         }
     }
@@ -462,7 +466,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.rewardsRepository.claimMission(missionId).onSuccess { m ->
                 container.userRepository.addXpAndRecordMatch(false, true, 0, m.rewardXp)
-                _statusBanner.value = if (uiState.value.language == AppLanguage.AR) "تم استلام +${m.rewardPoints} نقطة" else "Claimed +${m.rewardPoints} pts!"
+                _statusBanner.value = if (uiState.value.language == AppLanguage.AR) "تم استلام +${m.rewardPoints} ل.س" else "Claimed +${m.rewardPoints} SYP!"
             }.onFailure { _statusBanner.value = it.message }
         }
     }

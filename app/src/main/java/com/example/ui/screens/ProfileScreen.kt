@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.economy.CompetitionEconomy
 import com.example.domain.model.ReferralStatus
 import com.example.i18n.AppLanguage
@@ -35,12 +36,13 @@ import com.example.ui.theme.*
 /**
  * Normal player profile screen — strictly separated from any Admin portal UI,
  * links, or credentials. Includes Player stats, Referral Code & History,
- * Language Switcher, Inventory, and Account/Security entry.
+ * Language & Theme Switchers, Inventory, and Account/Security entry.
  */
 @Composable
 fun ProfileScreen(
     state: ClubUiState,
     onSetLanguage: (AppLanguage) -> Unit,
+    onSetDarkTheme: (Boolean) -> Unit = {},
     onRedeemReferralCode: (String) -> Unit,
     onOpenAccountSecurity: () -> Unit
 ) {
@@ -105,16 +107,16 @@ fun ProfileScreen(
                             Text(
                                 text = (if (lang == AppLanguage.AR) user?.displayNameAr else user?.displayNameEn)?.ifBlank { user?.username } ?: "Player",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = PureWhite
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text("@${user?.username ?: ""} • ${s.levelLabel} ${user?.level ?: 1} • ${user?.xp ?: 0} XP", style = MaterialTheme.typography.bodySmall, color = ElectricCyan)
+                            Text("@${user?.username ?: ""} • ${s.levelLabel} ${user?.level ?: 1} • ${user?.xp ?: 0} XP", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                     StatusBadge(if (lang == AppLanguage.AR) division.titleAr else division.titleEn, divisionColor(division))
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Elo: ${user?.eloRating ?: 1200}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                    Text("Elo: ${user?.eloRating ?: 1200}", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
                     Text("W: ${user?.wins ?: 0} / L: ${user?.losses ?: 0}", color = EmeraldWin, style = MaterialTheme.typography.titleSmall)
                     Text("${s.winStreakLabel}: ${user?.winStreak ?: 0}", color = AmberGold, style = MaterialTheme.typography.titleSmall)
                 }
@@ -125,10 +127,10 @@ fun ProfileScreen(
         item {
             GlassCard(accentColor = ElectricCyan) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.ManageAccounts, contentDescription = null, tint = ElectricCyan)
+                    Icon(Icons.Default.ManageAccounts, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(v2.accountSecurityTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                        Text("${user?.email.orEmpty()} • ${user?.phone.orEmpty()}".trim(' ', '•'), style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                        Text(v2.accountSecurityTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("${user?.email.orEmpty()} • ${user?.phone.orEmpty()}".trim(' ', '•'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     StatusBadge(
                         text = if (lang == AppLanguage.AR) (user?.accountStatus?.titleAr ?: "نشط") else (user?.accountStatus?.titleEn ?: "ACTIVE"),
@@ -151,10 +153,10 @@ fun ProfileScreen(
             GlassCard(accentColor = AmberGold) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.GroupAdd, contentDescription = null, tint = AmberGold)
-                    Text(v2.referralProgramTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                    Text(v2.referralProgramTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(v2.yourReferralCode, style = MaterialTheme.typography.labelMedium, color = SoftSilver)
+                Text(v2.yourReferralCode, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -202,15 +204,15 @@ fun ProfileScreen(
                             },
                             modifier = Modifier.size(48.dp).testTag("share_referral_btn")
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = v2.shareCode, tint = ElectricCyan)
+                            Icon(Icons.Default.Share, contentDescription = v2.shareCode, tint = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${v2.referralStatsLabel}: $completedCount • +$referralPointsEarned ${s.pointsLabel}",
+                    text = "${v2.referralStatsLabel}: $completedCount • +${SypCurrencyFormatter.formatSyp(referralPointsEarned, lang)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ElectricCyan
+                    color = MaterialTheme.colorScheme.tertiary
                 )
                 Spacer(Modifier.height(10.dp))
 
@@ -241,7 +243,7 @@ fun ProfileScreen(
 
                 if (myReferrals.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
-                    Text(v2.referralHistoryTitle, style = MaterialTheme.typography.labelLarge, color = PureWhite)
+                    Text(v2.referralHistoryTitle, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(4.dp))
                     myReferrals.take(4).forEach { rec ->
                         Text(
@@ -254,12 +256,47 @@ fun ProfileScreen(
             }
         }
 
+        // Theme Mode Switcher (Dark Mode <-> Light Mode)
+        item {
+            GlassCard(accentColor = MaterialTheme.colorScheme.primary) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        imageVector = if (state.darkThemeEnabled) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (lang == AppLanguage.AR) "مظهر التطبيق (ليلي / نهاري)" else "Appearance Theme (Dark / Light)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(
+                        selected = state.darkThemeEnabled,
+                        onClick = { onSetDarkTheme(true) },
+                        leadingIcon = { Icon(Icons.Default.DarkMode, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(if (lang == AppLanguage.AR) "الوضع الداكن" else "Dark Mode") },
+                        modifier = Modifier.weight(1f).testTag("theme_mode_dark_chip")
+                    )
+                    FilterChip(
+                        selected = !state.darkThemeEnabled,
+                        onClick = { onSetDarkTheme(false) },
+                        leadingIcon = { Icon(Icons.Default.LightMode, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(if (lang == AppLanguage.AR) "الوضع الفاتح" else "Light Mode") },
+                        modifier = Modifier.weight(1f).testTag("theme_mode_light_chip")
+                    )
+                }
+            }
+        }
+
         // Language Switcher (Arabic RTL Default <-> English LTR)
         item {
             GlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Language, contentDescription = null, tint = ElectricBlue)
-                    Text(s.languageSwitcher, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                    Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                    Text(s.languageSwitcher, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -282,7 +319,7 @@ fun ProfileScreen(
         // Badges & Owned Inventory
         item {
             GlassCard {
-                Text(s.badgesTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(s.badgesTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (user?.badges ?: emptyList()).forEach { b ->
@@ -290,14 +327,14 @@ fun ProfileScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(s.inventoryTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(s.inventoryTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(6.dp))
                 val ownedUpgrades = state.upgrades.filter { it.owned }
                 ownedUpgrades.forEach { u ->
                     Text(
                         text = "• ${if (lang == AppLanguage.AR) u.nameAr else u.nameEn} (${if (u.equipped) s.equipped else s.owned})",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (u.equipped) EmeraldWin else SoftSilver
+                        color = if (u.equipped) EmeraldWin else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

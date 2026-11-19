@@ -310,7 +310,7 @@ object TankBattlePhysics {
                 continue
             }
             if (sh.fromPlayer && hypot(nx - e.x, ny - e.y) < 36f) {
-                val valid = NextGenLoadoutResolver.validateHitDelta(sh.damage, maxAllowedSingleHit = 90, nowMs - lastHitTime, minIntervalMs = 80L)
+                val valid = NextGenLoadoutResolver.validateHitDelta(sh.damage, maxAllowedSingleHit = 90, nowMs - lastHitTime, minIntervalMs = 20L)
                 if (valid) {
                     val absorb = minOf(e.armor, sh.damage / 2)
                     e = e.copy(
@@ -383,21 +383,43 @@ object TankBattlePhysics {
         if (!isSpecialEmp && p.reloadMs > 0) return world
         if (isSpecialEmp && p.specialCooldownMs > 0) return world
 
-        val spreadDeg = if (stats.accuracyBonus >= 25) 0f else ((-3..3).random() * (1f - stats.accuracyBonus / 45f))
-        val rad = (p.turretAngleDeg + spreadDeg) * PI.toFloat() / 180f
-        val dmg = if (isSpecialEmp) (stats.cannonDamage * 1.45f).toInt() else (stats.cannonDamage + ammo.bonusDamage)
-        val mx = p.x + cos(rad) * 46f
-        val my = p.y + sin(rad) * 46f
-        val shellColor = if (isSpecialEmp) ElectricCyan else ammo.color
-        val playerShell = TankShell(
-            x = mx, y = my,
-            vx = cos(rad) * ammo.speed, vy = sin(rad) * ammo.speed,
-            fromPlayer = true, damage = dmg, color = shellColor,
-            isEmp = isSpecialEmp || ammo.isEmp
-        )
-        fx.spawnMuzzleFlash(mx, my, rad, shellColor, quality)
+        val arch = stats.weaponArchetype
+        val baseSpread = if (stats.accuracyBonus >= 25) 0f else ((-3..3).random() * (1f - stats.accuracyBonus / 45f))
+        val burstCount = if (isSpecialEmp) 1 else arch.burstCount.coerceIn(1, 3)
+        val perShotDmg = if (isSpecialEmp) {
+            (stats.cannonDamage * 1.45f).toInt() + stats.specialAmmoBonus
+        } else {
+            (stats.cannonDamage + ammo.bonusDamage + stats.specialAmmoBonus).coerceAtLeast(5)
+        }
+        val shellColor = when {
+            isSpecialEmp -> ElectricCyan
+            arch.isBeam -> parseHexColor(stats.secondaryColorHex, ElectricCyan)
+            arch == WeaponArchetype.ENERGY_WEAPON -> ElectricPurpleGlow
+            else -> ammo.color
+        }
 
-        val newShells = world.shells.toMutableList().apply { add(playerShell) }
+        val newShells = world.shells.toMutableList()
+        for (idx in 0 until burstCount) {
+            val burstSpread = when {
+                burstCount == 1 -> 0f
+                burstCount == 2 -> if (idx == 0) -2.4f else 2.4f
+                else -> (idx - 1) * 3.0f
+            }
+            val rad = (p.turretAngleDeg + baseSpread + burstSpread) * PI.toFloat() / 180f
+            val spd = ammo.speed * arch.projectileSpeedFactor * (1f + idx * 0.08f)
+            val mx = p.x + cos(rad) * (46f + idx * 14f)
+            val my = p.y + sin(rad) * (46f + idx * 14f)
+            newShells.add(
+                TankShell(
+                    x = mx, y = my,
+                    vx = cos(rad) * spd, vy = sin(rad) * spd,
+                    fromPlayer = true, damage = perShotDmg, color = shellColor,
+                    isEmp = isSpecialEmp || ammo.isEmp
+                )
+            )
+            if (idx == 0) fx.spawnMuzzleFlash(mx, my, rad, shellColor, quality)
+        }
+
         if (playStyle == PlayStyle.TURN_BASED && world.enemy.hp > 0) {
             val bRad = atan2(p.y - world.enemy.y, p.x - world.enemy.x)
             newShells.add(

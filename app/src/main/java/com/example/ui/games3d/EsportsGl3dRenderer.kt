@@ -60,6 +60,7 @@ class EsportsGl3dRenderer(
     private var uModelHandle = 0
     private var uColorHandle = 0
     private var uLightDirHandle = 0
+    private var uEmissiveHandle = 0
     private var uCamPosHandle = 0
     private var uIsFloorHandle = 0
     private var uEmissiveHandle = 0

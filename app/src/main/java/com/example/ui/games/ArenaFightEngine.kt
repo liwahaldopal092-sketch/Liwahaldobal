@@ -52,6 +52,7 @@ enum class CombatMoveKind(
     HEAVY_KICK("ركلة ثقيلة", "Heavy Kick", 22, 0.18f, 450, 20, 0.11f, isHeavy = true),
     JUMP_ATTACK("ضربة قفز", "Jump Strike", 19, 0.17f, 380, 15, 0.08f, isHeavy = true),
     WEAPON_SLASH("ضربة سيف", "Sword Slash", 17, 0.21f, 310, 12, 0.06f),
+    WEAPON_FIRE("إطلاق طاقة", "Energy Fire", 16, 0.68f, 250, 10, 0.04f),
     SPECIAL_ATTACK("هجوم خاص", "Special Surge", 32, 0.24f, 520, 45, 0.15f, isHeavy = true),
     COUNTERATTACK("هجوم مضاد!", "Counterstrike!", 24, 0.20f, 320, 8, 0.11f, isHeavy = true)
 }
@@ -127,7 +128,8 @@ object ArenaFightPhysics {
         if (actual == CombatMoveKind.SPECIAL_ATTACK && p.energy < 60) return world
         if (p.stamina < actual.staminaCost) return world
 
-        val adjustedDuration = (actual.durationMs / (stats.attackSpeedMultiplier * style.speedFactor)).toInt().coerceAtLeast(140)
+        val speedBoost = stats.attackSpeedMultiplier * style.speedFactor * (if (actual == CombatMoveKind.WEAPON_FIRE) stats.coolingFactor else 1f)
+        val adjustedDuration = (actual.durationMs / speedBoost).toInt().coerceAtLeast(130)
         p = p.copy(
             stamina = (p.stamina - actual.staminaCost).coerceAtLeast(0),
             energy = if (actual == CombatMoveKind.SPECIAL_ATTACK) p.energy - 60 else p.energy,
@@ -139,8 +141,8 @@ object ArenaFightPhysics {
             punchToggle = if (actual == CombatMoveKind.LEFT_PUNCH || actual == CombatMoveKind.RIGHT_PUNCH) !p.punchToggle else p.punchToggle,
             comboCount = p.comboCount + 1
         )
-        if (actual == CombatMoveKind.SPECIAL_ATTACK) {
-            fx.spawnExplosion(p.x * 1000f, 340f, style.accent, PureWhite, 0.9f, quality)
+        if (actual == CombatMoveKind.SPECIAL_ATTACK || actual == CombatMoveKind.WEAPON_FIRE) {
+            fx.spawnExplosion(p.x * 1000f, 340f, style.accent, PureWhite, if (actual == CombatMoveKind.SPECIAL_ATTACK) 0.9f else 0.55f, quality)
         }
         return world.copy(
             player = p,
@@ -225,11 +227,13 @@ object ArenaFightPhysics {
         if (p.activeMove != CombatMoveKind.IDLE && !p.moveHitApplied && p.moveTimerMs < p.activeMove.durationMs * 0.65f) {
             val move = p.activeMove
             val dist = abs(e.x - p.x)
+            val effectiveRange = move.rangeNorm + stats.rangeBonus + (if (move == CombatMoveKind.WEAPON_FIRE && stats.hasLaserAim) 0.08f else 0f)
             val verticalOk = if (move.isLow) e.yOffset < 0.15f else abs(e.yOffset - p.yOffset) < 0.34f
-            if (dist <= move.rangeNorm && verticalOk && e.dodgeFramesMs <= 0) {
-                val rawDmg = move.baseDamage + (stats.attackPower / 2) + style.damageBonus
+            if (dist <= effectiveRange && verticalOk && e.dodgeFramesMs <= 0) {
+                val rangedBonus = if (move == CombatMoveKind.WEAPON_FIRE) stats.specialAmmoDamage else 0
+                val rawDmg = move.baseDamage + (stats.attackPower / 2) + style.damageBonus + rangedBonus
                 val finalDmg = if (e.blocking && !move.isLow) (rawDmg * 0.38f).toInt().coerceAtLeast(2) else rawDmg
-                val ok = NextGenLoadoutResolver.validateHitDelta(finalDmg, 80, nowMs - lastHitMs, 65L)
+                val ok = NextGenLoadoutResolver.validateHitDelta(finalDmg, 85, nowMs - lastHitMs, 45L)
                 if (ok) {
                     val push = p.facing * move.knockbackX
                     e = e.copy(
@@ -508,6 +512,7 @@ private fun DrawScope.drawArticulatedFighter(
         Offset(hand.x + 8.dp.toPx() * dir, hand.y - swordLen * 0.7f)
     }
     drawLine(bladeColor, hand, swordTip, strokeWidth = (if (hasHeavySword) 4.8.dp else 3.2.dp).toPx(), cap = StrokeCap.Round)
+    val isFiring = actor.activeMove == CombatMoveKind.WEAPON_FIRE
     if (isSlashing) {
         drawArc(
             color = bladeColor.copy(alpha = 0.65f),
@@ -518,6 +523,11 @@ private fun DrawScope.drawArticulatedFighter(
             size = Size(58.dp.toPx(), 58.dp.toPx()),
             style = Stroke(4.dp.toPx())
         )
+    }
+    if (isFiring) {
+        val beamEnd = Offset((cx + 220.dp.toPx() * dir).coerceIn(0f, size.width), shoulderY + 6.dp.toPx())
+        drawLine(bladeColor, hand, beamEnd, strokeWidth = 5.5.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(PureWhite, hand, beamEnd, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
     }
 
     // Shield Defense Aura

@@ -147,7 +147,7 @@ class V2ViewModelActions(
                 "تعديل إداري (${category.titleAr}): $reason",
                 "Admin adjustment (${category.titleEn}): $reason"
             )
-            handleResult(res, "تعديل رصيد $delta نقطة", "Adjusted balance by $delta pts", playerId)
+            handleResult(res, "تعديل رصيد $delta ل.س", "Adjusted balance by $delta SYP", playerId)
         }
     }
 
@@ -416,6 +416,42 @@ class V2ViewModelActions(
         scope.launch {
             val res = container.dynamicUiRepository.updatePlatformSettings(token(), settings)
             handleResult(res, "تم حفظ إعدادات المنصة العامة", "Updated global platform settings", "global_platform_settings")
+        }
+    }
+
+    fun adminUpdateDefaultControls(controls: ControlSettings) {
+        scope.launch {
+            val st = stateProvider()
+            val adminId = st.activeAdminSession?.userId
+            val operator = st.allPlayers.firstOrNull { it.id == adminId }
+            val allowed = token().isNotBlank() && (
+                (operator != null && com.example.domain.security.AdminPermission.MANAGE_GAME_DEEP_SETTINGS in com.example.domain.security.AdminPermissionMatrix.effectivePermissions(operator)) ||
+                    st.activeAdminRole == AdminRole.SUPER_ADMIN
+                )
+            if (!allowed) {
+                statusBanner.value = if (isAr()) "صلاحية غير كافية لتعديل إعدادات التحكم" else "Insufficient permission to update default controls"
+                return@launch
+            }
+            container.settingsRepository.updateControlSettings(controls)
+            handleResult(Result.success(Unit), "تم حفظ إعدادات أزرار التحكم الافتراضية", "Saved default touch control layout", "default_controls")
+        }
+    }
+
+    fun adminUpdateDefaultGraphics(quality: GraphicsQuality) {
+        scope.launch {
+            val st = stateProvider()
+            val adminId = st.activeAdminSession?.userId
+            val operator = st.allPlayers.firstOrNull { it.id == adminId }
+            val allowed = token().isNotBlank() && (
+                (operator != null && com.example.domain.security.AdminPermission.MANAGE_GAME_DEEP_SETTINGS in com.example.domain.security.AdminPermissionMatrix.effectivePermissions(operator)) ||
+                    st.activeAdminRole == AdminRole.SUPER_ADMIN
+                )
+            if (!allowed) {
+                statusBanner.value = if (isAr()) "صلاحية غير كافية لتعديل جودة الرسوميات" else "Insufficient permission to update default graphics"
+                return@launch
+            }
+            container.settingsRepository.setGraphicsQuality(quality)
+            handleResult(Result.success(Unit), "تم ضبط جودة الرسوميات الافتراضية (${quality.titleAr})", "Set default 3D graphics quality (${quality.titleEn})", "default_graphics")
         }
     }
 

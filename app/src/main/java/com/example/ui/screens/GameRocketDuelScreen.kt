@@ -120,7 +120,7 @@ fun GameRocketDuelScreen(
 
     val ctrl = state.controlSettings
     val leftHanded = ctrl.leftHandedLayout
-    val joystickSize = (114f * ctrl.buttonScale).dp
+    val dpadKeySize = (50f * ctrl.buttonScale).dp
     val btnSize = (62f * ctrl.buttonScale).dp
 
     Box(
@@ -226,13 +226,13 @@ fun GameRocketDuelScreen(
             }
         } else {
             val moveCluster: @Composable () -> Unit = {
-                VirtualAnalogJoystick(
-                    sizeDp = joystickSize,
+                TactileDirectionalPad(
+                    keySizeDp = dpadKeySize,
                     sensitivity = ctrl.joystickSensitivity,
                     opacity = ctrl.buttonOpacity,
                     accentColor = ElectricCyan,
                     vibrationEnabled = ctrl.vibrationEnabled,
-                    label = if (isAr) "طيران" else "THRUST",
+                    showVerticalKeys = true,
                     onVectorChange = { moveVec = it }
                 )
             }
@@ -241,57 +241,49 @@ fun GameRocketDuelScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GamingTactileButton(
-                                label = if (world.targetLocked) "LOCK" else "FREE",
-                                icon = Icons.Default.TrackChanges,
-                                color = if (world.targetLocked) EmeraldWin else MutedSlate,
-                                sizeDp = btnSize * 0.82f,
-                                opacity = ctrl.buttonOpacity,
-                                vibrationEnabled = ctrl.vibrationEnabled,
-                                onClick = { world = world.copy(targetLocked = !world.targetLocked) }
-                            )
-                            GamingTactileButton(
                                 label = if (isAr) "درع" else "SHIELD",
                                 icon = Icons.Default.Shield,
                                 color = ElectricBlue,
-                                sizeDp = btnSize * 0.82f,
+                                sizeDp = btnSize * 0.85f,
                                 opacity = ctrl.buttonOpacity,
                                 enabled = world.player.shieldCooldownMs == 0,
                                 vibrationEnabled = ctrl.vibrationEnabled,
                                 testTag = "rocket_shield_btn",
-                                onClick = { world = RocketDuelPhysics.triggerShield(world) }
+                                onClick = { world = RocketDuelPhysics.triggerShield(world, stats.shieldDurationMs) }
                             )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GamingTactileButton(
                                 label = if (isAr) "تلقيم" else "RELOAD",
                                 icon = Icons.Default.Refresh,
                                 color = SoftSilver,
-                                sizeDp = btnSize * 0.82f,
+                                sizeDp = btnSize * 0.85f,
                                 opacity = ctrl.buttonOpacity,
                                 vibrationEnabled = ctrl.vibrationEnabled,
                                 onClick = { world = RocketDuelPhysics.manualReload(world, stats) }
                             )
-                            GamingTactileButton(
-                                label = if (isAr) "رشقة x3" else "SALVO x3",
-                                icon = Icons.Default.Flare,
-                                color = ElectricPurpleGlow,
-                                sizeDp = btnSize * 0.82f,
-                                opacity = ctrl.buttonOpacity,
-                                enabled = world.player.ammo >= 3 && world.player.reloadMs == 0,
-                                vibrationEnabled = ctrl.vibrationEnabled,
-                                onClick = { world = RocketDuelPhysics.launchPlayerMissile(world, stats, salvoTriple = true) }
-                            )
                         }
+                        GamingTactileButton(
+                            label = if (isAr) "رشقة x3" else "SALVO x3",
+                            icon = Icons.Default.Flare,
+                            color = ElectricPurpleGlow,
+                            sizeDp = btnSize * 0.88f,
+                            opacity = ctrl.buttonOpacity,
+                            enabled = world.player.ammo >= 3 && world.player.reloadMs == 0,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            onClick = { world = RocketDuelPhysics.launchPlayerMissile(world, stats, salvoTriple = true) }
+                        )
                     }
 
-                    TurretAim360Pad(
+                    TactileAimControlCluster(
                         angleDeg = aimAngleDeg,
-                        sizeDp = (104f * ctrl.buttonScale).dp,
+                        targetLocked = world.targetLocked,
+                        isAr = isAr,
+                        keySizeDp = (50f * ctrl.buttonScale).dp,
                         sensitivity = ctrl.aimSensitivity,
                         opacity = ctrl.buttonOpacity,
                         accentColor = AmberGold,
-                        label = "360°",
-                        onAngleChange = { aimAngleDeg = it }
+                        vibrationEnabled = ctrl.vibrationEnabled,
+                        onRotateDelta = { aimAngleDeg += it },
+                        onToggleLock = { world = world.copy(targetLocked = !world.targetLocked) }
                     )
 
                     GamingTactileButton(

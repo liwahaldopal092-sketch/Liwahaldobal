@@ -6,6 +6,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -82,19 +83,65 @@ fun buildDynamicDarkColorScheme(config: ThemeEditorConfig): ColorScheme {
     )
 }
 
+fun buildDynamicLightColorScheme(config: ThemeEditorConfig): ColorScheme {
+    val primary = parseThemeHexOrDefault(config.primaryHex, ElectricPurple)
+    val secondary = parseThemeHexOrDefault(config.secondaryHex, ElectricBlue)
+    val tertiary = parseThemeHexOrDefault(config.accentCyanHex, Color(0xFF0891B2))
+    return lightColorScheme(
+        primary = primary,
+        onPrimary = PureWhite,
+        primaryContainer = LightPrimaryContainer,
+        onPrimaryContainer = LightPrimaryText,
+        secondary = secondary,
+        onSecondary = PureWhite,
+        secondaryContainer = LightSecondaryContainer,
+        onSecondaryContainer = LightPrimaryText,
+        tertiary = tertiary,
+        onTertiary = PureWhite,
+        tertiaryContainer = Color(0xFFCFFAFE),
+        onTertiaryContainer = LightPrimaryText,
+        background = LightCanvasBg,
+        onBackground = LightPrimaryText,
+        surface = LightSurface,
+        onSurface = LightPrimaryText,
+        surfaceVariant = LightElevatedCard,
+        onSurfaceVariant = LightSecondaryText,
+        surfaceDim = LightSubtleDivider,
+        surfaceBright = LightSurface,
+        surfaceContainerLowest = LightSurface,
+        surfaceContainerLow = LightSurfaceLow,
+        surfaceContainer = LightSurface,
+        surfaceContainerHigh = LightElevatedCard,
+        surfaceContainerHighest = LightSurfaceHighest,
+        inverseSurface = DarkGraphite,
+        inverseOnSurface = PureWhite,
+        inversePrimary = ElectricPurpleGlow,
+        outline = LightGlassBorder,
+        outlineVariant = LightSubtleDivider,
+        scrim = Color(0x660F172A),
+        error = Color(0xFFDC2626),
+        onError = PureWhite,
+        errorContainer = Color(0xFFFEE2E2),
+        onErrorContainer = Color(0xFF7F1D1D)
+    )
+}
+
 val DarkColorScheme: ColorScheme = buildDynamicDarkColorScheme(ThemeEditorConfig())
 
 val EsportsDarkColorScheme: ColorScheme = DarkColorScheme
 
 @Immutable
 data class EsportsExtendedColors(
+    val isDark: Boolean = true,
     val brandGradient: Brush = Brush.horizontalGradient(listOf(ElectricPurple, ElectricBlue)),
     val surfaceGradient: Brush = Brush.verticalGradient(listOf(DarkGraphite, DeepNavy, DarkGraphite)),
     val glassBorder: Color = GlassBorder,
     val win: Color = EmeraldWin,
     val gold: Color = AmberGold,
     val alert: Color = CrimsonAlert,
-    val mutedText: Color = MutedSlate
+    val mutedText: Color = MutedSlate,
+    val textPrimary: Color = PureWhite,
+    val textSecondary: Color = SoftSilver
 )
 
 val LocalEsportsColors = staticCompositionLocalOf { EsportsExtendedColors() }
@@ -116,13 +163,14 @@ val EsportsShapes = Shapes(
 fun OneVOneClubTheme(
     language: AppLanguage = AppLanguage.AR,
     themeConfig: ThemeEditorConfig = ThemeEditorConfig(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val layoutDirection = if (language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
     val strings = if (language == AppLanguage.AR) ArabicStrings else EnglishStrings
     val view = LocalView.current
 
-    val dynamicColors = buildDynamicDarkColorScheme(themeConfig)
+    val dynamicColors = if (darkTheme) buildDynamicDarkColorScheme(themeConfig) else buildDynamicLightColorScheme(themeConfig)
     val baseRadius = themeConfig.cardCornerRadiusDp.coerceIn(8, 28)
     val dynamicShapes = Shapes(
         extraSmall = RoundedCornerShape((baseRadius - 8).coerceAtLeast(4).dp),
@@ -132,8 +180,13 @@ fun OneVOneClubTheme(
         extraLarge = RoundedCornerShape((baseRadius + 10).dp)
     )
     val ext = EsportsExtendedColors(
+        isDark = darkTheme,
         brandGradient = Brush.horizontalGradient(listOf(dynamicColors.primary, dynamicColors.secondary)),
-        surfaceGradient = Brush.verticalGradient(listOf(dynamicColors.background, dynamicColors.surface, dynamicColors.background))
+        surfaceGradient = Brush.verticalGradient(listOf(dynamicColors.background, dynamicColors.surface, dynamicColors.background)),
+        glassBorder = if (darkTheme) GlassBorder else LightGlassBorder,
+        mutedText = if (darkTheme) MutedSlate else LightMutedText,
+        textPrimary = if (darkTheme) PureWhite else LightPrimaryText,
+        textSecondary = if (darkTheme) SoftSilver else LightSecondaryText
     )
 
     if (!view.isInEditMode) {
@@ -141,8 +194,8 @@ fun OneVOneClubTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
             }
         }
     }

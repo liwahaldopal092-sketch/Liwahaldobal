@@ -175,7 +175,7 @@ object RocketDuelPhysics {
             if (nx !in -0.05f..1.05f || ny !in -0.05f..1.05f) continue
 
             if (m.fromPlayer && hypot(nx - e.x, ny - e.y) < 0.055f) {
-                val ok = NextGenLoadoutResolver.validateHitDelta(m.damage, 85, nowMs - lastHitMs, 75L)
+                val ok = NextGenLoadoutResolver.validateHitDelta(m.damage, 85, nowMs - lastHitMs, 20L)
                 if (ok) {
                     e = e.copy(hp = (e.hp - m.damage).coerceAtLeast(0), hitFlashMs = 150)
                     lastHitMs = nowMs
@@ -224,29 +224,36 @@ object RocketDuelPhysics {
     ): RocketWorldState {
         val p = world.player
         if (p.ammo <= 0 || p.reloadMs > 0) return world
-        val angles = if (salvoTriple && p.ammo >= 3) listOf(-8f, 0f, 8f) else listOf(0f)
+        val arch = stats.weaponArchetype
+        val angles = when {
+            salvoTriple && p.ammo >= 3 -> listOf(-8f, 0f, 8f)
+            arch.burstCount >= 2 && p.ammo >= 2 -> listOf(-4f, 4f)
+            else -> listOf(0f)
+        }
         val launched = mutableListOf<GuidedMissile>()
         val color = parseHexColor(stats.trailColorHex, ElectricCyan)
-        val mSpd = 0.62f * stats.speedMultiplier
+        val mSpd = 0.62f * stats.speedMultiplier * arch.projectileSpeedFactor
 
-        for (offsetDeg in angles) {
+        for ((idx, offsetDeg) in angles.withIndex()) {
             val spread = if (stats.accuracyPercent >= 90) 0f else ((-3..3).random() * (100 - stats.accuracyPercent) / 35f)
             val rad = (p.aimAngleDeg + offsetDeg + spread) * PI.toFloat() / 180f
+            val spd = mSpd * (1f + idx * 0.07f)
             launched.add(
                 GuidedMissile(
-                    x = p.x + cos(rad) * 0.045f,
-                    y = p.y + sin(rad) * 0.045f,
-                    vx = cos(rad) * mSpd,
-                    vy = sin(rad) * mSpd,
+                    x = p.x + cos(rad) * (0.045f + idx * 0.012f),
+                    y = p.y + sin(rad) * (0.045f + idx * 0.012f),
+                    vx = cos(rad) * spd,
+                    vy = sin(rad) * spd,
                     fromPlayer = true,
-                    damage = if (salvoTriple) (stats.missileDamage * 0.65f).toInt() else stats.missileDamage,
+                    damage = if (angles.size > 1) (stats.missileDamage * 0.72f).toInt() else stats.missileDamage,
                     turnRate = if (world.targetLocked) stats.homingTurnRate else 0.35f,
-                    homing = world.targetLocked,
+                    homing = world.targetLocked && !arch.isBeam,
                     color = color
                 )
             )
         }
-        val remaining = (p.ammo - angles.size).coerceAtLeast(0)
+        val ammoSpent = if (salvoTriple) angles.size else 1
+        val remaining = (p.ammo - ammoSpent).coerceAtLeast(0)
         return world.copy(
             player = p.copy(
                 ammo = remaining,
@@ -256,9 +263,9 @@ object RocketDuelPhysics {
         )
     }
 
-    fun triggerShield(world: RocketWorldState): RocketWorldState {
+    fun triggerShield(world: RocketWorldState, shieldDurationMs: Int = 2400): RocketWorldState {
         if (world.player.shieldCooldownMs > 0) return world
-        return world.copy(player = world.player.copy(shieldMs = 2400, shieldCooldownMs = 6000))
+        return world.copy(player = world.player.copy(shieldMs = shieldDurationMs, shieldCooldownMs = 6000))
     }
 
     fun manualReload(world: RocketWorldState, stats: MissileEffectiveStats): RocketWorldState {

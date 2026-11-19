@@ -84,7 +84,8 @@ class MainActivity : ComponentActivity() {
 
             OneVOneClubTheme(
                 language = state.language,
-                themeConfig = state.themeConfig
+                themeConfig = state.themeConfig,
+                darkTheme = state.darkThemeEnabled
             ) {
                 OneVOneClubRoot(
                     state = state,
@@ -211,7 +212,7 @@ fun OneVOneClubRoot(
                     if (showChrome && !isWideScreen) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-                            contentColor = PureWhite,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             windowInsets = WindowInsets.navigationBars
                         ) {
                             navTabs.forEach { tab ->
@@ -244,11 +245,11 @@ fun OneVOneClubRoot(
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = PureWhite,
-                                        selectedTextColor = ElectricCyan,
-                                        indicatorColor = ElectricPurple.copy(alpha = 0.28f),
-                                        unselectedIconColor = MutedSlate,
-                                        unselectedTextColor = MutedSlate
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                        selectedTextColor = MaterialTheme.colorScheme.secondary,
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_tab_${tab.route}")
                                 )
@@ -264,8 +265,8 @@ fun OneVOneClubRoot(
                 ) {
                     if (showChrome && isWideScreen) {
                         NavigationRail(
-                            containerColor = DeepNavySurface,
-                            contentColor = PureWhite
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
                             navTabs.forEach { tab ->
                                 val selected = currentRoute == tab.route
@@ -469,6 +470,7 @@ fun OneVOneClubRoot(
                                         ProfileScreen(
                                             state = state,
                                             onSetLanguage = { viewModel.setLanguage(it) },
+                                            onSetDarkTheme = { viewModel.setDarkThemeEnabled(it) },
                                             onRedeemReferralCode = { viewModel.redeemReferralCode(it) },
                                             onOpenAccountSecurity = { navController.navigate(Routes.ACCOUNT_SECURITY) }
                                         )
@@ -619,6 +621,8 @@ fun OneVOneClubRoot(
                                             onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
                                             onUpgradeNextTier = { viewModel.upgradeItemNextLevel(it) },
                                             onToggleEquip = { viewModel.toggleEquipItem(it) },
+                                            onUpdateControls = { viewModel.updateControlSettings(it) },
+                                            onSetGraphicsQuality = { viewModel.setGraphicsQuality(it) },
                                             onSettleMatch = { pScore, bScore ->
                                                 viewModel.settleSkillMatch(GameId.COLOR_CLASH, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
                                             },

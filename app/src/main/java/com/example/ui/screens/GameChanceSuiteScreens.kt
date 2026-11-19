@@ -56,36 +56,45 @@ private fun PublishedLuckOddsCard(
     attempts: List<LuckAttemptRecord>,
     language: AppLanguage
 ) {
-    val s = LocalStrings.current
-    val v2 = v2Strings(language)
-    GlassCard(accentColor = ElectricCyan) {
+    val isAr = language == AppLanguage.AR
+    val costFormatted = com.example.domain.economy.SypCurrencyFormatter.formatSyp(config?.entryCostPoints ?: 0, language)
+    GlassCard(accentColor = ElectricCyan, modifier = Modifier.testTag("player_luck_prizes_card")) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Verified, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
-                Text(v2.publishedOddsTitle, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                Text(
+                    text = if (isAr) "جدول الجوائز المعتمدة" else "Verified Prize Tiers",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
             StatusBadge(
-                text = if (config?.enabled != false) "ACTIVE" else "PAUSED",
+                text = if (config?.enabled != false) (if (isAr) "نشط" else "ACTIVE") else (if (isAr) "متوقف" else "PAUSED"),
                 color = if (config?.enabled != false) EmeraldWin else CrimsonAlert
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "${v2.attemptCostLabel}: ${config?.entryCostPoints ?: 0} ${s.pointsLabel} • Limit/Day: ${config?.dailyAttemptLimit ?: 5}",
+            text = if (isAr) {
+                "تكلفة المحاولة: $costFormatted • الحد اليومي: ${config?.dailyAttemptLimit ?: 5} محاولات"
+            } else {
+                "Entry Cost: $costFormatted • Daily Limit: ${config?.dailyAttemptLimit ?: 5} attempts"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = AmberGold
         )
         Spacer(Modifier.height(6.dp))
         tiers.filter { it.active }.forEach { tier ->
-            val qtyStr = if (tier.totalQuantity < 0) "∞" else "${tier.remainingQuantity}/${tier.totalQuantity}"
+            val prizeFormatted = com.example.domain.economy.SypCurrencyFormatter.formatSyp(tier.prizePoints, language)
+            val stockLabel = if (tier.totalQuantity >= 0) " • ${tier.remainingQuantity}/${tier.totalQuantity}" else ""
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    text = if (language == AppLanguage.AR) tier.labelAr else tier.labelEn,
+                    text = if (isAr) tier.labelAr else tier.labelEn,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (tier.isGrandPrize) AmberGold else SoftSilver
+                    color = if (tier.isGrandPrize) AmberGold else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "+${tier.prizePoints} • ${tier.probabilityPercent}% ($qtyStr)",
+                    text = "+$prizeFormatted$stockLabel",
                     style = MaterialTheme.typography.labelSmall,
                     color = ElectricCyan
                 )
@@ -94,8 +103,9 @@ private fun PublishedLuckOddsCard(
         if (attempts.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             attempts.take(3).forEach { rec ->
+                val recFormatted = com.example.domain.economy.SypCurrencyFormatter.formatSyp(rec.prizePoints, language)
                 Text(
-                    text = "• ${if (language == AppLanguage.AR) rec.prizeLabelAr else rec.prizeLabelEn} (+${rec.prizePoints}) [${rec.outcomeDigest.take(8)}]",
+                    text = "• ${if (isAr) rec.prizeLabelAr else rec.prizeLabelEn} (+$recFormatted) [${rec.outcomeDigest.take(8)}]",
                     style = MaterialTheme.typography.labelSmall,
                     color = EmeraldWin
                 )

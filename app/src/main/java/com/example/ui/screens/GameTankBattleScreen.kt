@@ -73,6 +73,7 @@ fun GameTankBattleScreen(
     var settledRecord by remember(sessionKey) { mutableStateOf<MatchRecord?>(null) }
     var moveVector by remember { mutableStateOf(Offset.Zero) }
     var aimTargetDeg by remember(sessionKey) { mutableFloatStateOf(0f) }
+    var aimLocked by remember(sessionKey) { mutableStateOf(true) }
     var frameCounter by remember(sessionKey) { mutableLongStateOf(0L) }
 
     LaunchedEffect(sessionKey, showArmoryTab, settledRecord, stats, selectedEnv, playStyle) {
@@ -84,6 +85,10 @@ fun GameTankBattleScreen(
                 val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.008f, 0.05f)
                 lastNs = nowNs
                 fx.step(dt)
+                if (aimLocked) {
+                    val lockDeg = kotlin.math.atan2(world.enemy.y - world.player.y, world.enemy.x - world.player.x) * 180f / kotlin.math.PI.toFloat()
+                    aimTargetDeg = lockDeg
+                }
                 val next = TankBattlePhysics.stepWorld(
                     world = world,
                     dtSec = dt,
@@ -124,7 +129,7 @@ fun GameTankBattleScreen(
 
     val ctrl = state.controlSettings
     val leftHanded = ctrl.leftHandedLayout
-    val joystickSize = (118f * ctrl.buttonScale).dp
+    val dpadKeySize = (50f * ctrl.buttonScale).dp
     val btnSize = (64f * ctrl.buttonScale).dp
 
     Box(
@@ -266,13 +271,13 @@ fun GameTankBattleScreen(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
-                    VirtualAnalogJoystick(
-                        sizeDp = joystickSize,
+                    TactileDirectionalPad(
+                        keySizeDp = dpadKeySize,
                         sensitivity = ctrl.joystickSensitivity,
                         opacity = ctrl.buttonOpacity,
                         accentColor = ElectricCyan,
                         vibrationEnabled = ctrl.vibrationEnabled,
-                        label = if (isAr) "قيادة" else "DRIVE",
+                        showVerticalKeys = true,
                         onVectorChange = { moveVector = it }
                     )
                 }
@@ -325,21 +330,27 @@ fun GameTankBattleScreen(
                             label = if (playStyle == PlayStyle.REAL_TIME) "RT" else "TURN",
                             icon = Icons.Default.Sync,
                             color = ElectricPurpleGlow,
-                            sizeDp = btnSize * 0.72f,
+                            sizeDp = btnSize * 0.75f,
                             opacity = ctrl.buttonOpacity,
                             vibrationEnabled = ctrl.vibrationEnabled,
                             onClick = { playStyle = if (playStyle == PlayStyle.REAL_TIME) PlayStyle.TURN_BASED else PlayStyle.REAL_TIME }
                         )
                     }
 
-                    TurretAim360Pad(
+                    TactileAimControlCluster(
                         angleDeg = aimTargetDeg,
-                        sizeDp = (108f * ctrl.buttonScale).dp,
+                        targetLocked = aimLocked,
+                        isAr = isAr,
+                        keySizeDp = (50f * ctrl.buttonScale).dp,
                         sensitivity = ctrl.aimSensitivity,
                         opacity = ctrl.buttonOpacity,
                         accentColor = AmberGold,
-                        label = "360°",
-                        onAngleChange = { aimTargetDeg = it }
+                        vibrationEnabled = ctrl.vibrationEnabled,
+                        onRotateDelta = { delta ->
+                            aimLocked = false
+                            aimTargetDeg = TankBattlePhysics.normalizeAngleDeg(aimTargetDeg + delta)
+                        },
+                        onToggleLock = { aimLocked = !aimLocked }
                     )
 
                     GamingTactileButton(

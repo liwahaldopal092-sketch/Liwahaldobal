@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.ui.ClubUiState
@@ -26,7 +27,9 @@ import java.util.UUID
 private enum class AdminGearGroup(val titleAr: String, val titleEn: String, val filter: (UpgradeItem) -> Boolean) {
     TANKS("الدبابات والتطويرات", "Tanks & Upgrades", { it.itemKind.isTankItem }),
     MISSILES("الصواريخ", "Missiles", { it.itemKind.isMissileItem }),
-    COMBAT("الأسلحة والدروع", "Weapons & Armor", { it.itemKind.isCombatItem })
+    COMBAT("الأسلحة والدروع", "Weapons & Armor", { it.itemKind.isCombatItem }),
+    COLOR_CLASH("صراع الألوان", "Color Clash", { it.itemKind.isColorClashItem }),
+    BILLIARDS("البلياردو 3D", "Billiards 3D", { it.itemKind.isBilliardsItem })
 }
 
 @Composable
@@ -44,9 +47,16 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
     var newArm by remember { mutableStateOf("10") }
     var newSpd by remember { mutableStateOf("8") }
     var newKind by remember { mutableStateOf(EquipmentKind.TANK_MODEL) }
+    var newArchetype by remember { mutableStateOf(WeaponArchetype.CANNON) }
 
     val actionGames = remember(state.games) {
-        state.games.filter { it.id == GameId.TANK_BATTLE || it.id == GameId.ARENA_FIGHT || it.id == GameId.ROCKET_DUEL }
+        state.games.filter {
+            it.id == GameId.TANK_BATTLE ||
+                it.id == GameId.ARENA_FIGHT ||
+                it.id == GameId.ROCKET_DUEL ||
+                it.id == GameId.COLOR_CLASH ||
+                it.id == GameId.BILLIARDS
+        }
     }
     val items = remember(state.upgrades, selectedGroup) {
         state.upgrades.filter(selectedGroup.filter)
@@ -87,6 +97,50 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
             }
         }
 
+        // Admin Default Controls & 3D Graphics Quality Card
+        item {
+            GlassCard(accentColor = ElectricCyan) {
+                Text(
+                    text = if (isAr) "ضبط التحكم الافتراضي وجودة الرسوميات 3D" else "Default Touch Controls & 3D Graphics Tuning",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PureWhite
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    GraphicsQuality.entries.forEach { q ->
+                        FilterChip(
+                            selected = state.graphicsQuality == q,
+                            onClick = { actions.adminUpdateDefaultGraphics(q) },
+                            label = { Text(if (isAr) q.titleAr else q.titleEn, maxLines = 1) },
+                            modifier = Modifier.weight(1f).testTag("admin_gfx_${q.name}")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (isAr) "تخطيط اليد اليسرى الافتراضي" else "Default Left-Handed Controls", color = SoftSilver)
+                    Switch(
+                        checked = state.controlSettings.leftHandedLayout,
+                        onCheckedChange = { actions.adminUpdateDefaultControls(state.controlSettings.copy(leftHandedLayout = it)) },
+                        modifier = Modifier.testTag("admin_default_left_hand_switch")
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { actions.adminUpdateDefaultControls(ControlSettings()) },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    ) { Text(if (isAr) "إعادة ضبط الأزرار" else "Reset Controls") }
+                    OutlinedButton(
+                        onClick = {
+                            val nextScale = if (state.controlSettings.buttonScale >= 1.15f) 1.0f else 1.2f
+                            actions.adminUpdateDefaultControls(state.controlSettings.copy(buttonScale = nextScale))
+                        },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    ) { Text("${if (isAr) "حجم الأزرار" else "Scale"}: ${"%.2f".format(state.controlSettings.buttonScale)}x") }
+                }
+            }
+        }
+
         // Category Filter + Add Button
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -95,7 +149,8 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                         FilterChip(
                             selected = selectedGroup == grp,
                             onClick = { selectedGroup = grp },
-                            label = { Text(if (isAr) grp.titleAr else grp.titleEn) }
+                            label = { Text(if (isAr) grp.titleAr else grp.titleEn) },
+                            modifier = Modifier.testTag("admin_gear_group_${grp.name}")
                         )
                     }
                 }
@@ -118,8 +173,15 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                             FilterChip(selected = newKind == k, onClick = { newKind = k }, label = { Text(k.titleEn, maxLines = 1) })
                         }
                     }
+                    if (newKind.isWeaponCategory) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(WeaponArchetype.entries) { arch ->
+                                FilterChip(selected = newArchetype == arch, onClick = { newArchetype = arch }, label = { Text(if (isAr) arch.titleAr else arch.titleEn, maxLines = 1) })
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(value = newPrice, onValueChange = { newPrice = it.filter(Char::isDigit) }, label = { Text("Price") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = newPrice, onValueChange = { newPrice = it.filter(Char::isDigit) }, label = { Text("Price (SYP)") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = newDmg, onValueChange = { newDmg = it.filter(Char::isDigit) }, label = { Text("DMG") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = newArm, onValueChange = { newArm = it.filter(Char::isDigit) }, label = { Text("ARM") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = newSpd, onValueChange = { newSpd = it.filter(Char::isDigit) }, label = { Text("SPD") }, modifier = Modifier.weight(1f))
@@ -132,6 +194,8 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                             val gId = when {
                                 newKind.isTankItem -> GameId.TANK_BATTLE
                                 newKind.isMissileItem -> GameId.ROCKET_DUEL
+                                newKind.isColorClashItem -> GameId.COLOR_CLASH
+                                newKind.isBilliardsItem -> GameId.BILLIARDS
                                 else -> GameId.ARENA_FIGHT
                             }
                             val basePrice = newPrice.toIntOrNull() ?: 350
@@ -155,6 +219,7 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                                     owned = false,
                                     equipped = false,
                                     itemKind = newKind,
+                                    unitClass = if (newKind.isWeaponCategory) newArchetype.code else "",
                                     damageBonus = newDmg.toIntOrNull() ?: 0,
                                     armorBonus = newArm.toIntOrNull() ?: 0,
                                     speedBonus = newSpd.toIntOrNull() ?: 0,
@@ -179,7 +244,7 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                             if (item.isLimitedEdition) StatusBadge("LE", CrimsonAlert)
                         }
                         Text(
-                            text = "${item.pricePoints} PTS • LvCosts: ${item.levelCosts.joinToString(",")} • DMG+${item.damageBonus} ARM+${item.armorBonus} SPD+${item.speedBonus}",
+                            text = "${SypCurrencyFormatter.formatSyp(item.pricePoints, state.language)} • LvCosts: ${item.levelCosts.joinToString(",")} • DMG+${item.damageBonus} ARM+${item.armorBonus} SPD+${item.speedBonus}",
                             color = SoftSilver,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -238,6 +303,7 @@ private fun AdminEditGearDialog(
     var rel by remember(item.id) { mutableStateOf(item.reloadBonus.toString()) }
     var mob by remember(item.id) { mutableStateOf(item.mobilityBonus.toString()) }
     var levelCostsCsv by remember(item.id) { mutableStateOf(item.levelCosts.joinToString(",")) }
+    var selectedArch by remember(item.id) { mutableStateOf(item.resolvedWeaponArchetype() ?: WeaponArchetype.CANNON) }
     var specialOffer by remember(item.id) { mutableStateOf(item.isSpecialOffer) }
     var limited by remember(item.id) { mutableStateOf(item.isLimitedEdition) }
     var mediaId by remember(item.id) { mutableStateOf(item.mediaAssetId) }
@@ -248,10 +314,21 @@ private fun AdminEditGearDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = price, onValueChange = { price = it.filter(Char::isDigit) }, label = { Text("Price") }, modifier = Modifier.weight(1f).testTag("admin_gear_price_input"))
+                    OutlinedTextField(value = price, onValueChange = { price = it.filter(Char::isDigit) }, label = { Text("Price (SYP)") }, modifier = Modifier.weight(1f).testTag("admin_gear_price_input"))
                     OutlinedTextField(value = reqLvl, onValueChange = { reqLvl = it.filter(Char::isDigit) }, label = { Text("Min Lv") }, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(value = levelCostsCsv, onValueChange = { levelCostsCsv = it }, label = { Text("5-Tier Costs CSV (Lv1..5)") }, modifier = Modifier.fillMaxWidth())
+                if (item.itemKind.isWeaponCategory) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(WeaponArchetype.entries) { arch ->
+                            FilterChip(
+                                selected = selectedArch == arch,
+                                onClick = { selectedArch = arch },
+                                label = { Text(if (isAr) arch.titleAr else arch.titleEn, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(value = dmg, onValueChange = { dmg = it.filter(Char::isDigit) }, label = { Text("DMG") }, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = arm, onValueChange = { arm = it.filter(Char::isDigit) }, label = { Text("ARM") }, modifier = Modifier.weight(1f))
@@ -287,6 +364,7 @@ private fun AdminEditGearDialog(
                         item.copy(
                             pricePoints = price.toIntOrNull() ?: item.pricePoints,
                             requiredLevel = (reqLvl.toIntOrNull() ?: item.requiredLevel).coerceAtLeast(1),
+                            unitClass = if (item.itemKind.isWeaponCategory) selectedArch.code else item.unitClass,
                             damageBonus = dmg.toIntOrNull() ?: item.damageBonus,
                             armorBonus = arm.toIntOrNull() ?: item.armorBonus,
                             speedBonus = spd.toIntOrNull() ?: item.speedBonus,
@@ -306,3 +384,4 @@ private fun AdminEditGearDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (isAr) "إلغاء" else "Cancel") } }
     )
 }
+

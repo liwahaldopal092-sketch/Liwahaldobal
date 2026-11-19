@@ -200,10 +200,14 @@ class V2PlatformUpgradeTest {
 
         val scene3d = ColorClashEngine.mapTo3dScene(afterLaser, GraphicsQuality.HIGH)
         assertTrue(scene3d.primitives.size >= CC_COLS * CC_ROWS)
+
+        val portraitScene3d = ColorClashEngine.mapTo3dScene(afterLaser, GraphicsQuality.HIGH, portraitMode = true)
+        assertTrue(portraitScene3d.floorDepth > portraitScene3d.floorWidth)
+        assertTrue(portraitScene3d.primitives.size >= CC_COLS * CC_ROWS)
     }
 
     @Test
-    fun `ui opens Billiards 3D and Color Clash 3D in landscape, restores portrait on exit, and displays SYP and 20-tab Admin`() {
+    fun `ui opens Billiards 3D in landscape, Color Clash 3D in portrait, hides luck probabilities from players, and displays SYP and 20-tab Admin`() {
         composeRule.waitForIdle()
 
         // Wallet displays Syrian Pound currency cleanly
@@ -216,9 +220,18 @@ class V2PlatformUpgradeTest {
             }
         }
 
-        // Launch Billiards 3D from Games Library via Matchmaking Dialog
+        // Player-facing Spin Wheel hides exact win probability % percentages
         composeRule.onNodeWithTag("nav_tab_games").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("game_card_spin_wheel"))
+        composeRule.onNodeWithTag("game_card_spin_wheel").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("player_luck_prizes_card").performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("%", substring = true).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("subscreen_back_button").performClick()
+        composeRule.waitForIdle()
+
+        // Launch Billiards 3D from Games Library via Matchmaking Dialog (Landscape)
         composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("game_card_billiards_challenge"))
         composeRule.onNodeWithTag("game_card_billiards_challenge").performClick()
         composeRule.waitForIdle()
@@ -232,7 +245,7 @@ class V2PlatformUpgradeTest {
         composeRule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
 
-        // Launch Color Clash 3D from Games Library via Matchmaking Dialog
+        // Launch Color Clash 3D from Games Library via Matchmaking Dialog (Portrait Mode)
         composeRule.onNodeWithTag("nav_tab_games").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("game_card_color_clash"))
@@ -240,10 +253,11 @@ class V2PlatformUpgradeTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("start_match_confirm_btn").performClick()
         composeRule.waitUntil(3500) {
-            composeRule.onAllNodesWithTag("color_clash_landscape_arena").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("color_clash_portrait_arena").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag("cc_lane_1").assertIsDisplayed()
         composeRule.onNodeWithTag("cc_card_paint_cannon").assertIsDisplayed()
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, composeRule.activity.requestedOrientation)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
         composeRule.onNodeWithTag("subscreen_back_button").performClick()
         composeRule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)

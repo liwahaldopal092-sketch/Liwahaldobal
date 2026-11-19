@@ -1,10 +1,7 @@
 package com.example.ui.games
 
 import androidx.compose.ui.graphics.Color
-import com.example.domain.model.BotDifficulty
-import com.example.domain.model.EquipmentKind
-import com.example.domain.model.GraphicsQuality
-import com.example.domain.model.UpgradeItem
+import com.example.domain.model.*
 import com.example.ui.games3d.Gl3dPrimitive
 import com.example.ui.games3d.Gl3dSceneSnapshot
 import com.example.ui.games3d.GlMeshShape
@@ -85,10 +82,15 @@ data class ColorClashWorldState(
 
 object ColorClashEngine {
 
-    fun createInitialWorld(upgrades: List<UpgradeItem>, difficulty: BotDifficulty, equalMode: Boolean): ColorClashWorldState {
-        val weaponLv = if (equalMode) 1 else (upgrades.firstOrNull { it.itemKind == EquipmentKind.COLOR_CLASH_WEAPON && it.equipped }?.currentLevel ?: 1)
-        val turretLv = if (equalMode) 1 else (upgrades.firstOrNull { it.itemKind == EquipmentKind.COLOR_CLASH_TURRET && it.equipped }?.currentLevel ?: 1)
-        val pBaseMax = 220 + (turretLv - 1) * 35
+    fun createInitialWorld(
+        upgrades: List<UpgradeItem>,
+        difficulty: BotDifficulty,
+        equalMode: Boolean,
+        stats: ColorClashEffectiveStats = com.example.domain.model.NextGenLoadoutResolver.resolveColorClashStats(upgrades, equalMode)
+    ): ColorClashWorldState {
+        val weaponLv = stats.weaponUpgradeLevel
+        val turretLv = stats.turretUpgradeLevel
+        val pBaseMax = stats.baseMaxHp
         val eBaseMax = if (equalMode) 220 else (200 + difficulty.ordinal * 40)
         val grid = MutableList(CC_COLS * CC_ROWS) { idx ->
             val col = idx % CC_COLS
@@ -108,28 +110,30 @@ object ColorClashEngine {
     fun fireWeaponCard(
         world: ColorClashWorldState,
         kind: ColorClashWeaponKind,
-        laneRow: Int = world.selectedLane
+        laneRow: Int = world.selectedLane,
+        stats: ColorClashEffectiveStats? = null
     ): ColorClashWorldState {
         if (world.matchEnded) return world
         val cd = world.cooldownsMs[kind.id] ?: 0
         if (cd > 0 || world.playerEnergy < kind.energyCost) return world
 
         val row = laneRow.coerceIn(0, CC_ROWS - 1)
-        val dmgBoost = 1f + (world.weaponUpgradeLevel - 1) * 0.14f
+        val dmgBoost = stats?.damageMultiplier ?: (1f + (world.weaponUpgradeLevel - 1) * 0.14f)
+        val cdMult = stats?.cooldownMultiplier ?: 1f
+        val effectiveCd = (kind.cooldownMs * cdMult).toInt().coerceAtLeast(450)
         val newEnergy = (world.playerEnergy - kind.energyCost).coerceAtLeast(0f)
-        val nextCds = world.cooldownsMs.toMutableMap().apply { put(kind.id, kind.cooldownMs) }
+        val nextCds = world.cooldownsMs.toMutableMap().apply { put(kind.id, effectiveCd) }
         val mutableOwners = world.owners.toMutableList()
 
         if (kind.isBarrier) {
-            // Place protective barrier on front-most blue column in lane & claim nearby tiles
             val frontCol = ((0 until CC_COLS).lastOrNull { c -> mutableOwners[row * CC_COLS + c] > 0 } ?: 4).coerceAtMost(CC_COLS - 3)
             paintRadius(mutableOwners, frontCol, row, 1, 1)
-            val newBarriers = world.barriers + ClashBarrier(frontCol, row, true, 90 + world.turretUpgradeLevel * 20, 9000)
+            val barrierHp = 90 + world.turretUpgradeLevel * 20 + (if (stats?.hasShieldBoost == true) 35 else 0)
+            val newBarriers = world.barriers + ClashBarrier(frontCol, row, true, barrierHp, 9000)
             return world.copy(owners = mutableOwners, playerEnergy = newEnergy, cooldownsMs = nextCds, barriers = newBarriers)
         }
 
         if (kind.isLaser) {
-            // Sweeping photon laser paints the whole row & hits enemy base
             for (c in 0 until CC_COLS) {
                 mutableOwners[row * CC_COLS + c] = 1
             }
@@ -147,27 +151,32 @@ object ColorClashEngine {
             )
         }
 
-        val proj = ClashProjectile(
-            id = "cc_${System.nanoTime()}",
-            x = 1.2f,
-            row = row.toFloat(),
-            vx = if (kind == ColorClashWeaponKind.TWIN_BLASTER) 9.5f else 7.2f,
-            isBluePlayer = true,
-            kind = kind,
-            damage = (kind.baseDamage * dmgBoost).toInt(),
-            paintRadius = kind.paintRadius
-        )
+        val speedFactor = stats?.weaponArchetype?.projectileSpeedFactor ?: 1f
+        val projCount = if (kind == ColorClashWeaponKind.TWIN_BLASTER || (stats?.weaponArchetype?.burstCount ?: 1) > 1) 2 else 1
+        val spawned = (0 until projCount).map { idx ->
+            ClashProjectile(
+                id = "cc_${System.nanoTime()}_$idx",
+                x = 1.2f + idx * 0.45f,
+                row = row.toFloat(),
+                vx = (if (kind == ColorClashWeaponKind.TWIN_BLASTER) 9.5f else 7.2f) * speedFactor,
+                isBluePlayer = true,
+                kind = kind,
+                damage = ((kind.baseDamage * dmgBoost) / (if (projCount > 1) 1.35f else 1f)).toInt().coerceAtLeast(8),
+                paintRadius = kind.paintRadius
+            )
+        }
         return world.copy(
             playerEnergy = newEnergy,
             cooldownsMs = nextCds,
-            projectiles = world.projectiles + proj
+            projectiles = world.projectiles + spawned
         )
     }
 
     fun stepWorld(
         world: ColorClashWorldState,
         dtSec: Float,
-        difficulty: BotDifficulty
+        difficulty: BotDifficulty,
+        stats: ColorClashEffectiveStats? = null
     ): ColorClashWorldState {
         if (world.matchEnded) return world
 
@@ -182,7 +191,8 @@ object ColorClashEngine {
         val owners = world.owners.toMutableList()
         var pHp = world.playerBaseHp
         var eHp = world.enemyBaseHp
-        val pEnergy = (world.playerEnergy + dtSec * 1.45f).coerceAtMost(10f)
+        val regenRate = stats?.energyRegenPerSec ?: 1.45f
+        val pEnergy = (world.playerEnergy + dtSec * regenRate).coerceAtMost(10f)
         var eEnergy = (world.enemyEnergy + dtSec * (1.05f + difficulty.ordinal * 0.25f)).coerceAtMost(10f)
 
         val nextCds = world.cooldownsMs.mapValues { (_, v) -> (v - dtMs).coerceAtLeast(0) }
@@ -197,7 +207,6 @@ object ColorClashEngine {
             val col = nx.toInt().coerceIn(0, CC_COLS - 1)
             val row = p.row.toInt().coerceIn(0, CC_ROWS - 1)
 
-            // Check barrier block
             val hitBarrierIdx = activeBarriers.indexOfFirst { it.isBluePlayer != p.isBluePlayer && abs(it.col - col) <= 0 && abs(it.row - row) <= 1 }
             if (hitBarrierIdx >= 0) {
                 val b = activeBarriers[hitBarrierIdx]
@@ -205,13 +214,12 @@ object ColorClashEngine {
                 continue
             }
 
-            // Paint territory dynamically along path
             val teamVal = if (p.isBluePlayer) 1 else -1
             if (nx >= 1f && nx <= CC_COLS - 2f) {
                 if (owners[row * CC_COLS + col] != teamVal) {
                     paintRadius(owners, col, row, p.paintRadius, teamVal)
                     if (p.kind == ColorClashWeaponKind.SIEGE_MORTAR || p.kind == ColorClashWeaponKind.OVERDRIVE_SURGE) {
-                        continue // Splash explodes on territory boundary!
+                        continue
                     }
                 }
             }
@@ -231,7 +239,8 @@ object ColorClashEngine {
         var turretAcc = world.turretAccumMs + dtMs
         if (turretAcc >= 2200) {
             turretAcc = 0
-            nextProjectiles += ClashProjectile("bt_${System.nanoTime()}", 1.5f, 1f, 6.4f, true, ColorClashWeaponKind.PAINT_CANNON, 10 + world.turretUpgradeLevel * 3, 0)
+            val pTurretDmg = stats?.turretDamage ?: (10 + world.turretUpgradeLevel * 3)
+            nextProjectiles += ClashProjectile("bt_${System.nanoTime()}", 1.5f, 1f, 6.4f, true, ColorClashWeaponKind.PAINT_CANNON, pTurretDmg, 0)
             nextProjectiles += ClashProjectile("rt_${System.nanoTime()}", CC_COLS - 2.5f, 5f, -6.4f, false, ColorClashWeaponKind.PAINT_CANNON, 10 + difficulty.ordinal * 3, 0)
         }
 
@@ -295,7 +304,92 @@ object ColorClashEngine {
         }
     }
 
-    fun mapTo3dScene(world: ColorClashWorldState, quality: GraphicsQuality): Gl3dSceneSnapshot {
+    fun mapTo3dScene(
+        world: ColorClashWorldState,
+        quality: GraphicsQuality,
+        portraitMode: Boolean = false
+    ): Gl3dSceneSnapshot {
+        val prims = ArrayList<Gl3dPrimitive>(CC_COLS * CC_ROWS + 30)
+
+        if (portraitMode) {
+            // Vertical orientation: Blue base at bottom (+Z), Red base at top (-Z), Lanes horizontal (-X..+X)
+            val boardW = 12.6f
+            val boardD = 22.4f
+            val cellX = boardW / CC_ROWS
+            val cellZ = boardD / CC_COLS
+            fun pX(row: Float) = (row + 0.5f) * cellX - boardW / 2f
+            fun pZ(col: Float) = boardD / 2f - (col + 0.5f) * cellZ
+
+            for (r in 0 until CC_ROWS) {
+                for (c in 0 until CC_COLS) {
+                    val isBlue = world.owners[r * CC_COLS + c] > 0
+                    val isSelLane = r == world.selectedLane
+                    prims += Gl3dPrimitive(
+                        shape = GlMeshShape.CUBE,
+                        x = pX(r.toFloat()),
+                        y = if (isBlue) 0.14f else 0.10f,
+                        z = pZ(c.toFloat()),
+                        sx = cellX * 0.92f,
+                        sy = if (isBlue) 0.24f else 0.18f,
+                        sz = cellZ * 0.92f,
+                        colorArgb = if (isBlue) 0xFF2563EB else 0xFFDC2626,
+                        emissiveBoost = if (isSelLane) 0.26f else 0.05f,
+                        castShadow = false
+                    )
+                }
+            }
+
+            val blueBaseZ = boardD / 2f - 1.0f
+            val redBaseZ = -boardD / 2f + 1.0f
+            prims += Gl3dPrimitive(GlMeshShape.CUBE, 0f, 1.3f, blueBaseZ, 3.2f, 2.4f, 1.9f, colorArgb = 0xFF1D4ED8, emissiveBoost = 0.22f)
+            prims += Gl3dPrimitive(GlMeshShape.SPHERE, 0f, 2.8f, blueBaseZ, 1.2f, 1.2f, 1.2f, colorArgb = 0xFF22D3EE, emissiveBoost = 0.65f)
+            prims += Gl3dPrimitive(GlMeshShape.CUBE, 0f, 1.3f, redBaseZ, 3.2f, 2.4f, 1.9f, colorArgb = 0xFFB91C1C, emissiveBoost = 0.22f)
+            prims += Gl3dPrimitive(GlMeshShape.SPHERE, 0f, 2.8f, redBaseZ, 1.2f, 1.2f, 1.2f, colorArgb = 0xFFF59E0B, emissiveBoost = 0.65f)
+
+            listOf(1f, 5f).forEach { r ->
+                prims += Gl3dPrimitive(GlMeshShape.CYLINDER, pX(r), 0.9f, pZ(1.3f), 1.0f, 1.5f, 1.0f, colorArgb = 0xFF35A9FF, emissiveBoost = 0.28f)
+                prims += Gl3dPrimitive(GlMeshShape.CYLINDER, pX(r), 0.9f, pZ(CC_COLS - 2.3f), 1.0f, 1.5f, 1.0f, colorArgb = 0xFFEF4444, emissiveBoost = 0.28f)
+            }
+
+            world.barriers.forEach { b ->
+                prims += Gl3dPrimitive(GlMeshShape.CUBE, pX(b.row.toFloat()), 0.95f, pZ(b.col.toFloat()), cellX * 1.4f, 1.6f, 0.35f, colorArgb = if (b.isBluePlayer) 0xFF22C55E else 0xFFF59E0B, emissiveBoost = 0.45f)
+            }
+
+            world.projectiles.forEach { p ->
+                prims += Gl3dPrimitive(
+                    shape = GlMeshShape.SPHERE,
+                    x = pX(p.row), y = 1.15f, z = pZ(p.x),
+                    sx = 0.58f, sy = 0.58f, sz = 0.58f,
+                    colorArgb = if (p.isBluePlayer) 0xFF38BDF8 else 0xFFF97316,
+                    emissiveBoost = 0.85f
+                )
+            }
+
+            if (world.laserFlashMs > 0) {
+                prims += Gl3dPrimitive(
+                    shape = GlMeshShape.CUBE,
+                    x = pX(world.laserLane.toFloat()), y = 1.2f, z = 0f,
+                    sx = 0.48f, sy = 0.28f, sz = boardD - 1.5f,
+                    colorArgb = if (world.laserIsBlue) 0xFF22D3EE else 0xFFEF4444,
+                    emissiveBoost = 1.0f,
+                    castShadow = false
+                )
+            }
+
+            return Gl3dSceneSnapshot(
+                camX = 0f, camY = 20.5f, camZ = 16.5f,
+                targetX = 0f, targetY = 0.5f, targetZ = 0f,
+                fovDeg = 46f,
+                bgColorArgb = 0xFF0B1020,
+                floorColorArgb = 0xFF141B2D,
+                floorAccentArgb = 0xFF35A9FF,
+                floorWidth = boardW,
+                floorDepth = boardD,
+                quality = quality,
+                primitives = prims
+            )
+        }
+
         val boardW = 24f
         val boardD = 12f
         val cellW = boardW / CC_COLS
@@ -303,9 +397,6 @@ object ColorClashEngine {
         fun toX(col: Float) = (col + 0.5f) * cellW - boardW / 2f
         fun toZ(row: Float) = (row + 0.5f) * cellD - boardD / 2f
 
-        val prims = ArrayList<Gl3dPrimitive>(CC_COLS * CC_ROWS + 30)
-
-        // Territory grid blocks
         for (r in 0 until CC_ROWS) {
             for (c in 0 until CC_COLS) {
                 val isBlue = world.owners[r * CC_COLS + c] > 0
@@ -325,7 +416,6 @@ object ColorClashEngine {
             }
         }
 
-        // BLUE & RED main bases
         val blueBaseX = -boardW / 2f + 1.1f
         val redBaseX = boardW / 2f - 1.1f
         prims += Gl3dPrimitive(GlMeshShape.CUBE, blueBaseX, 1.3f, 0f, 1.9f, 2.4f, 3.2f, colorArgb = 0xFF1D4ED8, emissiveBoost = 0.2f)
@@ -333,31 +423,25 @@ object ColorClashEngine {
         prims += Gl3dPrimitive(GlMeshShape.CUBE, redBaseX, 1.3f, 0f, 1.9f, 2.4f, 3.2f, colorArgb = 0xFFB91C1C, emissiveBoost = 0.2f)
         prims += Gl3dPrimitive(GlMeshShape.SPHERE, redBaseX, 2.8f, 0f, 1.2f, 1.2f, 1.2f, colorArgb = 0xFFF59E0B, emissiveBoost = 0.6f)
 
-        // Defensive Turrets (2 per side)
         listOf(1f, 5f).forEach { r ->
             prims += Gl3dPrimitive(GlMeshShape.CYLINDER, toX(1.3f), 0.9f, toZ(r), 1.0f, 1.5f, 1.0f, colorArgb = 0xFF35A9FF, emissiveBoost = 0.25f)
             prims += Gl3dPrimitive(GlMeshShape.CYLINDER, toX(CC_COLS - 2.3f), 0.9f, toZ(r), 1.0f, 1.5f, 1.0f, colorArgb = 0xFFEF4444, emissiveBoost = 0.25f)
         }
 
-        // Barriers
         world.barriers.forEach { b ->
             prims += Gl3dPrimitive(GlMeshShape.CUBE, toX(b.col.toFloat()), 0.95f, toZ(b.row.toFloat()), 0.35f, 1.6f, cellD * 1.4f, colorArgb = if (b.isBluePlayer) 0xFF22C55E else 0xFFF59E0B, emissiveBoost = 0.45f)
         }
 
-        // Projectiles
         world.projectiles.forEach { p ->
             prims += Gl3dPrimitive(
                 shape = GlMeshShape.SPHERE,
-                x = toX(p.x),
-                y = 1.15f,
-                z = toZ(p.row),
+                x = toX(p.x), y = 1.15f, z = toZ(p.row),
                 sx = 0.55f, sy = 0.55f, sz = 0.55f,
                 colorArgb = if (p.isBluePlayer) 0xFF38BDF8 else 0xFFF97316,
                 emissiveBoost = 0.8f
             )
         }
 
-        // Laser beam
         if (world.laserFlashMs > 0) {
             prims += Gl3dPrimitive(
                 shape = GlMeshShape.CUBE,
@@ -370,12 +454,8 @@ object ColorClashEngine {
         }
 
         return Gl3dSceneSnapshot(
-            camX = 0f,
-            camY = 15.5f,
-            camZ = 14.2f,
-            targetX = 0f,
-            targetY = 0.6f,
-            targetZ = 0f,
+            camX = 0f, camY = 15.5f, camZ = 14.2f,
+            targetX = 0f, targetY = 0.6f, targetZ = 0f,
             fovDeg = 46f,
             bgColorArgb = 0xFF0B1020,
             floorColorArgb = 0xFF141B2D,

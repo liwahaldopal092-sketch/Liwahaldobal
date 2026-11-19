@@ -42,7 +42,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Text("Commission, Daily Login & Payment Sandbox", style = MaterialTheme.typography.titleMedium, color = PureWhite)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = commission, onValueChange = { commission = it.filter(Char::isDigit) }, label = { Text("Commission %") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = dailyLoginPts, onValueChange = { dailyLoginPts = it.filter(Char::isDigit) }, label = { Text("Daily Login PTS") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = dailyLoginPts, onValueChange = { dailyLoginPts = it.filter(Char::isDigit) }, label = { Text("Daily Login (SYP)") }, modifier = Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Sham Cash Sandbox Workflow", color = SoftSilver)
@@ -78,7 +78,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
         if (pendingSham.isNotEmpty()) {
             items(pendingSham, key = { it.id }) { tx ->
                 GlassCard(accentColor = AmberGold) {
-                    Text("${tx.txRef} • ${tx.amount} PTS • ${tx.evidenceNote}", color = PureWhite)
+                    Text("${tx.txRef} • ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(tx.amount, state.language)} • ${tx.evidenceNote}", color = PureWhite)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { actions.reviewShamCash(tx.id, true) }, modifier = Modifier.weight(1f)) { Text(s.approveAction) }
                         OutlinedButton(onClick = { actions.reviewShamCash(tx.id, false) }, modifier = Modifier.weight(1f)) { Text(s.rejectAction, color = CrimsonAlert) }
@@ -163,8 +163,8 @@ fun AdminReferralsModule(state: ClubUiState, actions: V2ViewModelActions) {
                     Switch(checked = enabled, onCheckedChange = { enabled = it })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = referrerReward, onValueChange = { referrerReward = it.filter(Char::isDigit) }, label = { Text("Referrer PTS") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = inviteeReward, onValueChange = { inviteeReward = it.filter(Char::isDigit) }, label = { Text("Welcome PTS") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = referrerReward, onValueChange = { referrerReward = it.filter(Char::isDigit) }, label = { Text("Referrer SYP") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = inviteeReward, onValueChange = { inviteeReward = it.filter(Char::isDigit) }, label = { Text("Welcome SYP") }, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = maxRefs, onValueChange = { maxRefs = it.filter(Char::isDigit) }, label = { Text("Max/User") }, modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
@@ -205,10 +205,10 @@ fun AdminRewardsModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                        Text("${m.type.name} • +${m.rewardPoints} PTS • +${m.rewardXp} XP", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
+                        Text("${m.type.name} • +${com.example.domain.economy.SypCurrencyFormatter.formatSyp(m.rewardPoints, lang)} • +${m.rewardXp} XP", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { actions.upsertMission(m.copy(rewardPoints = m.rewardPoints + 50)) }) { Text("+50 PTS") }
+                        OutlinedButton(onClick = { actions.upsertMission(m.copy(rewardPoints = m.rewardPoints + 50)) }) { Text("+50 SYP") }
                         Switch(checked = m.active, onCheckedChange = { actions.upsertMission(m.copy(active = it)) })
                     }
                 }

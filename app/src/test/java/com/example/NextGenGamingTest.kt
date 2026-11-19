@@ -137,15 +137,24 @@ class NextGenGamingTest {
         )
         assertEquals(1, fired.shells.count { it.fromPlayer })
 
+        // Machine Gun archetype fires 3-round burst salvo cleanly
+        val mgTank = fairTank.copy(weaponArchetype = WeaponArchetype.MACHINE_GUN)
+        val firedBurst = TankBattlePhysics.firePlayerCannon(
+            tankWorld.copy(player = tankWorld.player.copy(turretAngleDeg = 0f, reloadMs = 0)),
+            mgTank, TankRoundAmmo.STANDARD, isSpecialEmp = false,
+            playStyle = PlayStyle.REAL_TIME, quality = GraphicsQuality.HIGH, fx = fx
+        )
+        assertEquals(3, firedBurst.shells.count { it.fromPlayer })
+
         // Missile homing & shield test
         val mStats = NextGenLoadoutResolver.resolveMissileStats(upgrades, equalMode = true)
         var rocketWorld = RocketDuelPhysics.createInitialWorld(mStats, BotDifficulty.INTERMEDIATE, equalMode = true)
         rocketWorld = RocketDuelPhysics.launchPlayerMissile(rocketWorld, mStats, salvoTriple = true)
         assertEquals(mStats.ammoCapacity - 3, rocketWorld.player.ammo)
-        rocketWorld = RocketDuelPhysics.triggerShield(rocketWorld)
+        rocketWorld = RocketDuelPhysics.triggerShield(rocketWorld, mStats.shieldDurationMs)
         assertTrue(rocketWorld.player.shieldMs > 0)
 
-        // Combat Arena combo, dodge & knockback test
+        // Combat Arena combo, ranged WEAPON_FIRE, dodge & knockback test
         val cStats = NextGenLoadoutResolver.resolveCombatStats(upgrades, equalMode = false)
         var arena = ArenaFightPhysics.createInitialWorld(cStats, BotDifficulty.INTERMEDIATE, equalMode = false)
         arena = arena.copy(player = arena.player.copy(x = 0.62f), enemy = arena.enemy.copy(x = 0.72f))
@@ -159,10 +168,25 @@ class NextGenGamingTest {
         assertTrue(arena.enemy.hp < arena.enemy.maxHp)
         assertTrue(arena.enemy.x >= 0.72f) // Knockback applied
 
+        // Ranged WEAPON_FIRE hits opponent across the arena
+        val enemyHpBeforeFire = arena.enemy.hp
+        var rangedArena = arena.copy(
+            player = arena.player.copy(x = 0.24f, activeMove = CombatMoveKind.IDLE, recoveryStunMs = 0, stamina = 100),
+            enemy = arena.enemy.copy(x = 0.76f, blocking = false, dodgeFramesMs = 0)
+        )
+        rangedArena = ArenaFightPhysics.triggerMove(rangedArena, CombatMoveKind.WEAPON_FIRE, cStats, CyberFighterStyle.BLADEMASTER, fx, GraphicsQuality.HIGH)
+        assertEquals(CombatMoveKind.WEAPON_FIRE, rangedArena.player.activeMove)
+        rangedArena = ArenaFightPhysics.stepWorld(
+            rangedArena, dtSec = 0.2f, moveXInput = 0f, crouching = false, blockingHold = false,
+            stats = cStats, style = CyberFighterStyle.BLADEMASTER, difficulty = BotDifficulty.INTERMEDIATE,
+            quality = GraphicsQuality.HIGH, fx = fx, nowMs = 2400L
+        )
+        assertTrue(rangedArena.enemy.hp < enemyHpBeforeFire)
+
         // Anti-cheat validation rejects impossible damage or speedhack hits
-        assertFalse(NextGenLoadoutResolver.validateHitDelta(damage = 999, maxAllowedSingleHit = 90, msSinceLastHit = 500L, minIntervalMs = 80L))
-        assertFalse(NextGenLoadoutResolver.validateHitDelta(damage = 25, maxAllowedSingleHit = 90, msSinceLastHit = 10L, minIntervalMs = 80L))
-        assertTrue(NextGenLoadoutResolver.validateHitDelta(damage = 25, maxAllowedSingleHit = 90, msSinceLastHit = 200L, minIntervalMs = 80L))
+        assertFalse(NextGenLoadoutResolver.validateHitDelta(damage = 999, maxAllowedSingleHit = 90, msSinceLastHit = 500L, minIntervalMs = 20L))
+        assertFalse(NextGenLoadoutResolver.validateHitDelta(damage = 25, maxAllowedSingleHit = 90, msSinceLastHit = 10L, minIntervalMs = 20L))
+        assertTrue(NextGenLoadoutResolver.validateHitDelta(damage = 25, maxAllowedSingleHit = 90, msSinceLastHit = 200L, minIntervalMs = 20L))
     }
 
     @Test
@@ -187,7 +211,7 @@ class NextGenGamingTest {
     }
 
     @Test
-    fun `entering Tank Battle switches activity to landscape with multi-touch HUD and exiting restores portrait`() {
+    fun `entering Tank Battle switches activity to landscape with tactile D-pad controls and exiting restores portrait`() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_tab_games").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
@@ -201,10 +225,12 @@ class NextGenGamingTest {
         composeRule.onNodeWithTag("confirm_start_duel").performScrollTo().assertIsDisplayed().performClick()
         repeat(6) { composeRule.mainClock.advanceTimeBy(50) }
 
-        // Full-screen landscape gameplay container & simultaneous multi-touch controls must be visible
+        // Full-screen landscape gameplay container & tactile D-Pad / Aim controls must be visible
         composeRule.onNodeWithTag("tank_landscape_arena").assertIsDisplayed()
-        composeRule.onNodeWithTag("virtual_move_joystick").assertIsDisplayed()
-        composeRule.onNodeWithTag("turret_360_aim_pad").assertIsDisplayed()
+        composeRule.onNodeWithTag("tactile_dpad_cluster").assertIsDisplayed()
+        composeRule.onNodeWithTag("dpad_up_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("tactile_aim_cluster").assertIsDisplayed()
+        composeRule.onNodeWithTag("aim_lock_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("tank_fire_button").assertIsDisplayed().performClick()
         composeRule.mainClock.advanceTimeBy(50)
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, composeRule.activity.requestedOrientation)
@@ -224,5 +250,36 @@ class NextGenGamingTest {
         composeRule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
         composeRule.onNodeWithTag("games_library_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dark and light theme persists cleanly and Equipment Shop renders 3D preview viewport and weapon subfilters`() {
+        runBlocking {
+            container.settingsRepository.setDarkThemeEnabled(false)
+            assertFalse(container.settingsRepository.darkThemeEnabled.first())
+            container.settingsRepository.setDarkThemeEnabled(true)
+            assertTrue(container.settingsRepository.darkThemeEnabled.first())
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_profile").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_mode_light_chip").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_mode_dark_chip").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Navigate to Games -> Tank Armory Shop -> verify 3D preview viewport & weapon category filter
+        composeRule.onNodeWithTag("nav_tab_games").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("tank_upgrade_shop_btn"))
+        composeRule.onNodeWithTag("tank_upgrade_shop_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("equipment_arsenal_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("shop_3d_preview_viewport").assertIsDisplayed()
+        composeRule.onNodeWithTag("arsenal_subfilter_WEAPONS").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("subscreen_back_button").performClick()
+        composeRule.waitForIdle()
     }
 }

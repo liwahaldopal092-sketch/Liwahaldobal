@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,20 +15,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.ui.ClubUiState
 import com.example.ui.components.*
 import com.example.ui.games.parseHexColor
+import com.example.ui.games3d.Combat3dSceneMappers
+import com.example.ui.games3d.Gl3dViewport
 import com.example.ui.theme.*
-
-import com.example.domain.economy.SypCurrencyFormatter
 
 enum class ArsenalTab(val titleAr: String, val titleEn: String) {
     TANK_GARAGE("مرآب الدبابات", "Tank Garage"),
@@ -36,6 +37,13 @@ enum class ArsenalTab(val titleAr: String, val titleEn: String) {
     BILLIARDS_SHOP("متجر البلياردو", "Billiards Shop"),
     COLOR_CLASH_SHOP("ترسانة صراع الألوان", "Color Clash"),
     INVENTORY("المخزون والمقارنة", "Inventory")
+}
+
+private enum class GearSubFilter(val titleAr: String, val titleEn: String) {
+    ALL("الكل", "All"),
+    WEAPONS("الأسلحة", "Weapons"),
+    EQUIPMENT("التجهيزات والمعدات", "Equipment"),
+    MODELS_SKINS("المركبات والمظاهر", "Models & Skins")
 }
 
 @Composable
@@ -53,33 +61,43 @@ fun EquipmentShopAndInventoryScreen(
     val playerLevel = state.currentUser?.level ?: 1
     val availablePoints = state.wallet.availablePoints
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
+    var subFilter by remember(selectedTab) { mutableStateOf(GearSubFilter.ALL) }
     var inventoryFilter by remember { mutableStateOf("ALL") } // ALL, OWNED, LOCKED
+    var selectedPreviewId by remember(selectedTab) { mutableStateOf<String?>(null) }
+    var previewYaw by remember { mutableFloatStateOf(28f) }
+    var previewPitch by remember { mutableFloatStateOf(24f) }
 
     val tankStats = remember(state.upgrades) { NextGenLoadoutResolver.resolveTankStats(state.upgrades, false) }
     val missileStats = remember(state.upgrades) { NextGenLoadoutResolver.resolveMissileStats(state.upgrades, false) }
     val combatStats = remember(state.upgrades) { NextGenLoadoutResolver.resolveCombatStats(state.upgrades, false) }
+    val colorClashStats = remember(state.upgrades) { NextGenLoadoutResolver.resolveColorClashStats(state.upgrades, false) }
     val mediaById = remember(state.mediaAssets) { state.mediaAssets.associateBy { it.id } }
 
-    val displayedItems = remember(state.upgrades, selectedTab, inventoryFilter) {
-        when (selectedTab) {
+    val displayedItems = remember(state.upgrades, selectedTab, subFilter, inventoryFilter) {
+        val tabItems = when (selectedTab) {
             ArsenalTab.TANK_GARAGE -> state.upgrades.filter { it.itemKind.isTankItem }
             ArsenalTab.MISSILE_ARSENAL -> state.upgrades.filter { it.itemKind.isMissileItem }
             ArsenalTab.COMBAT_GEAR -> state.upgrades.filter { it.itemKind.isCombatItem }
-            ArsenalTab.BILLIARDS_SHOP -> state.upgrades.filter {
-                it.itemKind == EquipmentKind.BILLIARDS_CUE ||
-                    it.itemKind == EquipmentKind.BILLIARDS_TABLE ||
-                    it.itemKind == EquipmentKind.BILLIARDS_BALLS
-            }
-            ArsenalTab.COLOR_CLASH_SHOP -> state.upgrades.filter {
-                it.itemKind == EquipmentKind.COLOR_CLASH_WEAPON ||
-                    it.itemKind == EquipmentKind.COLOR_CLASH_TURRET
-            }
+            ArsenalTab.BILLIARDS_SHOP -> state.upgrades.filter { it.itemKind.isBilliardsItem }
+            ArsenalTab.COLOR_CLASH_SHOP -> state.upgrades.filter { it.itemKind.isColorClashItem }
             ArsenalTab.INVENTORY -> when (inventoryFilter) {
                 "OWNED" -> state.upgrades.filter { it.owned }
                 "LOCKED" -> state.upgrades.filter { !it.owned }
                 else -> state.upgrades
             }
         }
+        when (subFilter) {
+            GearSubFilter.ALL -> tabItems
+            GearSubFilter.WEAPONS -> tabItems.filter { it.itemKind.isWeaponCategory }
+            GearSubFilter.EQUIPMENT -> tabItems.filter { it.itemKind.isEquipmentCategory }
+            GearSubFilter.MODELS_SKINS -> tabItems.filter { !it.itemKind.isWeaponCategory && !it.itemKind.isEquipmentCategory }
+        }
+    }
+
+    val previewItem = remember(displayedItems, selectedPreviewId) {
+        displayedItems.firstOrNull { it.id == selectedPreviewId }
+            ?: displayedItems.firstOrNull { it.equipped }
+            ?: displayedItems.firstOrNull()
     }
 
     val purchaseHistory = remember(state.transactions) {
@@ -93,14 +111,14 @@ fun EquipmentShopAndInventoryScreen(
     ) {
         if (onBack != null) {
             SubScreenTopBar(
-                title = if (isAr) "الترسانة والمخزون" else "ARMORY & INVENTORY",
+                title = if (isAr) "متجر الأسلحة والترسانة" else "WEAPONS & EQUIPMENT SHOP",
                 subtitle = "${SypCurrencyFormatter.formatSyp(availablePoints, lang)} • ${s.levelLabel} $playerLevel",
                 onBack = onBack
             )
         }
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(ArsenalTab.entries) { tab ->
@@ -113,6 +131,20 @@ fun EquipmentShopAndInventoryScreen(
             }
         }
 
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(GearSubFilter.entries) { sf ->
+                FilterChip(
+                    selected = subFilter == sf,
+                    onClick = { subFilter = sf },
+                    label = { Text(if (isAr) sf.titleAr else sf.titleEn, maxLines = 1) },
+                    modifier = Modifier.testTag("arsenal_subfilter_${sf.name}")
+                )
+            }
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -120,49 +152,75 @@ fun EquipmentShopAndInventoryScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Active Loadout Summary Card
-            item {
-                GlassCard(accentColor = ElectricCyan) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = when (selectedTab) {
-                                ArsenalTab.TANK_GARAGE -> "${if (isAr) tankStats.tankNameAr else tankStats.tankNameEn} (${tankStats.tankClass.code})"
-                                ArsenalTab.MISSILE_ARSENAL -> if (isAr) missileStats.modelNameAr else missileStats.modelNameEn
-                                ArsenalTab.COMBAT_GEAR -> "${if (isAr) combatStats.swordNameAr else combatStats.swordNameEn} + ${if (isAr) combatStats.shieldNameAr else combatStats.shieldNameEn}"
-                                ArsenalTab.BILLIARDS_SHOP -> if (isAr) "عصي وطاولات وكرات البلياردو ثلاثي الأبعاد" else "3D Billiards Cues, Table Felts & Balls"
-                                ArsenalTab.COLOR_CLASH_SHOP -> if (isAr) "أسلحة وأبراج معركة صراع الألوان ثلاثية الأبعاد" else "Color Clash 3D Weapons & Defensive Turrets"
-                                ArsenalTab.INVENTORY -> "${if (isAr) "المقتنيات المملوكة" else "Owned Gear"}: ${state.upgrades.count { it.owned }}/${state.upgrades.size}"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = PureWhite,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatusBadge(SypCurrencyFormatter.formatSyp(availablePoints, lang), AmberGold)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    val summaryLine = when (selectedTab) {
-                        ArsenalTab.TANK_GARAGE -> "HP ${tankStats.maxHp} • ARM ${tankStats.maxArmor} • DMG ${tankStats.cannonDamage} • REL ${tankStats.reloadMs}ms • TURRET ${tankStats.turretRotationDegPerSec.toInt()}°/s"
-                        ArsenalTab.MISSILE_ARSENAL -> "HP ${missileStats.maxHp} • DMG ${missileStats.missileDamage} • ACC ${missileStats.accuracyPercent}% • AMMO ${missileStats.ammoCapacity} • SPD x${"%.2f".format(missileStats.speedMultiplier)}"
-                        ArsenalTab.COMBAT_GEAR -> "HP ${combatStats.maxHp} • STA ${combatStats.maxStamina} • ATK ${combatStats.attackPower} • BLK ${combatStats.blockReductionPercent}% • SPD x${"%.2f".format(combatStats.attackSpeedMultiplier)}"
-                        ArsenalTab.BILLIARDS_SHOP -> if (isAr) "جهّز عصا بلياردو احترافية وزد دقة التسديد والسبين" else "Equip pro cues, emerald/blue felt & crystal ball sets"
-                        ArsenalTab.COLOR_CLASH_SHOP -> if (isAr) "قم بترقية المدافع والليزر والأبراج لفرض السيطرة" else "Upgrade cannons, lasers & bastion turrets for territory control"
-                        ArsenalTab.INVENTORY -> if (isAr) "قارن الإحصائيات وبدّل الدبابات والسيوف والدروع بحرية" else "Compare stats side-by-side & switch tanks, missiles, swords and armor"
-                    }
-                    Text(summaryLine, style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
-
-                    if (selectedTab == ArsenalTab.INVENTORY) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                "ALL" to (if (isAr) "الكل" else "All"),
-                                "OWNED" to (if (isAr) "المملوك" else "Owned"),
-                                "LOCKED" to (if (isAr) "المقفل" else "Locked")
-                            ).forEach { (k, label) ->
-                                FilterChip(
-                                    selected = inventoryFilter == k,
-                                    onClick = { inventoryFilter = k },
-                                    label = { Text(label) }
+            // Interactive 3D Preview Card
+            if (previewItem != null) {
+                item {
+                    GlassCard(accentColor = parseHexColor(previewItem.primaryColorHex, ElectricCyan)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isAr) previewItem.nameAr else previewItem.nameEn,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Text(
+                                    text = if (isAr) "اسحب لتدوير النموذج ثلاثي الأبعاد 360°" else "Drag to inspect 3D weapon & gear model",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            StatusBadge(SypCurrencyFormatter.formatSyp(availablePoints, lang), AmberGold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val previewScene = remember(previewItem.id, previewItem.primaryColorHex, previewItem.secondaryColorHex, state.graphicsQuality) {
+                            Combat3dSceneMappers.mapUpgradeItemPreviewTo3d(previewItem, state.graphicsQuality)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(168.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ObsidianGraphite)
+                        ) {
+                            Gl3dViewport(
+                                scene = previewScene,
+                                cameraYawDeg = previewYaw,
+                                cameraPitchDeg = previewPitch,
+                                onCameraOrbit = { dy, dp ->
+                                    previewYaw = (previewYaw + dy) % 360f
+                                    previewPitch = (previewPitch + dp).coerceIn(10f, 65f)
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                testTag = "shop_3d_preview_viewport"
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        val summaryLine = when (selectedTab) {
+                            ArsenalTab.TANK_GARAGE -> "${if (isAr) tankStats.weaponNameAr else tankStats.weaponNameEn} • ${tankStats.cannonDamage} DMG • ${"%.1f".format(tankStats.fireRatePerSec)}/s • ${tankStats.rangeMeters}m • REL ${tankStats.reloadMs}ms"
+                            ArsenalTab.MISSILE_ARSENAL -> "${if (isAr) missileStats.modelNameAr else missileStats.modelNameEn} • ${missileStats.missileDamage} DMG • ${"%.1f".format(missileStats.fireRatePerSec)}/s • ACC ${missileStats.accuracyPercent}%"
+                            ArsenalTab.COMBAT_GEAR -> "${if (isAr) combatStats.swordNameAr else combatStats.swordNameEn} + ${if (isAr) combatStats.rangedWeaponNameAr else combatStats.rangedWeaponNameEn} • ATK ${combatStats.attackPower} • BLK ${combatStats.blockReductionPercent}%"
+                            ArsenalTab.BILLIARDS_SHOP -> if (isAr) "عصي وطاولات وكرات البلياردو ثلاثية الأبعاد" else "3D Billiards Cues, Table Felts & Balls"
+                            ArsenalTab.COLOR_CLASH_SHOP -> "${if (isAr) colorClashStats.weaponNameAr else colorClashStats.weaponNameEn} • Base HP ${colorClashStats.baseMaxHp} • Energy ${"%.2f".format(colorClashStats.energyRegenPerSec)}/s"
+                            ArsenalTab.INVENTORY -> "${if (isAr) "المقتنيات المملوكة" else "Owned Gear"}: ${state.upgrades.count { it.owned }}/${state.upgrades.size}"
+                        }
+                        Text(summaryLine, style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+
+                        if (selectedTab == ArsenalTab.INVENTORY) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "ALL" to (if (isAr) "الكل" else "All"),
+                                    "OWNED" to (if (isAr) "المملوك" else "Owned"),
+                                    "LOCKED" to (if (isAr) "المقفل" else "Locked")
+                                ).forEach { (k, label) ->
+                                    FilterChip(
+                                        selected = inventoryFilter == k,
+                                        onClick = { inventoryFilter = k },
+                                        label = { Text(label) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -177,11 +235,13 @@ fun EquipmentShopAndInventoryScreen(
                 }
                 ArsenalEquipmentCard(
                     item = item,
+                    isSelectedForPreview = previewItem?.id == item.id,
                     equippedComparison = equippedInSlot,
                     mediaPath = mediaById[item.mediaAssetId]?.filePath,
                     playerLevel = playerLevel,
                     availablePoints = availablePoints,
                     language = lang,
+                    onSelectPreview = { selectedPreviewId = item.id },
                     onPurchaseOrEquip = onPurchaseOrEquip,
                     onUpgradeNextTier = onUpgradeNextTier,
                     onToggleEquip = onToggleEquip
@@ -194,15 +254,15 @@ fun EquipmentShopAndInventoryScreen(
                     Text(
                         text = if (isAr) "سجل مشتريات وترقيات المعدات" else "Equipment Purchase & Upgrade History",
                         style = MaterialTheme.typography.titleMedium,
-                        color = PureWhite
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 items(purchaseHistory, key = { it.id }) { tx ->
                     GlassCard {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = PureWhite, style = MaterialTheme.typography.bodyMedium)
-                                Text(tx.txRef, color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                                Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                                Text(tx.txRef, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                             }
                             Text(SypCurrencyFormatter.formatSignedSyp(tx.amount, lang), color = AmberGold, fontWeight = FontWeight.Bold)
                         }
@@ -216,11 +276,13 @@ fun EquipmentShopAndInventoryScreen(
 @Composable
 private fun ArsenalEquipmentCard(
     item: UpgradeItem,
+    isSelectedForPreview: Boolean,
     equippedComparison: UpgradeItem?,
     mediaPath: String?,
     playerLevel: Int,
     availablePoints: Int,
     language: AppLanguage,
+    onSelectPreview: () -> Unit,
     onPurchaseOrEquip: (String) -> Unit,
     onUpgradeNextTier: (String) -> Unit,
     onToggleEquip: (String) -> Unit
@@ -232,13 +294,17 @@ private fun ArsenalEquipmentCard(
     val canBuy = !item.owned && item.available && meetsLevel && availablePoints >= item.pricePoints
     val canTierUp = item.owned && item.available && item.currentLevel < item.maxLevel && nextCost != null && availablePoints >= nextCost
     val accent = when {
+        isSelectedForPreview -> ElectricCyan
         item.equipped -> EmeraldWin
         item.isLimitedEdition -> AmberGold
         item.owned -> ElectricBlue
         else -> parseHexColor(item.primaryColorHex, GlassBorder)
     }
 
-    GlassCard(accentColor = accent) {
+    GlassCard(
+        accentColor = accent,
+        modifier = Modifier.clickable(onClick = onSelectPreview)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -254,7 +320,7 @@ private fun ArsenalEquipmentCard(
                     Text(
                         text = if (isAr) item.nameAr else item.nameEn,
                         style = MaterialTheme.typography.titleSmall,
-                        color = PureWhite,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -264,7 +330,27 @@ private fun ArsenalEquipmentCard(
                     if (item.isLimitedEdition) StatusBadge("LE", CrimsonAlert)
                 }
 
-                Text(if (isAr) item.descAr else item.descEn, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                Text(
+                    text = if (isAr) item.descAr else item.descEn,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                val arch = item.resolvedWeaponArchetype()
+                if (arch != null || item.itemKind.isWeaponCategory) {
+                    val rateStr = "%.1f/s".format(item.displayFireRatePerSec())
+                    val rangeStr = "${item.displayRangeMeters()}m"
+                    val reloadMsEst = (1000f / item.displayFireRatePerSec()).toInt()
+                    Text(
+                        text = if (isAr) {
+                            "النوع: ${arch?.titleAr ?: item.category} • سرعة الإطلاق: $rateStr • المدى: $rangeStr • التلقيم: ${reloadMsEst}ms"
+                        } else {
+                            "Type: ${arch?.titleEn ?: item.category} • Fire Rate: $rateStr • Range: $rangeStr • Reload: ${reloadMsEst}ms"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmberGold
+                    )
+                }
 
                 // Stat badges + side-by-side comparison delta
                 val statChips = buildList {
@@ -307,7 +393,7 @@ private fun ArsenalEquipmentCard(
                                         .width(16.dp)
                                         .height(5.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(if (lv <= item.currentLevel) EmeraldWin else SubtleDivider)
+                                        .background(if (lv <= item.currentLevel) EmeraldWin else MaterialTheme.colorScheme.outlineVariant)
                                 )
                             }
                         }
@@ -319,7 +405,10 @@ private fun ArsenalEquipmentCard(
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = { if (item.owned) onToggleEquip(item.id) else onPurchaseOrEquip(item.id) },
+                onClick = {
+                    onSelectPreview()
+                    if (item.owned) onToggleEquip(item.id) else onPurchaseOrEquip(item.id)
+                },
                 enabled = if (item.owned) true else canBuy,
                 modifier = Modifier
                     .weight(1f)
@@ -361,13 +450,15 @@ private fun ArsenalEquipmentCard(
                         text = if (maxed) {
                             if (isAr) "نخبة MAX" else "MAX ELITE"
                         } else {
-                            "${if (isAr) "ترقية م${item.currentLevel + 1}" else "Lv.${item.currentLevel + 1}"} • ${nextCost ?: 0}"
+                            "${if (isAr) "ترقية م${item.currentLevel + 1}" else "Lv.${item.currentLevel + 1}"} • ${SypCurrencyFormatter.formatSyp(nextCost ?: 0, language)}"
                         },
                         color = if (maxed) AmberGold else ElectricCyan,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
     }
 }
+

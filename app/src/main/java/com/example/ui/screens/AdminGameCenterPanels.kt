@@ -82,7 +82,7 @@ fun AdminGamesModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(if (lang == AppLanguage.AR) t.titleAr else t.titleEn, color = PureWhite)
-                        Text("${t.status} • Prize: ${t.prizePoolDemo} PTS", color = AmberGold, style = MaterialTheme.typography.bodySmall)
+                        Text("${t.status} • Prize: ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(t.prizePoolDemo, lang)}", color = AmberGold, style = MaterialTheme.typography.bodySmall)
                     }
                     if (t.status != "COMPLETED") {
                         OutlinedButton(onClick = { actions.publishTournamentWinner(t.id, t.registeredPlayers.firstOrNull() ?: "Tariq_GM") }) {
@@ -199,7 +199,7 @@ fun AdminIndividualGameSettingsModule(state: ClubUiState, actions: V2ViewModelAc
             items(gameUpgrades, key = { it.id }) { upg ->
                 GlassCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${upg.nameEn} • ${upg.pricePoints} PTS", color = PureWhite, modifier = Modifier.weight(1f))
+                        Text("${upg.nameEn} • ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(upg.pricePoints, state.language)}", color = PureWhite, modifier = Modifier.weight(1f))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = { actions.upsertUpgrade(upg.copy(pricePoints = upg.pricePoints + 25)) }) { Text("+25") }
                             Switch(checked = upg.available, onCheckedChange = { actions.upsertUpgrade(upg.copy(available = it)) })
@@ -312,7 +312,7 @@ fun AdminLuckActivitiesModule(state: ClubUiState, actions: V2ViewModelActions) {
                         OutlinedTextField(
                             value = tier.prizePoints.toString(),
                             onValueChange = { v -> editableTiers = editableTiers.toMutableList().apply { set(idx, tier.copy(prizePoints = v.filter(Char::isDigit).toIntOrNull() ?: 0)) } },
-                            label = { Text("PTS") },
+                            label = { Text("SYP") },
                             modifier = Modifier.weight(0.8f)
                         )
                         OutlinedTextField(
@@ -335,7 +335,7 @@ fun AdminLuckActivitiesModule(state: ClubUiState, actions: V2ViewModelActions) {
         }
         items(state.luckAttempts.filter { it.gameId == selectedGameId }.take(8), key = { it.id }) { rec ->
             GlassCard {
-                Text("${rec.username}: ${rec.prizeLabelEn} (+${rec.prizePoints} PTS) • ${rec.outcomeDigest}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                Text("${rec.username}: ${rec.prizeLabelEn} (+${com.example.domain.economy.SypCurrencyFormatter.formatSyp(rec.prizePoints, state.language)}) • ${rec.outcomeDigest}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

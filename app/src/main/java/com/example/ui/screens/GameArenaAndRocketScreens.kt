@@ -124,7 +124,7 @@ fun GameArenaFightScreen(
 
     val ctrl = state.controlSettings
     val leftHanded = ctrl.leftHandedLayout
-    val joystickSize = (110f * ctrl.buttonScale).dp
+    val dpadKeySize = (48f * ctrl.buttonScale).dp
     val btnSize = (56f * ctrl.buttonScale).dp
 
     Box(
@@ -245,13 +245,15 @@ fun GameArenaFightScreen(
         } else {
             val leftCluster: @Composable () -> Unit = {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VirtualAnalogJoystick(
-                        sizeDp = joystickSize,
+                    TactileDirectionalPad(
+                        keySizeDp = dpadKeySize,
                         sensitivity = ctrl.joystickSensitivity,
                         opacity = ctrl.buttonOpacity,
                         accentColor = fighterStyle.accent,
                         vibrationEnabled = ctrl.vibrationEnabled,
-                        label = if (isAr) "حركة/قفز" else "MOVE",
+                        showVerticalKeys = true,
+                        upLabel = if (isAr) "قفز" else "UP",
+                        downLabel = if (isAr) "انحناء" else "DN",
                         onVectorChange = { moveVec = it }
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -259,7 +261,7 @@ fun GameArenaFightScreen(
                             label = if (isAr) "قفز" else "JUMP",
                             icon = Icons.Default.ArrowUpward,
                             color = ElectricBlue,
-                            sizeDp = btnSize * 0.82f,
+                            sizeDp = btnSize * 0.86f,
                             opacity = ctrl.buttonOpacity,
                             vibrationEnabled = ctrl.vibrationEnabled,
                             onClick = { world = ArenaFightPhysics.jump(world) }
@@ -269,7 +271,7 @@ fun GameArenaFightScreen(
                                 label = "◀",
                                 icon = Icons.Default.ChevronLeft,
                                 color = SoftSilver,
-                                sizeDp = btnSize * 0.78f,
+                                sizeDp = btnSize * 0.86f,
                                 opacity = ctrl.buttonOpacity,
                                 vibrationEnabled = ctrl.vibrationEnabled,
                                 onClick = { world = ArenaFightPhysics.dodge(world, -1, fx, state.graphicsQuality) }
@@ -278,7 +280,7 @@ fun GameArenaFightScreen(
                                 label = "▶",
                                 icon = Icons.Default.ChevronRight,
                                 color = SoftSilver,
-                                sizeDp = btnSize * 0.78f,
+                                sizeDp = btnSize * 0.86f,
                                 opacity = ctrl.buttonOpacity,
                                 vibrationEnabled = ctrl.vibrationEnabled,
                                 onClick = { world = ArenaFightPhysics.dodge(world, 1, fx, state.graphicsQuality) }
@@ -291,6 +293,16 @@ fun GameArenaFightScreen(
             val rightCluster: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GamingTactileButton(
+                            label = if (isAr) "طاقة" else "FIRE",
+                            icon = Icons.Default.Bolt,
+                            color = ElectricCyan,
+                            sizeDp = btnSize * 0.90f,
+                            opacity = ctrl.buttonOpacity,
+                            vibrationEnabled = ctrl.vibrationEnabled,
+                            testTag = "arena_weapon_fire_btn",
+                            onClick = { world = ArenaFightPhysics.triggerMove(world, CombatMoveKind.WEAPON_FIRE, stats, fighterStyle, fx, state.graphicsQuality) }
+                        )
                         GamingTactileButton(
                             label = if (isAr) "ثقيلة" else "HEAVY",
                             icon = Icons.Default.FlashOn,

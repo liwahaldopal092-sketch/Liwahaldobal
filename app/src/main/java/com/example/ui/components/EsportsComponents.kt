@@ -265,7 +265,7 @@ fun TopPlayerHudBar(
                             Icon(
                                 imageVector = Icons.Default.Notifications,
                                 contentDescription = if (language == AppLanguage.AR) "الإشعارات" else "Notifications",
-                                tint = if (unreadNotifications > 0) AmberGold else SoftSilver
+                                tint = if (unreadNotifications > 0) AmberGold else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (unreadNotifications > 0) {
@@ -282,7 +282,7 @@ fun TopPlayerHudBar(
 
                 Surface(
                     onClick = onOpenWallet,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("hud_wallet_pill")
@@ -347,16 +347,16 @@ fun SubScreenTopBar(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(ElevatedNavyCard)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .testTag("subscreen_back_button")
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = PureWhite)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = MaterialTheme.colorScheme.onSurface)
             }
             Column {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = PureWhite,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -364,7 +364,7 @@ fun SubScreenTopBar(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ElectricBlue,
+                        color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -389,8 +389,8 @@ fun EmptyStateBox(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = MutedSlate, modifier = Modifier.size(38.dp))
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = MutedSlate)
+            Icon(icon, contentDescription = null, tint = OneVOneTheme.colors.mutedText, modifier = Modifier.size(38.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.mutedText)
         }
     }
 }
@@ -470,16 +470,16 @@ fun MatchmakingDialog(
                 Text(
                     text = s.matchmakingTitle,
                     style = MaterialTheme.typography.titleLarge,
-                    color = PureWhite,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                StatusBadge("24ms • SYNC", EmeraldWin)
+                StatusBadge("LOCAL • AI", EmeraldWin)
             }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (language == AppLanguage.AR) game.titleAr else game.titleEn,
                 style = MaterialTheme.typography.bodyMedium,
-                color = ElectricBlue
+                color = MaterialTheme.colorScheme.secondary
             )
 
             Spacer(Modifier.height(10.dp))
@@ -533,8 +533,8 @@ fun MatchmakingDialog(
                 Spacer(Modifier.height(6.dp))
                 Surface(
                     onClick = { equalEquipmentMode = !equalEquipmentMode },
-                    color = if (equalEquipmentMode) EmeraldWin.copy(alpha = 0.14f) else DeepNavySurface,
-                    border = BorderStroke(1.dp, if (equalEquipmentMode) EmeraldWin else GlassBorder),
+                    color = if (equalEquipmentMode) EmeraldWin.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (equalEquipmentMode) EmeraldWin else MaterialTheme.colorScheme.outline),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().testTag("equal_equipment_toggle")
                 ) {
@@ -547,12 +547,12 @@ fun MatchmakingDialog(
                             Text(
                                 text = if (language == AppLanguage.AR) "وضع المنافسة العادلة (معدات متكافئة)" else "Equal-Equipment Fair Mode",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (equalEquipmentMode) EmeraldWin else PureWhite
+                                color = if (equalEquipmentMode) EmeraldWin else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (language == AppLanguage.AR) "موازنة الإحصائيات لجميع اللاعبين في المواجهة" else "Normalizes gear stats for pure skill 1v1",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MutedSlate
+                                color = OneVOneTheme.colors.mutedText
                             )
                         }
                         Switch(checked = equalEquipmentMode, onCheckedChange = { equalEquipmentMode = it })
@@ -572,7 +572,7 @@ fun MatchmakingDialog(
             }
 
             Spacer(Modifier.height(10.dp))
-            Text(s.selectOpponent, style = MaterialTheme.typography.labelLarge, color = SoftSilver)
+            Text(s.selectOpponent, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -580,19 +580,19 @@ fun MatchmakingDialog(
                     val isSel = selectedBot.id == bot.id
                     Surface(
                         onClick = { selectedBot = bot },
-                        color = if (isSel) ElectricPurple.copy(alpha = 0.25f) else DeepNavySurface,
-                        border = BorderStroke(1.dp, if (isSel) ElectricPurple else GlassBorder),
+                        color = if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.Start) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (language == AppLanguage.AR) bot.nameAr else bot.nameEn, style = MaterialTheme.typography.labelLarge, color = PureWhite)
+                                Text(if (language == AppLanguage.AR) bot.nameAr else bot.nameEn, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                                 StatusBadge(s.aiBotBadge, AmberGold)
                             }
                             Text(
                                 text = "Elo ${bot.rating} • ${if (language == AppLanguage.AR) bot.difficulty.labelAr else bot.difficulty.labelEn}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MutedSlate
+                                color = OneVOneTheme.colors.mutedText
                             )
                         }
                     }
@@ -603,20 +603,20 @@ fun MatchmakingDialog(
                 val payout = CompetitionEconomy.calculateMatchPayout(game.entryFeeDemo, economyConfig)
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    color = DeepNavySurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GlassBorder)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                         Text(
                             text = "${s.totalPoolLabel}: ${SypCurrencyFormatter.formatSyp(payout.totalPool, language)} (${game.entryFeeDemo} × 2)",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SoftSilver
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = "${s.winnerRewardLabel}: ${SypCurrencyFormatter.formatSyp(payout.winnerReward, language)} • ${s.platformCommissionLabel}: ${SypCurrencyFormatter.formatSyp(payout.platformCommission, language)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ElectricCyan
+                            color = MaterialTheme.colorScheme.tertiary
                         )
                     }
                 }
@@ -626,7 +626,7 @@ fun MatchmakingDialog(
             Text(
                 text = s.backendRequiredRealTimeNote,
                 style = MaterialTheme.typography.bodySmall,
-                color = MutedSlate
+                color = OneVOneTheme.colors.mutedText
             )
 
             AnimatedVisibility(visible = searching) {
@@ -637,8 +637,8 @@ fun MatchmakingDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = ElectricBlue)
-                    Text(s.searchingOpponent, style = MaterialTheme.typography.bodySmall, color = ElectricBlue)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.secondary)
+                    Text(s.searchingOpponent, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
             }
 
@@ -731,33 +731,33 @@ fun MatchSettlementCard(
         Text(
             text = "${record.playerScore}  VS  ${record.opponentScore}  (${record.opponentName})",
             style = MaterialTheme.typography.titleMedium,
-            color = PureWhite
+            color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(10.dp))
         Surface(
-            color = DeepNavySurface,
+            color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, GlassBorder)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(s.matchSummary, style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+                Text(s.matchSummary, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
     val lang = if (s.navHome == "الرئيسية") AppLanguage.AR else AppLanguage.EN
                 if (record.mode == GameMode.PRACTICE || record.entryFeePerPlayer == 0) {
                     Text(
                         text = "${s.modePractice} • ${SypCurrencyFormatter.formatSyp(0, lang)}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SoftSilver
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    Text("${s.totalPoolLabel}: ${SypCurrencyFormatter.formatSyp(record.totalPool, lang)}", style = MaterialTheme.typography.bodySmall, color = SoftSilver)
-                    Text("${s.platformCommissionLabel}: ${SypCurrencyFormatter.formatSyp(record.platformCommission, lang)}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                    Text("${s.totalPoolLabel}: ${SypCurrencyFormatter.formatSyp(record.totalPool, lang)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${s.platformCommissionLabel}: ${SypCurrencyFormatter.formatSyp(record.platformCommission, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                     Text("${s.winnerRewardLabel}: ${SypCurrencyFormatter.formatSyp(record.winnerReward, lang)}", style = MaterialTheme.typography.labelLarge, color = EmeraldWin)
                 }
                 if (record.eloDelta != 0) {
                     val sign = if (record.eloDelta > 0) "+" else ""
-                    Text("Elo: $sign${record.eloDelta}", style = MaterialTheme.typography.labelMedium, color = ElectricPurpleGlow)
+                    Text("Elo: $sign${record.eloDelta}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
-                Text("TX: ${record.txRef}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                Text("TX: ${record.txRef}", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
             }
         }
         Spacer(Modifier.height(14.dp))

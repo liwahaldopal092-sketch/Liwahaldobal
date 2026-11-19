@@ -102,7 +102,7 @@ fun AdminOverviewModule(
                         Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = PureWhite, style = MaterialTheme.typography.bodyMedium)
                         Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
                     }
-                    Text("${tx.amount}", color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
+                    Text(SypCurrencyFormatter.formatSignedSyp(tx.amount, lang), color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
@@ -203,7 +203,7 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(g.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                    Text("$cnt matches • Entry ${g.entryFeeDemo} PTS", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
+                    Text("$cnt matches • Entry ${SypCurrencyFormatter.formatSyp(g.entryFeeDemo, state.language)}", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
