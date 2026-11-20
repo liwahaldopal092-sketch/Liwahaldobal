@@ -27,4 +27,3 @@ my-upload-key.jks
 *.jks
 *-debug.log
 .firebase/
-.github/workflows/
