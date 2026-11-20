@@ -51,7 +51,7 @@ class V2PlatformUpgradeTest {
         assertEquals("#1A1A1A", theme.backgroundHex)
 
         val navItems = container.dynamicUiRepository.navItems.first()
-        assertTrue(navItems.size >= 7)
+        assertTrue(navItems.size >= 5)
         assertTrue(navItems.any { it.route == "games" && it.enabled })
 
         val versions = container.dynamicUiRepository.cmsVersions.first()

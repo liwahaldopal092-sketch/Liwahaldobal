@@ -149,7 +149,7 @@ object SeedData {
             descEn = "Interactive foil scratch cards governed by transparent prize probability tiers.",
             category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
             supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 80, isChanceDemoOnly = true,
-            difficultyLevel = 1, stagesCount = 3, roundsCount = 1, roundDurationSec = 20, sortOrder = 6
+            difficultyLevel = 1, stagesCount = 3, roundsCount = 1, roundDurationSec = 20, botsEnabled = false, sortOrder = 6
         ),
         GameCatalogItem(
             id = GameId.SPIN_WHEEL, titleAr = "عجلة الحظ", titleEn = "SPIN WHEEL",
@@ -158,7 +158,7 @@ object SeedData {
             descEn = "Admin-configurable wheel segments; outcome is selected by SecureRandom prior to wheel rotation.",
             category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
             supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 100, isChanceDemoOnly = true,
-            difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 15, sortOrder = 7
+            difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 15, botsEnabled = false, sortOrder = 7
         ),
         GameCatalogItem(
             id = GameId.LUCKY_777, titleAr = "777 جاكبوت المحظوظ", titleEn = "777 LUCKY JACKPOT",
@@ -167,7 +167,7 @@ object SeedData {
             descEn = "3-reel 0–9 game driven by published prize tiers and immutable result logs.",
             category = GameCategory.CHANCE_DEMO, featured = false, supportsRanked = false, supportsTournament = false,
             supportsRealTime = false, entryFeeDemo = 0, defaultRewardDemo = 150, isChanceDemoOnly = true,
-            difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 15, sortOrder = 8
+            difficultyLevel = 1, stagesCount = 1, roundsCount = 1, roundDurationSec = 15, botsEnabled = false, sortOrder = 8
         ),
         GameCatalogItem(
             id = GameId.BILLIARDS, titleAr = "تحدي البلياردو 3D", titleEn = "BILLIARDS CHALLENGE 3D",

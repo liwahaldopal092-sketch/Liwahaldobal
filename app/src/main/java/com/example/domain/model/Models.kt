@@ -146,7 +146,7 @@ data class GameCatalogItem(
     val roundDurationSec: Int = 14,
     val minLevelRequired: Int = 1,
     val matchmakingTimeoutSec: Int = 20,
-    val botsEnabled: Boolean = true,
+    val botsEnabled: Boolean = false,
     val announcementAr: String = "",
     val announcementEn: String = "",
     val coverMediaId: String = "",

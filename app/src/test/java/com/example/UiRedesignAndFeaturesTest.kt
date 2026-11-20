@@ -28,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w412dp-h915dp")
 class UiRedesignAndFeaturesTest {
 
     @get:Rule
@@ -68,7 +68,9 @@ class UiRedesignAndFeaturesTest {
         composeRule.onNodeWithTag("header_settings_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("audio_music_switch"))
         composeRule.onNodeWithTag("audio_music_switch").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("audio_mute_switch"))
         composeRule.onNodeWithTag("audio_mute_switch").assertIsDisplayed().performClick()
 
         runBlocking {
@@ -87,6 +89,7 @@ class UiRedesignAndFeaturesTest {
         composeRule.onNodeWithTag("players_directory_screen").assertIsDisplayed()
 
         // Open peer profile -> must hide peer wallet balance and allow initiating call
+        composeRule.onNodeWithTag("players_directory_screen").performScrollToNode(hasTestTag("player_card_$peerPlayerId"))
         composeRule.onNodeWithTag("player_card_$peerPlayerId").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("player_public_profile_screen").assertIsDisplayed()
@@ -138,6 +141,9 @@ class UiRedesignAndFeaturesTest {
         composeRule.onNodeWithTag("admin_identifier_input").performTextInput("superadmin@1v1club.local")
         composeRule.onNodeWithTag("admin_password_input").performTextInput("1v1@SuperAdmin")
         composeRule.onNodeWithTag("admin_auth_submit_btn").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("admin_dashboard_screen").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
 
         // Navigate back from Admin -> Settings -> Home -> 6th Administration tab IS now visible

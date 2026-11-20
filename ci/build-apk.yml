@@ -1,5 +1,9 @@
 name: Build 1V1 CLUB Release APK
 
+# NOTE: To activate this GitHub Action directly on GitHub:
+# Copy this file to .github/workflows/build-apk.yml on github.com
+# (kept in ci/ so OAuth pushes without the `workflow` scope succeed).
+
 on:
   push:
   workflow_dispatch:

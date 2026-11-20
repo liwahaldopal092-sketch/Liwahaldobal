@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -245,10 +246,12 @@ fun OneVOneClubRoot(
         }
     }
 
+    var pendingAdminRoute by rememberSaveable { mutableStateOf(openAdminPortalOnLaunch) }
     val s = LocalStrings.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
+    val currentRoute = backStackEntry?.destination?.route
+        ?: if (pendingAdminRoute) Routes.ADMIN_AUTH else Routes.HOME
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
@@ -256,7 +259,16 @@ fun OneVOneClubRoot(
 
     LaunchedEffect(openAdminPortalOnLaunch) {
         if (openAdminPortalOnLaunch) {
-            navController.navigate(Routes.ADMIN_AUTH) { launchSingleTop = true }
+            pendingAdminRoute = true
+        }
+    }
+
+    LaunchedEffect(pendingAdminRoute, backStackEntry) {
+        if (pendingAdminRoute && backStackEntry != null) {
+            if (currentRoute != Routes.ADMIN_AUTH && currentRoute != Routes.ADMIN) {
+                navController.navigate(Routes.ADMIN_AUTH) { launchSingleTop = true }
+            }
+            pendingAdminRoute = false
         }
     }
 
@@ -568,7 +580,7 @@ fun OneVOneClubRoot(
                                     }
                                 }
 
-                                if (isSignedOut && !isAdminRoute) {
+                                if (isSignedOut && !isAdminRoute && !pendingAdminRoute) {
                                     AuthScreen(
                                         state = state,
                                         onToggleLanguage = { viewModel.toggleLanguage() },
@@ -576,12 +588,12 @@ fun OneVOneClubRoot(
                                         onRegister = { u, e, p, pw, ref, done -> viewModel.registerPlayer(u, e, p, pw, ref, done) },
                                         onRecoverPassword = { id, key, npw, done -> viewModel.recoverPassword(id, key, npw, done) },
                                         onDismissRecoveryKey = { viewModel.clearRecoveryKey() },
-                                        onOpenSeparatedAdminPortal = { navController.navigate(Routes.ADMIN_AUTH) }
+                                        onOpenSeparatedAdminPortal = { pendingAdminRoute = true }
                                     )
                                 } else {
                                     NavHost(
                                         navController = navController,
-                                        startDestination = Routes.HOME,
+                                        startDestination = if (pendingAdminRoute) Routes.ADMIN_AUTH else Routes.HOME,
                                         enterTransition = { fadeIn() },
                                         exitTransition = { fadeOut() },
                                         modifier = Modifier.weight(1f)
@@ -821,7 +833,11 @@ fun OneVOneClubRoot(
                                                         launchSingleTop = true
                                                     }
                                                 },
-                                                onBack = { navController.popBackStack() }
+                                                onBack = {
+                                                    if (!navController.popBackStack()) {
+                                                        pendingAdminRoute = false
+                                                    }
+                                                }
                                             )
                                         }
                                         composable(Routes.ADMIN) {

@@ -252,7 +252,9 @@ class MessagingUiRobolectricTest {
         // Send a message inside support chat
         composeRule.onNodeWithTag("chat_message_input").performTextInput("Hello Support Team!")
         composeRule.onNodeWithTag("chat_send_btn").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Hello Support Team!").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Hello Support Team!").assertIsDisplayed()
 
         // Back to Inbox -> Friends -> Notifications & Privacy

@@ -30,6 +30,7 @@ import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameTankBattleScreen(
     state: ClubUiState,
@@ -173,13 +174,13 @@ fun GameTankBattleScreen(
         )
 
         // Top Translucent Esports HUD + Radar
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(

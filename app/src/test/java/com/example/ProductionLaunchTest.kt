@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -177,7 +178,7 @@ class ProductionLaunchTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("first_admin_setup_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("claim_super_admin_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("claim_super_admin_btn").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -197,7 +198,7 @@ class ProductionLaunchTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("player_onboarding_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("onboarding_username_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("complete_onboarding_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("complete_onboarding_btn").performScrollTo().assertIsDisplayed()
     }
 
     @Test

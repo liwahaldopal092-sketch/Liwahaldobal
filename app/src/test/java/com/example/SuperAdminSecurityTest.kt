@@ -43,7 +43,11 @@ class SuperAdminSecurityTest {
         ).getOrThrow()
 
         val initialSecret = "InitOpSecret#2026"
-        val customPerms = setOf(AdminPermission.VIEW_OVERVIEW, AdminPermission.MANAGE_GAMES)
+        val customPerms = setOf(
+            AdminPermission.VIEW_OVERVIEW,
+            AdminPermission.MANAGE_GAMES,
+            AdminPermission.MANAGE_GAME_DEEP_SETTINGS
+        )
         val created = container.userRepository.createAdminAccount(
             adminToken = superSes.token,
             username = "GameOpAlpha",
@@ -144,12 +148,17 @@ class SuperAdminSecurityTest {
         container.userRepository.setAdminAccountActive(superSes.token, tempAdmin.id, false).getOrThrow()
         assertTrue(container.authRepository.authenticateAdminPortal("TempModOp", "TempPassword1", AdminRole.ADMIN).isFailure)
 
-        // Reactivate restores authentication
+        // Reactivate restores authentication (note: authenticates TempModOp as active session, revoking prior session)
         container.userRepository.setAdminAccountActive(superSes.token, tempAdmin.id, true).getOrThrow()
         assertTrue(container.authRepository.authenticateAdminPortal("TempModOp", "TempPassword1", AdminRole.ADMIN).isSuccess)
 
-        // Delete permanently removes the non-primary operator
-        container.userRepository.deleteAdminAccount(superSes.token, tempAdmin.id).getOrThrow()
+        // Primary Super Admin re-authenticates and deletes the non-primary operator
+        val superSesAfterOpLogin = container.authRepository.authenticateAdminPortal(
+            "superadmin@1v1club.local",
+            "1v1@SuperAdmin",
+            AdminRole.SUPER_ADMIN
+        ).getOrThrow()
+        container.userRepository.deleteAdminAccount(superSesAfterOpLogin.token, tempAdmin.id).getOrThrow()
         assertNull(container.userRepository.allPlayers.first().firstOrNull { it.id == tempAdmin.id })
     }
 
