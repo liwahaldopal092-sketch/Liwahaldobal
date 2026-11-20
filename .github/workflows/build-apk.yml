@@ -57,12 +57,14 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Build Release APK
+        env:
+          JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true"
         run: |
           gradle :app:assembleRelease \
             --no-daemon \
             --max-workers=2 \
             --stacktrace \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
       - name: Upload 1V1 CLUB APK
         uses: actions/upload-artifact@v4

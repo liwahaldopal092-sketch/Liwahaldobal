@@ -77,9 +77,14 @@ class SuperAdminSecurityTest {
         assertTrue(blockedEconomy.isFailure)
         assertTrue(blockedEconomy.exceptionOrNull() is SecurityException)
 
-        // Primary Super Admin resets operator's password without knowing/supplying old password
+        // Primary Super Admin re-authenticates (line 69 switched active single-admin session) and resets operator's password
+        val superSesForReset = container.authRepository.authenticateAdminPortal(
+            "superadmin@1v1club.local",
+            "1v1@SuperAdmin",
+            AdminRole.SUPER_ADMIN
+        ).getOrThrow()
         val rotatedSecret = "RotatedOpSecret#99"
-        container.userRepository.resetAdminPassword(superSes.token, created.id, rotatedSecret).getOrThrow()
+        container.userRepository.resetAdminPassword(superSesForReset.token, created.id, rotatedSecret).getOrThrow()
 
         // Old session must be immediately revoked & salt rotated
         val sessionsAfterReset = container.authRepository.allSessions.first()
@@ -92,7 +97,12 @@ class SuperAdminSecurityTest {
         assertTrue(container.authRepository.authenticateAdminPortal("GameOpAlpha", rotatedSecret, AdminRole.ADMIN).isSuccess)
 
         // Plaintext passwords must NEVER appear in audit logs, security events, or JSON backup
-        val backupJson = container.adminRepository.exportBackupJson(superSes.token).getOrThrow()
+        val superSesForBackup = container.authRepository.authenticateAdminPortal(
+            "superadmin@1v1club.local",
+            "1v1@SuperAdmin",
+            AdminRole.SUPER_ADMIN
+        ).getOrThrow()
+        val backupJson = container.adminRepository.exportBackupJson(superSesForBackup.token).getOrThrow()
         val logsText = container.adminRepository.auditLogs.first().joinToString("\n") {
             "${it.actionAr}|${it.actionEn}|${it.beforeSummary}|${it.afterSummary}"
         }
@@ -353,6 +363,9 @@ class SuperAdminUiRobolectricTest {
         composeRule.onNodeWithTag("admin_identifier_input").performTextInput("superadmin@1v1club.local")
         composeRule.onNodeWithTag("admin_password_input").performTextInput("1v1@SuperAdmin")
         composeRule.onNodeWithTag("admin_auth_submit_btn").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("admin_dashboard_screen").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("admin_dashboard_screen").assertIsDisplayed()
@@ -387,6 +400,9 @@ class SuperAdminUiRobolectricTest {
         composeRule.onNodeWithTag("admin_identifier_input").performTextInput("manager@1v1club.local")
         composeRule.onNodeWithTag("admin_password_input").performTextInput("1v1@ManagerCms")
         composeRule.onNodeWithTag("admin_auth_submit_btn").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("admin_dashboard_screen").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("admin_dashboard_screen").assertIsDisplayed()

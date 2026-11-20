@@ -246,6 +246,7 @@ fun OneVOneClubRoot(
         }
     }
 
+    val initialStartDestination = remember { if (openAdminPortalOnLaunch) Routes.ADMIN_AUTH else Routes.HOME }
     var pendingAdminRoute by rememberSaveable { mutableStateOf(openAdminPortalOnLaunch) }
     val s = LocalStrings.current
     val navController = rememberNavController()
@@ -593,7 +594,7 @@ fun OneVOneClubRoot(
                                 } else {
                                     NavHost(
                                         navController = navController,
-                                        startDestination = if (pendingAdminRoute) Routes.ADMIN_AUTH else Routes.HOME,
+                                        startDestination = initialStartDestination,
                                         enterTransition = { fadeIn() },
                                         exitTransition = { fadeOut() },
                                         modifier = Modifier.weight(1f)
