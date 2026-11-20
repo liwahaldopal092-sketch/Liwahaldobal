@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.remote.ProductionAuthManager
 import com.example.domain.model.AdminRole
 import com.example.domain.model.CallDirection
 import com.example.domain.model.GameCatalogItem
@@ -42,7 +44,6 @@ import com.example.ui.audio.SfxCue
 import com.example.ui.components.ClubSidebarDrawerContent
 import com.example.ui.components.ClubUnifiedTopHeader
 import com.example.ui.components.EsportsScreenBackground
-import com.example.ui.components.MatchmakingDialog
 import com.example.ui.screens.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -106,7 +107,8 @@ class MainActivity : ComponentActivity() {
                 OneVOneClubRoot(
                     state = state,
                     viewModel = viewModel,
-                    openAdminPortalOnLaunch = openAdminPortalOnLaunch
+                    openAdminPortalOnLaunch = openAdminPortalOnLaunch,
+                    isFirebaseAvailable = app.container.isFirebaseAvailable
                 )
             }
         }
@@ -122,15 +124,133 @@ class MainActivity : ComponentActivity() {
 fun OneVOneClubRoot(
     state: ClubUiState,
     viewModel: MainViewModel,
-    openAdminPortalOnLaunch: Boolean = false
+    openAdminPortalOnLaunch: Boolean = false,
+    isFirebaseAvailable: Boolean = false
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val firebaseUser by if (isFirebaseAvailable) {
+        remember { ProductionAuthManager.authStateFlow() }.collectAsStateWithLifecycle(initialValue = null)
+    } else {
+        remember { mutableStateOf(null) }
+    }
+
+    LaunchedEffect(isFirebaseAvailable) {
+        if (isFirebaseAvailable) {
+            ProductionAuthManager.attemptAutoSignIn(
+                context = context,
+                scope = coroutineScope,
+                onAuthSuccess = {},
+                onUnauthenticated = {}
+            )
+        }
+    }
+
+    LaunchedEffect(firebaseUser?.uid, isFirebaseAvailable) {
+        if (isFirebaseAvailable) {
+            viewModel.onGoogleAuthUidChanged(firebaseUser?.uid)
+        }
+    }
+
+    if (isFirebaseAvailable) {
+        val activeUser = firebaseUser
+        if (activeUser == null) {
+            ProductionAuthGateScreen(
+                language = state.language,
+                cloudError = state.cloudError,
+                onToggleLanguage = { viewModel.toggleLanguage() },
+                onSignedIn = {}
+            )
+            return
+        }
+
+        var profileGatePassed by remember(activeUser.uid) { mutableStateOf(false) }
+        LaunchedEffect(state.platformInitLoaded, state.platformInit, state.remoteProfileLoaded, state.remotePublicProfile) {
+            if (state.platformInitLoaded && state.platformInit != null && state.remoteProfileLoaded && state.remotePublicProfile != null) {
+                profileGatePassed = true
+            }
+        }
+
+        if (!profileGatePassed) {
+            key(activeUser.uid) {
+                when {
+                    !state.platformInitLoaded -> {
+                        EsportsScreenBackground {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                        return
+                    }
+                    state.platformInit == null -> {
+                        FirstAdminSetupScreen(
+                            verifiedEmail = activeUser.email.orEmpty(),
+                            language = state.language,
+                            onToggleLanguage = { viewModel.toggleLanguage() },
+                            onClaimSuperAdmin = { dName, uName, vaultPw, onRes ->
+                                viewModel.initializeFirstSuperAdmin(dName, uName, vaultPw, onRes)
+                            },
+                            onSwitchGoogleAccount = {
+                                ProductionAuthManager.signOut(
+                                    context = context,
+                                    scope = coroutineScope,
+                                    beforeFirebaseSignOut = { viewModel.clearLocalOnSignOut() }
+                                )
+                            }
+                        )
+                        return
+                    }
+                    !state.remoteProfileLoaded -> {
+                        EsportsScreenBackground {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                        return
+                    }
+                    state.remotePublicProfile == null -> {
+                        PlayerOnboardingScreen(
+                            verifiedEmail = activeUser.email.orEmpty(),
+                            games = state.games,
+                            language = state.language,
+                            onToggleLanguage = { viewModel.toggleLanguage() },
+                            onRegisterPlayer = { uName, dName, phone, favGame, refCode, avatarUri, onRes ->
+                                viewModel.registerProductionPlayer(
+                                    username = uName,
+                                    displayName = dName,
+                                    phone = phone,
+                                    favoriteGame = favGame,
+                                    referralCode = refCode,
+                                    avatarPhotoUrl = null
+                                ) { res ->
+                                    if (res.isSuccess && avatarUri != null) {
+                                        viewModel.uploadPlayerAvatar(avatarUri)
+                                    }
+                                    onRes(res)
+                                }
+                            },
+                            onSwitchGoogleAccount = {
+                                ProductionAuthManager.signOut(
+                                    context = context,
+                                    scope = coroutineScope,
+                                    beforeFirebaseSignOut = { viewModel.clearLocalOnSignOut() }
+                                )
+                            }
+                        )
+                        return
+                    }
+                }
+            }
+        }
+    }
+
     val s = LocalStrings.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val coroutineScope = rememberCoroutineScope()
 
     var matchmakingGame by remember { mutableStateOf<GameCatalogItem?>(null) }
 
@@ -202,7 +322,9 @@ fun OneVOneClubRoot(
         Routes.HOME, Routes.GAMES, Routes.RANKED, Routes.PLAYERS, Routes.MESSAGES,
         Routes.WALLET, Routes.REWARDS, Routes.PROFILE
     )
-    val isSignedOut = state.allPlayers.isNotEmpty() && state.currentUser == null
+    val isSignedOut = state.allPlayers.any {
+        it.id != com.example.domain.model.OFFICIAL_SUPPORT_USER_ID && !it.isBot && it.adminRole == AdminRole.NONE
+    } && state.currentUser == null
     val isAdminRoute = currentRoute == Routes.ADMIN_AUTH || currentRoute == Routes.ADMIN
     val showChrome = currentRoute in chromeRoutes && !isSignedOut
     val myId = state.currentUser?.id.orEmpty()
@@ -566,14 +688,13 @@ fun OneVOneClubRoot(
                                                 messagesFlow = msgFlow,
                                                 chatActions = viewModel.chatActions,
                                                 onAcceptChallengeOrJoinRoom = { gId, roomCode ->
-                                                    val bot = state.aiBots.firstOrNull { it.preferredGame == gId } ?: state.aiBots.firstOrNull()
                                                     viewModel.updateMatchSetup(
                                                         com.example.ui.MatchSetup(
                                                             gameId = gId,
                                                             mode = com.example.domain.model.GameMode.PRACTICE,
                                                             playStyle = com.example.domain.model.PlayStyle.REAL_TIME,
                                                             matchmakingKind = com.example.domain.model.MatchmakingKind.PRIVATE_MATCH,
-                                                            bot = bot,
+                                                            bot = null,
                                                             inviteCode = roomCode
                                                         )
                                                     )
@@ -673,7 +794,16 @@ fun OneVOneClubRoot(
                                                 onChangePassword = { cur, nw, done -> viewModel.changePassword(cur, nw, done) },
                                                 onRegenerateRecoveryKey = { viewModel.regenerateRecoveryKey() },
                                                 onRevokeSession = { viewModel.revokeSession(it) },
-                                                onLogout = { viewModel.logoutPlayer() },
+                                                onLogout = {
+                                                    viewModel.logoutPlayer()
+                                                    if (isFirebaseAvailable) {
+                                                        ProductionAuthManager.signOut(
+                                                            context = context,
+                                                            scope = coroutineScope,
+                                                            beforeFirebaseSignOut = { viewModel.clearLocalOnSignOut() }
+                                                        )
+                                                    }
+                                                },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
@@ -717,19 +847,39 @@ fun OneVOneClubRoot(
                                         }
                                         composable(Routes.BRAIN_DUEL) {
                                             val setup = state.activeMatchSetup
-                                            val bot = setup.bot ?: state.aiBots.first()
+                                            val liveMatch by remember(setup.matchSessionId) {
+                                                viewModel.observeActiveMatch(setup.matchSessionId.orEmpty())
+                                            }.collectAsStateWithLifecycle(initialValue = null)
+                                            val oppScoreLive = liveMatch?.let { m ->
+                                                if (setup.isHost) m.guestScore.toInt() else m.hostScore.toInt()
+                                            }
+                                            val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+                                                ?: setup.bot?.nameEn
+                                                ?: if (!setup.matchSessionId.isNullOrBlank()) "Opponent" else "Solo Practice"
                                             GameBrainDuelScreen(
                                                 state = state,
                                                 setup = setup,
+                                                onPublishScore = { score, seq ->
+                                                    setup.matchSessionId?.let { viewModel.publishOnlineScore(it, setup.isHost, score, seq) }
+                                                },
+                                                remoteOpponentScore = oppScoreLive,
                                                 onSettleMatch = { pScore, bScore ->
-                                                    viewModel.settleSkillMatch(GameId.BRAIN_DUEL, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                                    viewModel.settleSkillMatch(GameId.BRAIN_DUEL, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
                                         composable(Routes.TANK_BATTLE) {
                                             val setup = state.activeMatchSetup
-                                            val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.TANK_BATTLE }
+                                            val liveMatch by remember(setup.matchSessionId) {
+                                                viewModel.observeActiveMatch(setup.matchSessionId.orEmpty())
+                                            }.collectAsStateWithLifecycle(initialValue = null)
+                                            val oppScoreLive = liveMatch?.let { m ->
+                                                if (setup.isHost) m.guestScore.toInt() else m.hostScore.toInt()
+                                            }
+                                            val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+                                                ?: setup.bot?.nameEn
+                                                ?: if (!setup.matchSessionId.isNullOrBlank()) "Opponent" else "Solo Practice"
                                             GameTankBattleScreen(
                                                 state = state,
                                                 setup = setup,
@@ -739,8 +889,12 @@ fun OneVOneClubRoot(
                                                 onToggleEquip = { viewModel.toggleEquipItem(it) },
                                                 onUpdateControls = { viewModel.updateControlSettings(it) },
                                                 onSetGraphicsQuality = { viewModel.setGraphicsQuality(it) },
+                                                onPublishScore = { score, seq ->
+                                                    setup.matchSessionId?.let { viewModel.publishOnlineScore(it, setup.isHost, score, seq) }
+                                                },
+                                                remoteOpponentScore = oppScoreLive,
                                                 onSettleMatch = { pScore, bScore ->
-                                                    viewModel.settleSkillMatch(GameId.TANK_BATTLE, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                                    viewModel.settleSkillMatch(GameId.TANK_BATTLE, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
                                                 onBack = { navController.popBackStack() }
                                             )
@@ -759,7 +913,15 @@ fun OneVOneClubRoot(
                                         }
                                         composable(Routes.ARENA_FIGHT) {
                                             val setup = state.activeMatchSetup
-                                            val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.ARENA_FIGHT }
+                                            val liveMatch by remember(setup.matchSessionId) {
+                                                viewModel.observeActiveMatch(setup.matchSessionId.orEmpty())
+                                            }.collectAsStateWithLifecycle(initialValue = null)
+                                            val oppScoreLive = liveMatch?.let { m ->
+                                                if (setup.isHost) m.guestScore.toInt() else m.hostScore.toInt()
+                                            }
+                                            val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+                                                ?: setup.bot?.nameEn
+                                                ?: if (!setup.matchSessionId.isNullOrBlank()) "Opponent" else "Solo Practice"
                                             GameArenaFightScreen(
                                                 state = state,
                                                 setup = setup,
@@ -768,15 +930,27 @@ fun OneVOneClubRoot(
                                                 onToggleEquip = { viewModel.toggleEquipItem(it) },
                                                 onUpdateControls = { viewModel.updateControlSettings(it) },
                                                 onSetGraphicsQuality = { viewModel.setGraphicsQuality(it) },
+                                                onPublishScore = { score, seq ->
+                                                    setup.matchSessionId?.let { viewModel.publishOnlineScore(it, setup.isHost, score, seq) }
+                                                },
+                                                remoteOpponentScore = oppScoreLive,
                                                 onSettleMatch = { pScore, bScore ->
-                                                    viewModel.settleSkillMatch(GameId.ARENA_FIGHT, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                                    viewModel.settleSkillMatch(GameId.ARENA_FIGHT, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
                                         composable(Routes.ROCKET_DUEL) {
                                             val setup = state.activeMatchSetup
-                                            val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.ROCKET_DUEL }
+                                            val liveMatch by remember(setup.matchSessionId) {
+                                                viewModel.observeActiveMatch(setup.matchSessionId.orEmpty())
+                                            }.collectAsStateWithLifecycle(initialValue = null)
+                                            val oppScoreLive = liveMatch?.let { m ->
+                                                if (setup.isHost) m.guestScore.toInt() else m.hostScore.toInt()
+                                            }
+                                            val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+                                                ?: setup.bot?.nameEn
+                                                ?: if (!setup.matchSessionId.isNullOrBlank()) "Opponent" else "Solo Practice"
                                             GameRocketDuelScreen(
                                                 state = state,
                                                 setup = setup,
@@ -785,30 +959,54 @@ fun OneVOneClubRoot(
                                                 onToggleEquip = { viewModel.toggleEquipItem(it) },
                                                 onUpdateControls = { viewModel.updateControlSettings(it) },
                                                 onSetGraphicsQuality = { viewModel.setGraphicsQuality(it) },
+                                                onPublishScore = { score, seq ->
+                                                    setup.matchSessionId?.let { viewModel.publishOnlineScore(it, setup.isHost, score, seq) }
+                                                },
+                                                remoteOpponentScore = oppScoreLive,
                                                 onSettleMatch = { pScore, bScore ->
-                                                    viewModel.settleSkillMatch(GameId.ROCKET_DUEL, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                                    viewModel.settleSkillMatch(GameId.ROCKET_DUEL, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
                                         composable(Routes.BILLIARDS) {
                                             val setup = state.activeMatchSetup
-                                            val bot = setup.bot ?: state.aiBots.firstOrNull { it.preferredGame == GameId.BILLIARDS } ?: state.aiBots.first()
+                                            val liveMatch by remember(setup.matchSessionId) {
+                                                viewModel.observeActiveMatch(setup.matchSessionId.orEmpty())
+                                            }.collectAsStateWithLifecycle(initialValue = null)
+                                            val oppScoreLive = liveMatch?.let { m ->
+                                                if (setup.isHost) m.guestScore.toInt() else m.hostScore.toInt()
+                                            }
+                                            val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+                                                ?: setup.bot?.nameEn
+                                                ?: if (!setup.matchSessionId.isNullOrBlank()) "Opponent" else "Solo Practice"
                                             GameBilliardsScreen(
                                                 state = state,
                                                 setup = setup,
                                                 onPurchaseOrEquipUpgrade = { viewModel.purchaseOrEquipUpgrade(it) },
                                                 onUpgradeNextTier = { viewModel.upgradeItemNextLevel(it) },
                                                 onToggleEquip = { viewModel.toggleEquipItem(it) },
+                                                onPublishScore = { score, seq ->
+                                                    setup.matchSessionId?.let { viewModel.publishOnlineScore(it, setup.isHost, score, seq) }
+                                                },
+                                                remoteOpponentScore = oppScoreLive,
                                                 onSettleMatch = { pScore, bScore ->
-                                                    viewModel.settleSkillMatch(GameId.BILLIARDS, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                                    viewModel.settleSkillMatch(GameId.BILLIARDS, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
                                         composable(Routes.COLOR_CLASH) {
                                             val setup = state.activeMatchSetup
-                                            val bot = setup.bot ?: state.aiBots.firstOrNull { it.preferredGame == GameId.COLOR_CLASH } ?: state.aiBots.first()
+                                            val liveMatch by remember(setup.matchSessionId) {
+                                                viewModel.observeActiveMatch(setup.matchSessionId.orEmpty())
+                                            }.collectAsStateWithLifecycle(initialValue = null)
+                                            val oppScoreLive = liveMatch?.let { m ->
+                                                if (setup.isHost) m.guestScore.toInt() else m.hostScore.toInt()
+                                            }
+                                            val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+                                                ?: setup.bot?.nameEn
+                                                ?: if (!setup.matchSessionId.isNullOrBlank()) "Opponent" else "Solo Practice"
                                             GameColorClashScreen(
                                                 state = state,
                                                 setup = setup,
@@ -817,8 +1015,12 @@ fun OneVOneClubRoot(
                                                 onToggleEquip = { viewModel.toggleEquipItem(it) },
                                                 onUpdateControls = { viewModel.updateControlSettings(it) },
                                                 onSetGraphicsQuality = { viewModel.setGraphicsQuality(it) },
+                                                onPublishScore = { score, seq ->
+                                                    setup.matchSessionId?.let { viewModel.publishOnlineScore(it, setup.isHost, score, seq) }
+                                                },
+                                                remoteOpponentScore = oppScoreLive,
                                                 onSettleMatch = { pScore, bScore ->
-                                                    viewModel.settleSkillMatch(GameId.COLOR_CLASH, setup.mode, setup.playStyle, bot.nameEn, true, bot.rating, pScore, bScore)
+                                                    viewModel.settleSkillMatch(GameId.COLOR_CLASH, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
                                                 onBack = { navController.popBackStack() }
                                             )
@@ -847,16 +1049,15 @@ fun OneVOneClubRoot(
 
     val mmGame = matchmakingGame
     if (mmGame != null) {
-        val gameBots = remember(state.aiBots, mmGame.id, mmGame.botsEnabled) {
-            if (mmGame.botsEnabled) {
-                state.aiBots.filter { it.enabled && it.preferredGame == mmGame.id }.ifEmpty { state.aiBots.filter { it.enabled } }
-            } else emptyList()
-        }
-        MatchmakingDialog(
+        RealMatchmakingScreen(
             game = mmGame,
-            bots = gameBots.ifEmpty { state.aiBots },
-            language = state.language,
-            economyConfig = state.economyConfig,
+            state = state,
+            onJoinQueue = { g, mode, style, onRes -> viewModel.joinOnlineMatchmaking(g, mode, style, onRes) },
+            onCancelQueue = { gId, isTimeout -> viewModel.cancelOnlineMatchmaking(gId, isTimeout) },
+            observeQueueTicket = { gId, uid -> viewModel.observeQueueTicket(gId, uid) },
+            observeActiveMatch = { mId -> viewModel.observeActiveMatch(mId) },
+            onSetMatchReady = { mId, isHostFlag -> viewModel.setOnlineMatchReady(mId, isHostFlag) },
+            onCancelPreparingMatch = { mId -> viewModel.cancelPreparingMatch(mId) },
             onDismiss = { matchmakingGame = null },
             onStartMatch = { setup ->
                 matchmakingGame = null

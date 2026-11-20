@@ -69,7 +69,7 @@ fun AdminOverviewModule(
                     Text(
                         text = if (isAr) "الأقسام الإدارية المصرح بها (${visibleModules.size})" else "Authorized Admin Sections (${visibleModules.size})",
                         style = MaterialTheme.typography.titleSmall,
-                        color = PureWhite
+                        color = OneVOneTheme.colors.textPrimary
                     )
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,18 +89,18 @@ fun AdminOverviewModule(
         }
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang)}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                Text("Purchased: ${SypCurrencyFormatter.formatSyp(state.wallet.purchasedPoints, lang)} • Promo: ${SypCurrencyFormatter.formatSyp(state.wallet.promoPoints, lang)} • Competition: ${SypCurrencyFormatter.formatSyp(state.wallet.competitionPoints, lang)}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
-                Text("CMS Sections: ${state.cmsSections.count { it.visible }}/${state.cmsSections.size} • Media Assets: ${state.mediaAssets.size} • Chat Threads: ${state.conversations.size}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                Text("Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang)}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text("Purchased: ${SypCurrencyFormatter.formatSyp(state.wallet.purchasedPoints, lang)} • Promo: ${SypCurrencyFormatter.formatSyp(state.wallet.promoPoints, lang)} • Competition: ${SypCurrencyFormatter.formatSyp(state.wallet.competitionPoints, lang)}", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Text("CMS Sections: ${state.cmsSections.count { it.visible }}/${state.cmsSections.size} • Media Assets: ${state.mediaAssets.size} • Chat Threads: ${state.conversations.size}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
             }
         }
-        item { Text(s.txLedgerTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite) }
+        item { Text(s.txLedgerTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary) }
         items(state.transactions.take(6), key = { it.id }) { tx ->
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = PureWhite, style = MaterialTheme.typography.bodyMedium)
-                        Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                        Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                        Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
                     Text(SypCurrencyFormatter.formatSignedSyp(tx.amount, lang), color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
                 }
@@ -112,7 +112,7 @@ fun AdminOverviewModule(
 @Composable
 private fun AdminKpi(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
     GlassCard(accentColor = color, modifier = modifier) {
-        Text(title, style = MaterialTheme.typography.labelSmall, color = MutedSlate, maxLines = 1)
+        Text(title, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText, maxLines = 1)
         Spacer(Modifier.height(4.dp))
         Text(value, style = MaterialTheme.typography.titleLarge, color = color, maxLines = 1)
     }
@@ -144,16 +144,16 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
                 p.id != state.activeAdminSession?.userId &&
                 (p.adminRole == AdminRole.NONE || state.activeAdminRole == AdminRole.SUPER_ADMIN)
 
-            GlassCard(accentColor = if (p.accountStatus == AccountStatus.ACTIVE) GlassBorder else CrimsonAlert) {
+            GlassCard(accentColor = if (p.accountStatus == AccountStatus.ACTIVE) OneVOneTheme.colors.glassBorder else CrimsonAlert) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.username, color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                            Text(p.username, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                             if (p.adminRole != AdminRole.NONE) StatusBadge(p.adminRole.name, if (p.isPrimarySuperAdmin) AmberGold else ElectricCyan)
                             if (p.isPrimarySuperAdmin) Icon(Icons.Default.Lock, contentDescription = "Protected Owner", tint = AmberGold, modifier = Modifier.size(14.dp))
                         }
-                        Text("${p.email.ifBlank { "No email" }} • Code: ${p.referralCode} • Refs: $refCount", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
-                        Text("Elo ${p.eloRating} • LVL ${p.level} • W:${p.wins}/L:${p.losses} • ${p.accountStatus.name}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                        Text("${p.email.ifBlank { "No email" }} • Code: ${p.referralCode} • Refs: $refCount", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+                        Text("Elo ${p.eloRating} • LVL ${p.level} • W:${p.wins}/L:${p.losses} • ${p.accountStatus.name}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 if (canAlterStatus) {
@@ -183,9 +183,9 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Platform Economy & Performance Report", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Platform Economy & Performance Report", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(6.dp))
-                Text("Total Matches Recorded: ${state.matchHistory.size} (Player Wins: $winsCount)", color = SoftSilver)
+                Text("Total Matches Recorded: ${state.matchHistory.size} (Player Wins: $winsCount)", color = OneVOneTheme.colors.textSecondary)
                 Text("Total Luck Attempts: ${state.luckAttempts.size} (Total Luck Payouts: ${SypCurrencyFormatter.formatSyp(luckPayoutTotal, state.language)})", color = AmberGold)
                 Text("Total Referrals Logged: ${state.referralRecords.size}", color = EmeraldWin)
                 Spacer(Modifier.height(10.dp))
@@ -202,7 +202,7 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
             val cnt = totalMatchesByGame[g.id] ?: 0
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(g.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                    Text(g.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Text("$cnt matches • Entry ${SypCurrencyFormatter.formatSyp(g.entryFeeDemo, state.language)}", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -246,7 +246,7 @@ fun AdminSecurityModule(
                 Text(
                     text = if (isAr) "الدور الإداري النشط: ${currentRole.titleAr}" else "Active RBAC Role: ${currentRole.titleEn}",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PureWhite
+                    color = OneVOneTheme.colors.textPrimary
                 )
                 Spacer(Modifier.height(6.dp))
                 effectivePerms.forEach { perm ->
@@ -267,14 +267,14 @@ fun AdminSecurityModule(
             Text(
                 text = if (isAr) "الجلسات النشطة والحديثة" else "Active & Recent Sessions",
                 style = MaterialTheme.typography.titleMedium,
-                color = PureWhite
+                color = OneVOneTheme.colors.textPrimary
             )
         }
         items(state.allSessions.take(10), key = { it.id }) { ses ->
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${ses.userId} • ${if (ses.isAdminSession) ses.adminRole.name else "PLAYER"}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                        Text("${ses.userId} • ${if (ses.isAdminSession) ses.adminRole.name else "PLAYER"}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                         Text(
                             text = "${ses.deviceLabel} • ${formatAdminTimestamp(ses.createdAt)} • ${if (ses.revoked) "REVOKED" else "ACTIVE"}",
                             color = if (ses.revoked) CrimsonAlert else EmeraldWin,
@@ -291,7 +291,7 @@ fun AdminSecurityModule(
             Text(
                 text = if (isAr) "سجل أحداث الأمان والتحقق" else "Security & Access Events Feed",
                 style = MaterialTheme.typography.titleMedium,
-                color = PureWhite
+                color = OneVOneTheme.colors.textPrimary
             )
         }
         items(state.securityEvents.take(20), key = { it.id }) { ev ->
@@ -303,10 +303,10 @@ fun AdminSecurityModule(
             GlassCard(accentColor = accent) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     StatusBadge(ev.eventType, accent)
-                    Text("${ev.actorUsername} • ${formatAdminTimestamp(ev.timestamp)}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                    Text("${ev.actorUsername} • ${formatAdminTimestamp(ev.timestamp)}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(if (isAr) ev.detailsAr else ev.detailsEn, color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                Text(if (isAr) ev.detailsAr else ev.detailsEn, color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -336,11 +336,11 @@ fun AdminAuditLogsModule(state: ClubUiState) {
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     StatusBadge(log.actorRole.name, ElectricCyan)
-                    Text("${log.actorName} • ${formatAdminTimestamp(log.timestamp)}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                    Text("${log.actorName} • ${formatAdminTimestamp(log.timestamp)}", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(if (isAr) log.actionAr else log.actionEn, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
-                Text("Target: ${log.targetId}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                Text(if (isAr) log.actionAr else log.actionEn, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary)
+                Text("Target: ${log.targetId}", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                 if (log.beforeSummary.isNotBlank() || log.afterSummary.isNotBlank()) {
                     Text("Before: ${log.beforeSummary} -> After: ${log.afterSummary}", style = MaterialTheme.typography.labelSmall, color = AmberGold)
                 }

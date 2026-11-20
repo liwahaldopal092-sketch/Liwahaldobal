@@ -12,20 +12,7 @@ object SeedDataV2 {
         rewardCategory = PointCategory.PROMO
     )
 
-    fun initialReferralRecords(): List<ReferralRecord> = listOf(
-        ReferralRecord(
-            id = "ref_seed_1",
-            referrerUserId = "player_current",
-            referrerUsername = "KareemX",
-            referredUserId = "demo_5",
-            referredUsername = "NourLogic",
-            codeUsed = "1V1-KAR2026",
-            referrerReward = 250,
-            inviteeReward = 150,
-            status = ReferralStatus.COMPLETED,
-            timestamp = System.currentTimeMillis() - 86_400_000L * 4
-        )
-    )
+    fun initialReferralRecords(): List<ReferralRecord> = emptyList()
 
     fun initialCmsSections(): List<CmsSection> = listOf(
         CmsSection("cms_hero", CmsSectionType.HERO_BANNER, "1V1 CLUB — عقلك. مبارزتك.", "1V1 CLUB — YOUR MIND. YOUR DUEL.", "ساحة المنافسات الفاخرة", "Premium 1v1 Esports Arena", "flash", visible = true, sortOrder = 1, actionRoute = "games"),

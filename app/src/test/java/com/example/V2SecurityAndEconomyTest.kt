@@ -18,12 +18,16 @@ import org.robolectric.annotation.Config
 class V2SecurityAndEconomyTest {
 
     private lateinit var container: AppContainer
+    private lateinit var defaultPlayer: PlayerAccount
 
     @Before
     fun setUp() {
         val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
-        container = AppContainer(app)
-        runBlocking { container.awaitInitialized() }
+        container = app.container
+        runBlocking {
+            TestFixtures.ensureTestAdmins(container)
+            defaultPlayer = TestFixtures.ensureTestPlayer(container)
+        }
     }
 
     @Test
@@ -138,7 +142,7 @@ class V2SecurityAndEconomyTest {
 
         // Withdrawals & P2P transfers strictly blocked
         assertTrue(container.walletRepository.attemptWithdrawToCash(reg.id, 100).isFailure)
-        assertTrue(container.walletRepository.attemptTransferBetweenUsers(reg.id, "player_current", 50).isFailure)
+        assertTrue(container.walletRepository.attemptTransferBetweenUsers(reg.id, defaultPlayer.id, 50).isFailure)
     }
 
     @Test
@@ -162,15 +166,15 @@ class V2SecurityAndEconomyTest {
         )
         assertTrue(container.luckRepository.replaceLuckPrizeTiers(superSes.token, GameId.SPIN_WHEEL, valid100).isSuccess)
 
-        val draw = container.luckRepository.executeLuckDraw("player_current", GameId.SPIN_WHEEL, "اختبار", "Test").getOrThrow()
+        val draw = container.luckRepository.executeLuckDraw(defaultPlayer.id, GameId.SPIN_WHEEL, "اختبار", "Test").getOrThrow()
         assertTrue(draw.prizePoints in setOf(10, 100))
         assertTrue(draw.outcomeDigest.isNotBlank())
     }
 
     @Test
     fun `admin RBAC blocks normal players, restricts manager from security, and allows super admin full control`() = runBlocking {
-        // Normal player KareemX must be blocked from Admin Portal
-        val playerEscalation = container.authRepository.authenticateAdminPortal("kareem@1v1club.local", "1v1player", AdminRole.ADMIN)
+        // Normal player must be blocked from Admin Portal
+        val playerEscalation = container.authRepository.authenticateAdminPortal(defaultPlayer.email, "TestPassword123", AdminRole.ADMIN)
         assertTrue(playerEscalation.isFailure)
         assertTrue(playerEscalation.exceptionOrNull() is SecurityException)
 

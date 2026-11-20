@@ -65,10 +65,10 @@ fun AuthScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = s.close, tint = PureWhite)
+                        Icon(Icons.Default.Close, contentDescription = s.close, tint = OneVOneTheme.colors.textPrimary)
                     }
                 } else {
-                    Text(s.brandName, style = MaterialTheme.typography.headlineMedium, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                    Text(s.brandName, style = MaterialTheme.typography.headlineMedium, color = OneVOneTheme.colors.cyan, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(onClick = onToggleLanguage, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
                     Text(if (state.language == AppLanguage.AR) "EN" else "AR")
@@ -81,7 +81,7 @@ fun AuthScreen(
                 FilterChip(selected = mode == 2, onClick = { mode = 2; localError = null }, label = { Text(v2.resetPasswordAction.take(10)) }, modifier = Modifier.weight(1f).testTag("auth_tab_recover"))
             }
 
-            GlassCard(accentColor = ElectricPurple) {
+            GlassCard(accentColor = OneVOneTheme.colors.purple) {
                 Text(
                     text = when (mode) {
                         0 -> v2.loginTitle
@@ -89,7 +89,7 @@ fun AuthScreen(
                         else -> v2.recoverPasswordTitle
                     },
                     style = MaterialTheme.typography.titleLarge,
-                    color = PureWhite
+                    color = OneVOneTheme.colors.textPrimary
                 )
                 Spacer(Modifier.height(10.dp))
 
@@ -202,7 +202,7 @@ fun AuthScreen(
                 Text(
                     text = "1V1 CLUB • Build v2.0",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MutedSlate.copy(alpha = 0.65f)
+                    color = OneVOneTheme.colors.mutedText.copy(alpha = 0.75f)
                 )
             }
         }
@@ -220,7 +220,7 @@ fun AuthScreen(
                             "احتفظ بمفتاح الاسترداد التالي لاستعادة كلمة المرور عند نسيانها:"
                         else "Save this recovery key securely to reset your password if needed:"
                     )
-                    Text(genKey, color = AmberGold, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(genKey, color = OneVOneTheme.colors.gold, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
             },
             confirmButton = {
@@ -266,13 +266,13 @@ fun AdminAuthPortalScreen(
         ) {
             SubScreenTopBar(title = v2.adminPortalSeparatedTitle, onBack = onBack)
 
-            GlassCard(accentColor = CrimsonAlert) {
+            GlassCard(accentColor = OneVOneTheme.colors.alert) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Security, contentDescription = null, tint = CrimsonAlert)
-                    Text(v2.adminPortalSeparatedTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                    Icon(Icons.Default.Security, contentDescription = null, tint = OneVOneTheme.colors.alert)
+                    Text(v2.adminPortalSeparatedTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(v2.adminPortalWarning, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                Text(v2.adminPortalWarning, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
             }
 
             GlassCard(accentColor = ElectricCyan) {

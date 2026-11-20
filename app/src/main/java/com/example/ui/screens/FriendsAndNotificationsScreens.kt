@@ -88,8 +88,8 @@ fun FriendsScreen(
 
             TabRow(
                 selectedTabIndex = selectedTab,
-                containerColor = DeepNavySurface,
-                contentColor = PureWhite
+                containerColor = OneVOneTheme.colors.surfaceBg,
+                contentColor = OneVOneTheme.colors.textPrimary
             ) {
                 val tabs = if (isAr) {
                     listOf("الأصدقاء (${acceptedFriends.size})", "متصل (${onlineFriends.size})", "الطلبات (${incomingRequests.size + sentRequests.size})", "بحث / حظر")
@@ -129,7 +129,7 @@ fun FriendsScreen(
                                 val otherId = fr.otherUserId(me)
                                 val other = playersById[otherId]
                                 val online = profilesById[otherId]?.isOnline == true
-                                GlassCard(accentColor = if (online) EmeraldWin else GlassBorder) {
+                                GlassCard(accentColor = if (online) EmeraldWin else OneVOneTheme.colors.glassBorder) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -141,14 +141,14 @@ fun FriendsScreen(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Box(
-                                                modifier = Modifier.size(12.dp).clip(CircleShape).background(if (online) EmeraldWin else MutedSlate)
+                                                modifier = Modifier.size(12.dp).clip(CircleShape).background(if (online) EmeraldWin else OneVOneTheme.colors.mutedText)
                                             )
                                             Column {
-                                                Text(other?.username ?: otherId, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                                                Text(other?.username ?: otherId, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                                                 Text(
                                                     text = "Lv.${other?.level ?: 1} • ${other?.eloRating ?: 1200} Elo • ${if (online) (if (isAr) "متصل" else "Online") else (if (isAr) "غير متصل" else "Offline")}",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = if (online) EmeraldWin else MutedSlate
+                                                    color = if (online) EmeraldWin else OneVOneTheme.colors.mutedText
                                                 )
                                             }
                                         }
@@ -199,8 +199,8 @@ fun FriendsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(sender?.username ?: fr.requesterId, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                            Text("Lv.${sender?.level ?: 1} • ${sender?.eloRating ?: 1200} Elo", style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                                            Text(sender?.username ?: fr.requesterId, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                            Text("Lv.${sender?.level ?: 1} • ${sender?.eloRating ?: 1200} Elo", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Button(
@@ -230,8 +230,8 @@ fun FriendsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(target?.username ?: fr.addresseeId, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                            Text(if (isAr) "بانتظار الموافقة" else "Awaiting acceptance", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                                            Text(target?.username ?: fr.addresseeId, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                            Text(if (isAr) "بانتظار الموافقة" else "Awaiting acceptance", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                                         }
                                         OutlinedButton(
                                             onClick = { chatActions.cancelFriendRequest(fr.id) },
@@ -276,8 +276,8 @@ fun FriendsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(player.username, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                        Text("ID: ${player.id} • Lv.${player.level} • ${player.eloRating} Elo", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                                        Text(player.username, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                        Text("ID: ${player.id} • Lv.${player.level} • ${player.eloRating} Elo", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (!isBlocked) {
@@ -319,7 +319,7 @@ fun FriendsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(p?.username ?: blk.blockedId, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                                        Text(p?.username ?: blk.blockedId, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                                         OutlinedButton(
                                             onClick = { chatActions.unblockUser(blk.blockedId) },
                                             modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("unblock_${blk.blockedId}")
@@ -376,7 +376,7 @@ fun NotificationsAndPrivacyScreen(
                 }
             )
 
-            TabRow(selectedTabIndex = tab, containerColor = DeepNavySurface, contentColor = PureWhite) {
+            TabRow(selectedTabIndex = tab, containerColor = OneVOneTheme.colors.surfaceBg, contentColor = OneVOneTheme.colors.textPrimary) {
                 Tab(
                     selected = tab == 0,
                     onClick = { tab = 0 },
@@ -416,7 +416,7 @@ fun NotificationsAndPrivacyScreen(
                                 SimpleDateFormat("MMM dd HH:mm", Locale.getDefault()).format(Date(n.createdAt))
                             }
                             GlassCard(
-                                accentColor = if (n.isRead) GlassBorder else accent,
+                                accentColor = if (n.isRead) OneVOneTheme.colors.glassBorder else accent,
                                 onClick = {
                                     chatActions.markNotificationRead(n.id)
                                     if (n.referenceId.startsWith("conv_")) onOpenConversation(n.referenceId)
@@ -428,11 +428,11 @@ fun NotificationsAndPrivacyScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     StatusBadge(if (isAr) n.category.titleAr else n.category.titleEn, accent)
-                                    Text(timeStr, style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                                    Text(timeStr, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                Text(if (isAr) n.titleAr else n.titleEn, style = MaterialTheme.typography.titleSmall, color = PureWhite, fontWeight = FontWeight.Bold)
-                                Text(if (isAr) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                                Text(if (isAr) n.titleAr else n.titleEn, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary, fontWeight = FontWeight.Bold)
+                                Text(if (isAr) n.bodyAr else n.bodyEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                             }
                         }
                     }
@@ -440,15 +440,15 @@ fun NotificationsAndPrivacyScreen(
                     // Messaging Privacy Rules
                     item {
                         GlassCard(accentColor = ElectricCyan) {
-                            Text(if (isAr) "من يمكنه مراسلتي؟" else "Who can send me direct messages?", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                            Text(if (isAr) "من يمكنه مراسلتي؟" else "Who can send me direct messages?", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                             Spacer(Modifier.height(10.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MessagePrivacyLevel.entries.forEach { level ->
                                     val selected = myProfile.privacyLevel == level
                                     Surface(
                                         onClick = { chatActions.updatePrivacyLevel(level) },
-                                        color = if (selected) ElectricCyan.copy(alpha = 0.16f) else DeepNavySurface,
-                                        border = BorderStroke(1.dp, if (selected) ElectricCyan else GlassBorder),
+                                        color = if (selected) ElectricCyan.copy(alpha = 0.16f) else OneVOneTheme.colors.surfaceBg,
+                                        border = BorderStroke(1.dp, if (selected) ElectricCyan else OneVOneTheme.colors.glassBorder),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("privacy_opt_${level.name}")
                                     ) {
@@ -457,7 +457,7 @@ fun NotificationsAndPrivacyScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(if (isAr) level.titleAr else level.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                                            Text(if (isAr) level.titleAr else level.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                                             RadioButton(selected = selected, onClick = { chatActions.updatePrivacyLevel(level) })
                                         }
                                     }
@@ -470,7 +470,7 @@ fun NotificationsAndPrivacyScreen(
                     item {
                         val prefs = myProfile.notificationPrefs
                         GlassCard(accentColor = ElectricPurple) {
-                            Text(if (isAr) "تفضيلات الإشعارات الفورية" else "Notification Preferences", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                            Text(if (isAr) "تفضيلات الإشعارات الفورية" else "Notification Preferences", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                             Spacer(Modifier.height(8.dp))
                             PrefToggleRow(if (isAr) "رسائل جديدة" else "New Messages", prefs.newMessages) {
                                 chatActions.updateNotificationPrefs(prefs.copy(newMessages = it))
@@ -505,7 +505,7 @@ private fun PrefToggleRow(label: String, checked: Boolean, onToggle: (Boolean) -
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PureWhite, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onToggle)
     }
 }

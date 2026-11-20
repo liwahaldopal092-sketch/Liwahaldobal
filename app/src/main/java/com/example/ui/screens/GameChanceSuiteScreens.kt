@@ -142,7 +142,7 @@ fun GameNumberDrawScreen(
 
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassCard(accentColor = AmberGold) {
-                    Text(s.numberDrawPickHint, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                    Text(s.numberDrawPickHint, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                     Spacer(Modifier.height(4.dp))
                     Text(if (selectedNumbers.isEmpty()) "0 / 5" else selectedNumbers.sorted().joinToString(" • "), style = MaterialTheme.typography.titleMedium, color = ElectricCyan)
                     lastOutcome?.let { rec ->
@@ -168,7 +168,7 @@ fun GameNumberDrawScreen(
                             isHit -> EmeraldWin
                             isSelected -> ElectricPurple
                             num in drawnNumbers -> ElectricBlue.copy(alpha = 0.35f)
-                            else -> ElevatedNavyCard
+                            else -> OneVOneTheme.colors.cardBg
                         }
                         Box(
                             modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(bg).clickable {
@@ -178,7 +178,8 @@ fun GameNumberDrawScreen(
                             },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("$num", style = MaterialTheme.typography.labelMedium, color = PureWhite)
+                            val numColor = if (isHit || isSelected || num in drawnNumbers) PureWhite else OneVOneTheme.colors.textPrimary
+                            Text("$num", style = MaterialTheme.typography.labelMedium, color = numColor)
                         }
                     }
                 }
@@ -262,7 +263,7 @@ fun GameScratchyScreen(
                 }
 
                 GlassCard(accentColor = themes[themeIdx].second) {
-                    Text(s.scratchHint, style = MaterialTheme.typography.bodyMedium, color = SoftSilver)
+                    Text(s.scratchHint, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textSecondary)
                     Spacer(Modifier.height(12.dp))
                     Box(
                         modifier = Modifier

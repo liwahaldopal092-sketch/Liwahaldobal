@@ -568,7 +568,7 @@ fun PlayerPublicProfileScreen(
                                     Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                                     Text("${gs.wins}W / ${gs.losses}L (${gs.winRatePercent}%) • HS ${gs.highScore}", style = MaterialTheme.typography.labelMedium, color = ElectricCyan)
                                 }
-                                HorizontalDivider(color = SubtleDivider)
+                                HorizontalDivider(color = OneVOneTheme.colors.subtleDivider)
                             }
                         }
                     }

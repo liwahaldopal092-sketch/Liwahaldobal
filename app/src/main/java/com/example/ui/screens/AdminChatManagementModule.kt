@@ -64,24 +64,24 @@ fun AdminChatManagementModule(
         // 1. Live Messaging Analytics
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text(if (isAr) "إحصائيات نظام الرسائل المباشرة" else "Real-Time Chat & Moderation Metrics", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(if (isAr) "إحصائيات نظام الرسائل المباشرة" else "Real-Time Chat & Moderation Metrics", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("${state.totalMessagesCount}", style = MaterialTheme.typography.headlineSmall, color = ElectricCyan)
-                        Text(if (isAr) "إجمالي الرسائل" else "Messages", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                        Text(if (isAr) "إجمالي الرسائل" else "Messages", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     }
                     Column {
                         Text("${state.conversations.size}", style = MaterialTheme.typography.headlineSmall, color = EmeraldWin)
-                        Text(if (isAr) "المحادثات" else "Threads", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                        Text(if (isAr) "المحادثات" else "Threads", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     }
                     Column {
-                        Text("${pendingReports.size}", style = MaterialTheme.typography.headlineSmall, color = if (pendingReports.isNotEmpty()) CrimsonAlert else SoftSilver)
-                        Text(if (isAr) "بلاغات معلقة" else "Pending Reports", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                        Text("${pendingReports.size}", style = MaterialTheme.typography.headlineSmall, color = if (pendingReports.isNotEmpty()) CrimsonAlert else OneVOneTheme.colors.textSecondary)
+                        Text(if (isAr) "بلاغات معلقة" else "Pending Reports", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     }
                     Column {
                         Text("${state.blockedUsers.size}", style = MaterialTheme.typography.headlineSmall, color = AmberGold)
-                        Text(if (isAr) "حالات حظر" else "Blocks", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                        Text(if (isAr) "حالات حظر" else "Blocks", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     }
                 }
             }
@@ -90,7 +90,7 @@ fun AdminChatManagementModule(
         // 2. Global Chat Policy, Attachments, Rate Limits & Retention
         item {
             GlassCard(accentColor = ElectricPurple) {
-                Text(if (isAr) "سياسات الدردشة والأمان والمرفقات" else "Chat Policies, Attachments & Anti-Spam", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(if (isAr) "سياسات الدردشة والأمان والمرفقات" else "Chat Policies, Attachments & Anti-Spam", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(8.dp))
                 PolicySwitch(if (isAr) "تفعيل نظام الدردشة بالكامل" else "Global Messaging Enabled", msgEnabled) { msgEnabled = it }
                 PolicySwitch(if (isAr) "مشاركة الصور" else "Image Sharing Allowed", imgEnabled) { imgEnabled = it }
@@ -254,17 +254,17 @@ fun AdminChatManagementModule(
 
         // 5. Abuse Report Queue
         item {
-            Text(if (isAr) "سجل بلاغات الرسائل والمراقبة (${state.messageReports.size})" else "Reported Messages & Moderation (${state.messageReports.size})", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+            Text(if (isAr) "سجل بلاغات الرسائل والمراقبة (${state.messageReports.size})" else "Reported Messages & Moderation (${state.messageReports.size})", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
         }
         items(state.messageReports, key = { it.id }) { rep ->
             val reportedName = playersById[rep.reportedUserId]?.username ?: rep.reportedUserId
             val reporterName = playersById[rep.reporterId]?.username ?: rep.reporterId
-            GlassCard(accentColor = if (rep.status == MessageReportStatus.PENDING) CrimsonAlert else GlassBorder) {
+            GlassCard(accentColor = if (rep.status == MessageReportStatus.PENDING) CrimsonAlert else OneVOneTheme.colors.glassBorder) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("$reporterName -> $reportedName", style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                    Text("$reporterName -> $reportedName", style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                     StatusBadge(if (isAr) rep.status.titleAr else rep.status.titleEn, if (rep.status == MessageReportStatus.PENDING) CrimsonAlert else EmeraldWin)
                 }
-                Text("\"${rep.messageExcerpt}\"", style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                Text("\"${rep.messageExcerpt}\"", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                 Text("${if (isAr) "السبب:" else "Reason:"} ${rep.reason}", style = MaterialTheme.typography.labelSmall, color = AmberGold)
                 if (rep.status == MessageReportStatus.PENDING) {
                     Spacer(Modifier.height(8.dp))
@@ -289,15 +289,15 @@ fun AdminChatManagementModule(
 
         // 6. Player Messaging Privileges (Temporary / Permanent Suspend & Restore)
         item {
-            Text(if (isAr) "صلاحيات الدردشة للاعبين" else "Player Chat Privileges", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+            Text(if (isAr) "صلاحيات الدردشة للاعبين" else "Player Chat Privileges", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
         }
         items(nonAdminPlayers, key = { it.id }) { p ->
             val chatProfile = state.userChatProfiles.firstOrNull { it.userId == p.id }
             val suspended = chatProfile?.isMessagingSuspended() == true
-            GlassCard(accentColor = if (suspended) CrimsonAlert else GlassBorder) {
+            GlassCard(accentColor = if (suspended) CrimsonAlert else OneVOneTheme.colors.glassBorder) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(p.username, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                        Text(p.username, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                         Text(
                             text = if (suspended) (if (chatProfile?.messagingSuspendedPermanent == true) (if (isAr) "محظور نهائياً" else "Permanently Suspended") else (if (isAr) "معلق مؤقتاً" else "Temporarily Suspended"))
                             else (if (isAr) "نشط للدردشة" else "Active"),
@@ -335,7 +335,7 @@ private fun PolicySwitch(label: String, checked: Boolean, onChange: (Boolean) ->
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PureWhite, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

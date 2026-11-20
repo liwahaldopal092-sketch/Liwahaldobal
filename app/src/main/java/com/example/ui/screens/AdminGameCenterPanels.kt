@@ -32,13 +32,13 @@ fun AdminGamesModule(state: ClubUiState, actions: V2ViewModelActions) {
     var tourPrize by remember { mutableStateOf("800") }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("All Registered Games", style = MaterialTheme.typography.titleMedium, color = PureWhite) }
+        item { Text("All Registered Games", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary) }
         items(state.games, key = { it.id.code }) { game ->
             GlassCard(accentColor = if (game.enabled) ElectricBlue else CrimsonAlert) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLanguage.AR) game.titleAr else game.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                        Text("Entry ${game.entryFeeDemo} • Rounds ${game.roundsCount} • LVL ${game.minLevelRequired}+", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                        Text(if (lang == AppLanguage.AR) game.titleAr else game.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text("Entry ${game.entryFeeDemo} • Rounds ${game.roundsCount} • LVL ${game.minLevelRequired}+", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Switch(checked = game.enabled, onCheckedChange = { actions.toggleGame(game) })
@@ -53,7 +53,7 @@ fun AdminGamesModule(state: ClubUiState, actions: V2ViewModelActions) {
         }
         item {
             GlassCard(accentColor = ElectricPurple) {
-                Text("Create Tournament Event", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Create Tournament Event", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 OutlinedTextField(value = tourTitle, onValueChange = { tourTitle = it }, label = { Text("Tournament Title") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = tourPrize, onValueChange = { tourPrize = it.filter(Char::isDigit) }, label = { Text("Prize Pool Points") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
@@ -65,10 +65,10 @@ fun AdminGamesModule(state: ClubUiState, actions: V2ViewModelActions) {
                                 id = "tour_${UUID.randomUUID().toString().take(6)}",
                                 titleAr = tourTitle, titleEn = tourTitle, gameId = GameId.BRAIN_DUEL,
                                 format = TournamentFormat.SINGLE_ELIMINATION, maxPlayers = 8,
-                                registeredPlayers = listOf("Tariq_GM", "Bot-Apex"), userRegistered = false,
+                                registeredPlayers = emptyList(), userRegistered = false,
                                 entryFeeDemo = 100, prizePoolDemo = tourPrize.toIntOrNull() ?: 600,
                                 minDivision = RankDivision.BRONZE, scheduleAr = "مباشر اليوم", scheduleEn = "Live Today",
-                                status = "OPEN", bracketPairs = listOf("Tariq_GM vs Bot-Apex")
+                                status = "OPEN", bracketPairs = emptyList()
                             )
                         )
                         tourTitle = ""
@@ -81,11 +81,12 @@ fun AdminGamesModule(state: ClubUiState, actions: V2ViewModelActions) {
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLanguage.AR) t.titleAr else t.titleEn, color = PureWhite)
+                        Text(if (lang == AppLanguage.AR) t.titleAr else t.titleEn, color = OneVOneTheme.colors.textPrimary)
                         Text("${t.status} • Prize: ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(t.prizePoolDemo, lang)}", color = AmberGold, style = MaterialTheme.typography.bodySmall)
                     }
-                    if (t.status != "COMPLETED") {
-                        OutlinedButton(onClick = { actions.publishTournamentWinner(t.id, t.registeredPlayers.firstOrNull() ?: "Tariq_GM") }) {
+                    val firstPlayer = t.registeredPlayers.firstOrNull()
+                    if (t.status != "COMPLETED" && firstPlayer != null) {
+                        OutlinedButton(onClick = { actions.publishTournamentWinner(t.id, firstPlayer) }) {
                             Text("Publish Winner")
                         }
                     }
@@ -138,7 +139,7 @@ fun AdminIndividualGameSettingsModule(state: ClubUiState, actions: V2ViewModelAc
         }
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Independent Configuration: ${game.titleEn} ($gameMatchesCount matches)", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Independent Configuration: ${game.titleEn} ($gameMatchesCount matches)", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(value = titleEn, onValueChange = { titleEn = it }, label = { Text("Title (EN)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = titleAr, onValueChange = { titleAr = it }, label = { Text("العنوان (AR)") }, modifier = Modifier.fillMaxWidth())
@@ -157,7 +158,7 @@ fun AdminIndividualGameSettingsModule(state: ClubUiState, actions: V2ViewModelAc
                 }
                 OutlinedTextField(value = timeout, onValueChange = { timeout = it.filter(Char::isDigit) }, label = { Text("Matchmaking Timeout (sec)") }, modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("AI Bots Enabled for Game", color = SoftSilver)
+                    Text("AI Bots Enabled for Game", color = OneVOneTheme.colors.textSecondary)
                     Switch(checked = botsOn, onCheckedChange = { botsOn = it })
                 }
                 NeonGradientButton(
@@ -184,22 +185,22 @@ fun AdminIndividualGameSettingsModule(state: ClubUiState, actions: V2ViewModelAc
             }
         }
         if (gameBots.isNotEmpty()) {
-            item { Text("AI Bots for ${game.titleEn}", style = MaterialTheme.typography.titleMedium, color = PureWhite) }
+            item { Text("AI Bots for ${game.titleEn}", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary) }
             items(gameBots, key = { it.id }) { bot ->
                 GlassCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${bot.nameEn} • Elo ${bot.rating} • ${bot.difficulty.name}", color = PureWhite)
+                        Text("${bot.nameEn} • Elo ${bot.rating} • ${bot.difficulty.name}", color = OneVOneTheme.colors.textPrimary)
                         Switch(checked = bot.enabled, onCheckedChange = { actions.upsertBot(bot.copy(enabled = it)) })
                     }
                 }
             }
         }
         if (gameUpgrades.isNotEmpty()) {
-            item { Text("Game Equipment & Shop Items", style = MaterialTheme.typography.titleMedium, color = PureWhite) }
+            item { Text("Game Equipment & Shop Items", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary) }
             items(gameUpgrades, key = { it.id }) { upg ->
                 GlassCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${upg.nameEn} • ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(upg.pricePoints, state.language)}", color = PureWhite, modifier = Modifier.weight(1f))
+                        Text("${upg.nameEn} • ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(upg.pricePoints, state.language)}", color = OneVOneTheme.colors.textPrimary, modifier = Modifier.weight(1f))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = { actions.upsertUpgrade(upg.copy(pricePoints = upg.pricePoints + 25)) }) { Text("+25") }
                             Switch(checked = upg.available, onCheckedChange = { actions.upsertUpgrade(upg.copy(available = it)) })
@@ -211,7 +212,7 @@ fun AdminIndividualGameSettingsModule(state: ClubUiState, actions: V2ViewModelAc
         if (selectedGameId == GameId.BRAIN_DUEL) {
             item {
                 GlassCard(accentColor = ElectricPurple) {
-                    Text("Brain Duel Question Bank (${state.questions.size})", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                    Text("Brain Duel Question Bank (${state.questions.size})", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                     OutlinedTextField(value = qEn, onValueChange = { qEn = it }, label = { Text("New Question Prompt") }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(value = qOpt1, onValueChange = { qOpt1 = it }, label = { Text("Correct Answer") }, modifier = Modifier.weight(1f))
@@ -233,7 +234,7 @@ fun AdminIndividualGameSettingsModule(state: ClubUiState, actions: V2ViewModelAc
             items(state.questions.take(6), key = { it.id }) { q ->
                 GlassCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(q.promptEn, color = SoftSilver, modifier = Modifier.weight(1f))
+                        Text(q.promptEn, color = OneVOneTheme.colors.textSecondary, modifier = Modifier.weight(1f))
                         IconButton(onClick = { actions.deleteQuestion(q.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CrimsonAlert) }
                     }
                 }
@@ -268,9 +269,9 @@ fun AdminLuckActivitiesModule(state: ClubUiState, actions: V2ViewModelActions) {
         }
         item {
             GlassCard(accentColor = AmberGold) {
-                Text("Luck Config: ${cfg.titleEn}", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Luck Config: ${cfg.titleEn}", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Activity Enabled", color = SoftSilver)
+                    Text("Activity Enabled", color = OneVOneTheme.colors.textSecondary)
                     Switch(checked = enabled, onCheckedChange = { enabled = it })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -306,8 +307,8 @@ fun AdminLuckActivitiesModule(state: ClubUiState, actions: V2ViewModelActions) {
                 editableTiers.forEachIndexed { idx, tier ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1.4f)) {
-                            Text(tier.labelEn, color = PureWhite, style = MaterialTheme.typography.labelLarge)
-                            Text("Stock: ${if (tier.totalQuantity < 0) "∞" else "${tier.remainingQuantity}/${tier.totalQuantity}"}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                            Text(tier.labelEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.labelLarge)
+                            Text("Stock: ${if (tier.totalQuantity < 0) "∞" else "${tier.remainingQuantity}/${tier.totalQuantity}"}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                         }
                         OutlinedTextField(
                             value = tier.prizePoints.toString(),
@@ -335,7 +336,7 @@ fun AdminLuckActivitiesModule(state: ClubUiState, actions: V2ViewModelActions) {
         }
         items(state.luckAttempts.filter { it.gameId == selectedGameId }.take(8), key = { it.id }) { rec ->
             GlassCard {
-                Text("${rec.username}: ${rec.prizeLabelEn} (+${com.example.domain.economy.SypCurrencyFormatter.formatSyp(rec.prizePoints, state.language)}) • ${rec.outcomeDigest}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                Text("${rec.username}: ${rec.prizeLabelEn} (+${com.example.domain.economy.SypCurrencyFormatter.formatSyp(rec.prizePoints, state.language)}) • ${rec.outcomeDigest}", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

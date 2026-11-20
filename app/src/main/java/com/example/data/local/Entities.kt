@@ -228,8 +228,8 @@ data class BrainQuestionEntity(
 
 @Entity(tableName = "wallet_state")
 data class WalletStateEntity(
-    @PrimaryKey val id: String = "player_current",
-    val userId: String = "player_current",
+    @PrimaryKey val id: String = "",
+    val userId: String = "",
     val currentPoints: Int,
     val availablePoints: Int,
     val reservedPoints: Int,
@@ -267,7 +267,7 @@ data class WalletTxEntity(
     val paymentMethod: String,
     val evidenceNote: String,
     val timestamp: Long,
-    val userId: String = "player_current",
+    val userId: String = "",
     val pointCategoryName: String = PointCategory.COMPETITION.name,
     val balanceBefore: Int = 0,
     val feeAmount: Int = 0,

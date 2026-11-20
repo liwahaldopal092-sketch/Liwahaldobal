@@ -295,7 +295,7 @@ data class WalletTransaction(
     val evidenceNote: String = "",
     val timestamp: Long,
     // V2 Auditable Ledger fields
-    val userId: String = "player_current",
+    val userId: String = "",
     val pointCategory: PointCategory = PointCategory.COMPETITION,
     val balanceBefore: Int = 0,
     val feeAmount: Int = 0,
@@ -310,7 +310,7 @@ data class WalletSnapshot(
     val totalSpent: Int,
     val platformCommissionPool: Int,
     // V2 Categorized Balances
-    val userId: String = "player_current",
+    val userId: String = "",
     val purchasedPoints: Int = 0,
     val promoPoints: Int = 0,
     val competitionPoints: Int = currentPoints

@@ -27,7 +27,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
     var commission by remember(state.economyConfig) { mutableStateOf(state.economyConfig.commissionPercent.toString()) }
     var shamEnabled by remember(state.economyConfig) { mutableStateOf(state.economyConfig.shamCashEnabled) }
     var dailyLoginPts by remember(state.economyConfig) { mutableStateOf(state.economyConfig.dailyLoginPoints.toString()) }
-    var selectedPlayerId by remember(state.allPlayers) { mutableStateOf(state.currentUser?.id ?: state.allPlayers.firstOrNull()?.id ?: "player_current") }
+    var selectedPlayerId by remember(state.allPlayers) { mutableStateOf(state.currentUser?.id ?: state.allPlayers.firstOrNull()?.id.orEmpty()) }
     var selectedCategory by remember { mutableStateOf(PointCategory.PROMO) }
     var adjustDelta by remember { mutableStateOf("200") }
     var adjustReason by remember { mutableStateOf("Admin Balance Adjustment") }
@@ -39,13 +39,13 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             GlassCard(accentColor = ElectricPurple) {
-                Text("Commission, Daily Login & Payment Sandbox", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Commission, Daily Login & Payment Sandbox", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = commission, onValueChange = { commission = it.filter(Char::isDigit) }, label = { Text("Commission %") }, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = dailyLoginPts, onValueChange = { dailyLoginPts = it.filter(Char::isDigit) }, label = { Text("Daily Login (SYP)") }, modifier = Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sham Cash Sandbox Workflow", color = SoftSilver)
+                    Text("Sham Cash Sandbox Workflow", color = OneVOneTheme.colors.textSecondary)
                     Switch(checked = shamEnabled, onCheckedChange = { shamEnabled = it })
                 }
                 NeonGradientButton(
@@ -60,7 +60,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
         }
         item {
             GlassCard(accentColor = AmberGold) {
-                Text("Categorized Wallet Adjustment", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Categorized Wallet Adjustment", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PointCategory.entries.forEach { cat ->
                         FilterChip(selected = selectedCategory == cat, onClick = { selectedCategory = cat }, label = { Text(cat.name.take(5)) }, modifier = Modifier.weight(1f))
@@ -70,7 +70,11 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
                 OutlinedTextField(value = adjustDelta, onValueChange = { adjustDelta = it }, label = { Text("Delta (+/-)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = adjustReason, onValueChange = { adjustReason = it }, label = { Text("Audit Reason") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                Button(onClick = { actions.adjustBalance(selectedPlayerId, selectedCategory, adjustDelta.toIntOrNull() ?: 0, adjustReason) }, modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { if (selectedPlayerId.isNotBlank()) actions.adjustBalance(selectedPlayerId, selectedCategory, adjustDelta.toIntOrNull() ?: 0, adjustReason) },
+                    enabled = selectedPlayerId.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text("Apply Categorized Adjustment")
                 }
             }
@@ -78,7 +82,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
         if (pendingSham.isNotEmpty()) {
             items(pendingSham, key = { it.id }) { tx ->
                 GlassCard(accentColor = AmberGold) {
-                    Text("${tx.txRef} • ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(tx.amount, state.language)} • ${tx.evidenceNote}", color = PureWhite)
+                    Text("${tx.txRef} • ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(tx.amount, state.language)} • ${tx.evidenceNote}", color = OneVOneTheme.colors.textPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { actions.reviewShamCash(tx.id, true) }, modifier = Modifier.weight(1f)) { Text(s.approveAction) }
                         OutlinedButton(onClick = { actions.reviewShamCash(tx.id, false) }, modifier = Modifier.weight(1f)) { Text(s.rejectAction, color = CrimsonAlert) }
@@ -100,7 +104,7 @@ fun AdminPackagesModule(state: ClubUiState, actions: V2ViewModelActions) {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             GlassCard(accentColor = ElectricBlue) {
-                Text("Create Virtual Points Package", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Create Virtual Points Package", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 OutlinedTextField(value = titleEn, onValueChange = { titleEn = it }, label = { Text("Package Title") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(value = points, onValueChange = { points = it.filter(Char::isDigit) }, label = { Text("Points") }, modifier = Modifier.weight(1f))
@@ -108,7 +112,7 @@ fun AdminPackagesModule(state: ClubUiState, actions: V2ViewModelActions) {
                 }
                 OutlinedTextField(value = price, onValueChange = { price = it }, label = { Text("Label") }, modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Limited Time Offer", color = SoftSilver)
+                    Text("Limited Time Offer", color = OneVOneTheme.colors.textSecondary)
                     Switch(checked = limited, onCheckedChange = { limited = it })
                 }
                 NeonGradientButton(
@@ -133,8 +137,8 @@ fun AdminPackagesModule(state: ClubUiState, actions: V2ViewModelActions) {
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${pkg.titleEn}: ${pkg.points} + ${pkg.bonusPoints}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                        Text("Limit: ${pkg.purchaseLimitPerUser}/user • ${if (pkg.isLimitedTime) "LIMITED" else "STANDARD"}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                        Text("${pkg.titleEn}: ${pkg.points} + ${pkg.bonusPoints}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text("Limit: ${pkg.purchaseLimitPerUser}/user • ${if (pkg.isLimitedTime) "LIMITED" else "STANDARD"}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(checked = pkg.enabled, onCheckedChange = { actions.upsertPackage(pkg.copy(enabled = it)) })
@@ -157,9 +161,9 @@ fun AdminReferralsModule(state: ClubUiState, actions: V2ViewModelActions) {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Referral Program Configuration", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Referral Program Configuration", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Referral System Enabled", color = SoftSilver)
+                    Text("Referral System Enabled", color = OneVOneTheme.colors.textSecondary)
                     Switch(checked = enabled, onCheckedChange = { enabled = it })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -186,10 +190,10 @@ fun AdminReferralsModule(state: ClubUiState, actions: V2ViewModelActions) {
         items(state.referralRecords, key = { it.id }) { rec ->
             GlassCard(accentColor = if (rec.status == ReferralStatus.COMPLETED) EmeraldWin else CrimsonAlert) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${rec.referrerUsername} -> ${rec.referredUsername}", color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                    Text("${rec.referrerUsername} -> ${rec.referredUsername}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                     StatusBadge(rec.status.name, if (rec.status == ReferralStatus.COMPLETED) EmeraldWin else CrimsonAlert)
                 }
-                Text("Code: ${rec.codeUsed} • Referrer +${rec.referrerReward} • Invitee +${rec.inviteeReward}", color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                Text("Code: ${rec.codeUsed} • Referrer +${rec.referrerReward} • Invitee +${rec.inviteeReward}", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -199,12 +203,12 @@ fun AdminReferralsModule(state: ClubUiState, actions: V2ViewModelActions) {
 fun AdminRewardsModule(state: ClubUiState, actions: V2ViewModelActions) {
     val lang = state.language
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Missions & Rewards Distribution", style = MaterialTheme.typography.titleMedium, color = PureWhite) }
+        item { Text("Missions & Rewards Distribution", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary) }
         items(state.missions, key = { it.id }) { m ->
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                        Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                         Text("${m.type.name} • +${com.example.domain.economy.SypCurrencyFormatter.formatSyp(m.rewardPoints, lang)} • +${m.rewardXp} XP", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -232,8 +236,8 @@ fun AdminTransactionsModule(state: ClubUiState) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${tx.txRef} (${tx.userId})", color = ElectricCyan, style = MaterialTheme.typography.labelMedium)
-                        Text(tx.descriptionEn, color = PureWhite, style = MaterialTheme.typography.bodySmall)
-                        Text("${tx.type.name} • ${tx.pointCategory.name} • Before ${tx.balanceBefore} -> After ${tx.balanceAfter}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                        Text(tx.descriptionEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.bodySmall)
+                        Text("${tx.type.name} • ${tx.pointCategory.name} • Before ${tx.balanceBefore} -> After ${tx.balanceAfter}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
                     Text("${tx.amount}", color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
                 }

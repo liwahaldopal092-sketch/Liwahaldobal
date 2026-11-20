@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "PlatformInit": {
+      "title": "PlatformInit",
+      "description": "One-time immutable initialization lock recording the first Super Administrator UID and verified email.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "superAdminUid": { "type": "string" },
+        "superAdminEmail": { "type": "string" },
+        "initializedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()" }
+      },
+      "required": ["initialized", "superAdminUid", "superAdminEmail", "initializedAt"]
+    },
+    "AdminOperator": {
+      "title": "AdminOperator",
+      "description": "Authorized platform operator with role-based permissions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "MANAGER", "MODERATOR"] },
+        "isPrimarySuperAdmin": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "permissions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "username", "displayName", "role", "isPrimarySuperAdmin", "active", "permissions", "createdAt", "updatedAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public competitive player profile without PII or private wallet balances.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarTag": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "level": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "eloRating": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "winStreak": { "type": "integer" },
+        "favoriteGame": { "type": "string" },
+        "online": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "displayName", "avatarTag", "level", "xp", "eloRating", "wins", "losses", "winStreak", "favoriteGame", "online", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Owner/Admin-only PII and account compliance data.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "referredByCode": { "type": "string" },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "BANNED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "referralCode", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "PlayerWallet": {
+      "title": "PlayerWallet",
+      "description": "Virtual platform points wallet isolated per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "currentPoints": { "type": "integer" },
+        "availablePoints": { "type": "integer" },
+        "reservedPoints": { "type": "integer" },
+        "totalEarned": { "type": "integer" },
+        "totalSpent": { "type": "integer" },
+        "purchasedPoints": { "type": "integer" },
+        "promoPoints": { "type": "integer" },
+        "competitionPoints": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "currentPoints", "availablePoints", "reservedPoints", "totalEarned", "totalSpent", "createdAt", "updatedAt"]
+    },
+    "WalletTransactionDoc": {
+      "title": "WalletTransactionDoc",
+      "description": "Immutable auditable wallet ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "txRef": { "type": "string" },
+        "typeName": { "type": "string" },
+        "amount": { "type": "integer" },
+        "balanceBefore": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "feeAmount": { "type": "integer" },
+        "pointCategory": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "txRef", "typeName", "amount", "balanceBefore", "balanceAfter", "feeAmount", "pointCategory", "description", "status", "createdAt"]
+    },
+    "MatchmakingTicket": {
+      "title": "MatchmakingTicket",
+      "description": "Active queue ticket enforcing one entry per user per game.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "gameId": { "type": "string" },
+        "mode": { "type": "string" },
+        "playStyle": { "type": "string" },
+        "eloRating": { "type": "integer" },
+        "entryFee": { "type": "integer" },
+        "status": { "type": "string", "enum": ["SEARCHING", "MATCHED", "CANCELLED", "TIMED_OUT"] },
+        "matchSessionId": { "type": "string" },
+        "opponentUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "gameId", "mode", "playStyle", "eloRating", "entryFee", "status", "createdAt", "updatedAt"]
+    },
+    "MatchSessionDoc": {
+      "title": "MatchSessionDoc",
+      "description": "Synchronized 1v1 PvP match room with 25% fee and 75% winner pool.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "guestUid": { "type": "string" },
+        "hostUsername": { "type": "string" },
+        "guestUsername": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "gameId": { "type": "string" },
+        "mode": { "type": "string" },
+        "playStyle": { "type": "string" },
+        "entryFeePerPlayer": { "type": "integer" },
+        "totalPool": { "type": "integer" },
+        "platformFee": { "type": "integer" },
+        "winnerReward": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PREPARING", "ACTIVE", "COMPLETED", "CANCELLED"] },
+        "hostReady": { "type": "boolean" },
+        "guestReady": { "type": "boolean" },
+        "hostScore": { "type": "integer" },
+        "guestScore": { "type": "integer" },
+        "hostSubmitted": { "type": "boolean" },
+        "guestSubmitted": { "type": "boolean" },
+        "winnerUid": { "type": "string" },
+        "stateSeq": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostUid", "guestUid", "hostUsername", "guestUsername", "participantUids", "gameId", "mode", "playStyle", "entryFeePerPlayer", "totalPool", "platformFee", "winnerReward", "status", "hostReady", "guestReady", "hostScore", "guestScore", "hostSubmitted", "guestSubmitted", "stateSeq", "createdAt", "updatedAt"]
+    },
+    "MatchEventDoc": {
+      "title": "MatchEventDoc",
+      "description": "Real-time gameplay synchronization move/action inside a match session.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "eventType": { "type": "string" },
+        "seq": { "type": "integer" },
+        "score": { "type": "integer" },
+        "payload": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "participantUids", "eventType", "seq", "score", "payload", "createdAt"]
+    },
+    "PlatformConfigDoc": {
+      "title": "PlatformConfigDoc",
+      "description": "Admin-managed platform settings, economy rates, and branding config.",
+      "type": "object",
+      "properties": {
+        "configType": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "payloadJson": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configType", "updatedBy", "payloadJson", "updatedAt"]
+    },
+    "DirectChatThread": {
+      "title": "DirectChatThread",
+      "description": "Direct 1v1 chat thread between two verified users.",
+      "type": "object",
+      "properties": {
+        "participantUids": { "type": "array" },
+        "lastMessagePreview": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantUids", "lastMessagePreview", "lastSenderId", "createdAt", "updatedAt"]
+    },
+    "DirectChatMessage": {
+      "title": "DirectChatMessage",
+      "description": "Immutable direct message inside a chat thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderUsername": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "messageType": { "type": "string" },
+        "bodyText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderUsername", "participantUids", "messageType", "bodyText", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/config/platform_init": {
+      "schema": { "$ref": "#/entities/PlatformInit" },
+      "description": "Singleton one-time Super Admin setup lock."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminOperator" },
+      "description": "Authorized admin operators managed exclusively by Super Admin."
+    },
+    "/users_public/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Non-PII public player card and ranking metadata."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-restricted PII and account compliance data."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerWallet" },
+      "description": "Owner-restricted virtual points wallet."
+    },
+    "/wallets/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransactionDoc" },
+      "description": "Immutable wallet transaction audit log."
+    },
+    "/matchmaking_queue/{queueId}": {
+      "schema": { "$ref": "#/entities/MatchmakingTicket" },
+      "description": "Deterministic queue ticket keyed by {gameId}_{userId}."
+    },
+    "/match_sessions/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchSessionDoc" },
+      "description": "Synchronized 1v1 PvP match room."
+    },
+    "/match_sessions/{matchId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/MatchEventDoc" },
+      "description": "Real-time gameplay sync events scoped to match participants."
+    },
+    "/platform_config/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfigDoc" },
+      "description": "Admin-controlled platform settings."
+    },
+    "/direct_chats/{chatId}": {
+      "schema": { "$ref": "#/entities/DirectChatThread" },
+      "description": "Direct messaging thread between 2 participants."
+    },
+    "/direct_chats/{chatId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/DirectChatMessage" },
+      "description": "Direct chat messages with denormalized participantUids."
+    }
+  }
+}

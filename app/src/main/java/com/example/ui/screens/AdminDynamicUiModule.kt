@@ -49,7 +49,7 @@ fun AdminCmsVersionsSubPanel(state: ClubUiState, actions: V2ViewModelActions) {
                 Text(
                     text = if (isAr) "مسودات الواجهة والنشر المجدول" else "CMS Draft, Preview, Publish & Scheduling",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PureWhite
+                    color = OneVOneTheme.colors.textPrimary
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -58,7 +58,7 @@ fun AdminCmsVersionsSubPanel(state: ClubUiState, actions: V2ViewModelActions) {
                     else
                         "Active Sections (${state.cmsSections.count { it.visible }}/${state.cmsSections.size} visible) • Snapshots can be restored anytime.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SoftSilver
+                    color = OneVOneTheme.colors.textSecondary
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = summaryEn, onValueChange = { summaryEn = it }, label = { Text("Release Label (EN)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -85,7 +85,7 @@ fun AdminCmsVersionsSubPanel(state: ClubUiState, actions: V2ViewModelActions) {
                 CmsVersionStatus.PUBLISHED -> EmeraldWin
                 CmsVersionStatus.SCHEDULED -> AmberGold
                 CmsVersionStatus.DRAFT -> ElectricBlue
-                CmsVersionStatus.ARCHIVED -> MutedSlate
+                CmsVersionStatus.ARCHIVED -> OneVOneTheme.colors.mutedText
             }
             val timeMeta = buildString {
                 append(ver.actorName)
@@ -95,9 +95,9 @@ fun AdminCmsVersionsSubPanel(state: ClubUiState, actions: V2ViewModelActions) {
             GlassCard(accentColor = accent) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (isAr) ver.titleSummaryAr else ver.titleSummaryEn, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                        Text(text = timeMeta, style = MaterialTheme.typography.labelSmall, color = MutedSlate)
-                        if (ver.notes.isNotBlank()) Text(ver.notes, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                        Text(if (isAr) ver.titleSummaryAr else ver.titleSummaryEn, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                        Text(text = timeMeta, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
+                        if (ver.notes.isNotBlank()) Text(ver.notes, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                     }
                     StatusBadge(ver.status.name, accent)
                 }
@@ -134,7 +134,7 @@ fun AdminNavigationEditorSubPanel(state: ClubUiState, actions: V2ViewModelAction
                 Text(
                     text = if (isAr) "إدارة شريط التنقل السفلي" else "Bottom Navigation Bar Manager",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PureWhite
+                    color = OneVOneTheme.colors.textPrimary
                 )
                 Text(
                     text = if (isAr)
@@ -142,7 +142,7 @@ fun AdminNavigationEditorSubPanel(state: ClubUiState, actions: V2ViewModelAction
                     else
                         "Customize tab labels (AR/EN), display order, and toggle secondary tabs live.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SoftSilver
+                    color = OneVOneTheme.colors.textSecondary
                 )
             }
         }
@@ -151,7 +151,7 @@ fun AdminNavigationEditorSubPanel(state: ClubUiState, actions: V2ViewModelAction
             var en by remember(nav.route, nav.labelEn) { mutableStateOf(nav.labelEn) }
             val protectedCore = nav.route in setOf("home", "games", "wallet", "profile")
 
-            GlassCard(accentColor = if (nav.enabled) ElectricPurple else MutedSlate) {
+            GlassCard(accentColor = if (nav.enabled) ElectricPurple else OneVOneTheme.colors.mutedText) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${nav.sortOrder}. /${nav.route}", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
@@ -159,10 +159,10 @@ fun AdminNavigationEditorSubPanel(state: ClubUiState, actions: V2ViewModelAction
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { actions.upsertNavItem(nav.copy(sortOrder = (nav.sortOrder - 1).coerceAtLeast(1))) }) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = "Up", tint = PureWhite)
+                            Icon(Icons.Default.ArrowUpward, contentDescription = "Up", tint = OneVOneTheme.colors.textPrimary)
                         }
                         IconButton(onClick = { actions.upsertNavItem(nav.copy(sortOrder = nav.sortOrder + 1)) }) {
-                            Icon(Icons.Default.ArrowDownward, contentDescription = "Down", tint = PureWhite)
+                            Icon(Icons.Default.ArrowDownward, contentDescription = "Down", tint = OneVOneTheme.colors.textPrimary)
                         }
                         Switch(
                             checked = nav.enabled,
@@ -211,7 +211,7 @@ fun AdminThemeEditorSubPanel(state: ClubUiState, actions: V2ViewModelActions) {
             GlassCard(accentColor = parseThemeHexOrDefault(primaryHex, ElectricPurple)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (isAr) "محرر المظهر العام والألوان" else "Visual Theme & Brand Studio", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                        Text(if (isAr) "محرر المظهر العام والألوان" else "Visual Theme & Brand Studio", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                         Text("Published: ${!cfg.isDraft} • ${cfg.updatedBy}", style = MaterialTheme.typography.labelSmall, color = EmeraldWin)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -246,7 +246,7 @@ fun AdminThemeEditorSubPanel(state: ClubUiState, actions: V2ViewModelActions) {
                 }
                 OutlinedTextField(value = surfHex, onValueChange = { surfHex = it }, label = { Text("Surface Card Hex") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                Text("${if (isAr) "استدارة البطاقات" else "Card Corner Radius"}: ${cornerDp.toInt()} dp", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
+                Text("${if (isAr) "استدارة البطاقات" else "Card Corner Radius"}: ${cornerDp.toInt()} dp", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelMedium)
                 Slider(value = cornerDp, onValueChange = { cornerDp = it }, valueRange = 8f..28f)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -303,7 +303,7 @@ fun AdminPlatformSettingsModule(state: ClubUiState, actions: V2ViewModelActions)
     ) {
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text(if (isAr) "الإعدادات العامة للمنصة والهوية" else "General Platform Settings & Controls", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(if (isAr) "الإعدادات العامة للمنصة والهوية" else "General Platform Settings & Controls", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(value = platformTitleAr, onValueChange = { platformTitleAr = it }, label = { Text(labelTitleAr) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = platformTitleEn, onValueChange = { platformTitleEn = it }, label = { Text(labelTitleEn) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -341,7 +341,7 @@ fun AdminPlatformSettingsModule(state: ClubUiState, actions: V2ViewModelActions)
 @Composable
 private fun SettingToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = SoftSilver, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(label, color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

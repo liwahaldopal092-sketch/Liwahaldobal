@@ -97,15 +97,15 @@ fun MessagesInboxScreen(
                     Text(
                         text = if (isAr) "مركز الرسائل والمجتمع" else "Messages & Social Hub",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = PureWhite
+                        color = OneVOneTheme.colors.textPrimary
                     )
                     Text(
                         text = if (isAr)
-                            "تحديات مباشرة • قناة الدعم الرسمية • محادثات فورية محلية (يتطلب مزامنة السحابة Firebase عبر الأجهزة)"
+                            "تحديات مباشرة • قناة الدعم الرسمية • محادثات فورية متزامنة سحابياً"
                         else
-                            "Direct duels • Verified Support • Local real-time DB (enable Firebase for multi-device sync)",
+                            "Direct duels • Verified Support • Cloud-synced real-time messaging",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MutedSlate
+                        color = OneVOneTheme.colors.mutedText
                     )
                 }
                 NeonGradientButton(
@@ -125,8 +125,8 @@ fun MessagesInboxScreen(
             ) {
                 Surface(
                     onClick = onOpenFriends,
-                    color = ElectricBlue.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.5f)),
+                    color = OneVOneTheme.colors.blue.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, OneVOneTheme.colors.blue.copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("open_friends_btn")
                 ) {
@@ -136,19 +136,19 @@ fun MessagesInboxScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.People, contentDescription = null, tint = ElectricBlue, modifier = Modifier.size(20.dp))
-                            Text(if (isAr) "الأصدقاء" else "Friends", style = MaterialTheme.typography.labelLarge, color = PureWhite)
+                            Icon(Icons.Default.People, contentDescription = null, tint = OneVOneTheme.colors.blue, modifier = Modifier.size(20.dp))
+                            Text(if (isAr) "الأصدقاء" else "Friends", style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.textPrimary)
                         }
                         if (pendingFriendsCount > 0) {
-                            StatusBadge("$pendingFriendsCount", AmberGold)
+                            StatusBadge("$pendingFriendsCount", OneVOneTheme.colors.gold)
                         }
                     }
                 }
 
                 Surface(
                     onClick = onOpenNotifications,
-                    color = ElectricPurple.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, ElectricPurple.copy(alpha = 0.5f)),
+                    color = OneVOneTheme.colors.purple.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, OneVOneTheme.colors.purple.copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("open_notifications_btn")
                 ) {
@@ -158,11 +158,11 @@ fun MessagesInboxScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = ElectricPurpleGlow, modifier = Modifier.size(20.dp))
-                            Text(if (isAr) "التنبيهات" else "Alerts", style = MaterialTheme.typography.labelLarge, color = PureWhite)
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = OneVOneTheme.colors.purple, modifier = Modifier.size(20.dp))
+                            Text(if (isAr) "التنبيهات" else "Alerts", style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.textPrimary)
                         }
                         if (unreadNotifsCount > 0) {
-                            StatusBadge("$unreadNotifsCount", CrimsonAlert)
+                            StatusBadge("$unreadNotifsCount", OneVOneTheme.colors.alert)
                         }
                     }
                 }
@@ -326,22 +326,22 @@ private fun ConversationRowCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
-                        color = PureWhite,
+                        color = OneVOneTheme.colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isOfficial) {
-                        Icon(Icons.Default.Verified, contentDescription = "Verified Official", tint = AmberGold, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Verified, contentDescription = "Verified Official", tint = OneVOneTheme.colors.gold, modifier = Modifier.size(16.dp))
                     }
                     if (isPinned) {
-                        Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = ElectricCyan, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = OneVOneTheme.colors.cyan, modifier = Modifier.size(14.dp))
                     }
                 }
                 Text(
                     text = preview.ifBlank { if (isAr) "ابدأ المحادثة الآن..." else "Start chatting..." },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isTyping) EmeraldWin else if (unreadCount > 0) PureWhite else SoftSilver,
+                    color = if (isTyping) OneVOneTheme.colors.win else if (unreadCount > 0) OneVOneTheme.colors.textPrimary else OneVOneTheme.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -349,10 +349,10 @@ private fun ConversationRowCard(
 
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(timeText, style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                    Text(timeText, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     Box {
                         IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Conversation options", tint = SoftSilver, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.MoreVert, contentDescription = "Conversation options", tint = OneVOneTheme.colors.textSecondary, modifier = Modifier.size(18.dp))
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
@@ -362,7 +362,7 @@ private fun ConversationRowCard(
                             )
                             DropdownMenuItem(
                                 text = { Text(if (isAr) "حذف من صندوقي" else "Delete for me") },
-                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = CrimsonAlert) },
+                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = OneVOneTheme.colors.alert) },
                                 onClick = { menuExpanded = false; onDeleteForMe() }
                             )
                         }
@@ -404,15 +404,15 @@ private fun NewConversationPlayerPickerDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(accentColor = ElectricCyan, modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+        GlassCard(accentColor = OneVOneTheme.colors.cyan, modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (isAr) "بدء محادثة جديدة" else "Start New Conversation", style = MaterialTheme.typography.titleLarge, color = PureWhite)
+                Text(if (isAr) "بدء محادثة جديدة" else "Start New Conversation", style = MaterialTheme.typography.titleLarge, color = OneVOneTheme.colors.textPrimary)
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = SoftSilver)
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = OneVOneTheme.colors.textSecondary)
                 }
             }
             OutlinedTextField(
@@ -432,8 +432,8 @@ private fun NewConversationPlayerPickerDialog(
                     val isOfficial = player.id == OFFICIAL_SUPPORT_USER_ID
                     val online = isOfficial || (profilesById[player.id]?.isOnline == true)
                     Surface(
-                        color = DeepNavySurface,
-                        border = BorderStroke(1.dp, if (isOfficial) AmberGold.copy(alpha = 0.5f) else GlassBorder),
+                        color = OneVOneTheme.colors.surfaceBg,
+                        border = BorderStroke(1.dp, if (isOfficial) OneVOneTheme.colors.gold.copy(alpha = 0.5f) else OneVOneTheme.colors.glassBorder),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().testTag("player_pick_${player.id}")
                     ) {
@@ -444,16 +444,16 @@ private fun NewConversationPlayerPickerDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f).clickable { onSelectPlayer(player.id) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(if (online) EmeraldWin else MutedSlate))
-                                    Text(player.username, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                                    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(if (online) EmeraldWin else OneVOneTheme.colors.mutedText))
+                                    Text(player.username, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                                     if (isOfficial) {
-                                        Icon(Icons.Default.Verified, contentDescription = "Verified", tint = AmberGold, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.Verified, contentDescription = "Verified", tint = OneVOneTheme.colors.gold, modifier = Modifier.size(15.dp))
                                     }
                                 }
                                 Text(
                                     text = "ID: ${player.id} • Lv.${player.level} • ${player.eloRating} Elo",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MutedSlate
+                                    color = OneVOneTheme.colors.mutedText
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -462,7 +462,7 @@ private fun NewConversationPlayerPickerDialog(
                                         onClick = { onAddFriend(player.id) },
                                         modifier = Modifier.size(44.dp).testTag("pick_add_friend_${player.id}")
                                     ) {
-                                        Icon(Icons.Default.PersonAdd, contentDescription = "Add friend", tint = ElectricBlue)
+                                        Icon(Icons.Default.PersonAdd, contentDescription = "Add friend", tint = OneVOneTheme.colors.blue)
                                     }
                                 }
                                 IconButton(

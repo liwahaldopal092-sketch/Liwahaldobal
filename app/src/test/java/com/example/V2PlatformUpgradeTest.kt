@@ -32,8 +32,11 @@ class V2PlatformUpgradeTest {
     @Before
     fun setUp() {
         val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
-        container = AppContainer(app)
-        runBlocking { container.awaitInitialized() }
+        container = app.container
+        runBlocking {
+            TestFixtures.ensureTestAdmins(container)
+            TestFixtures.ensureTestPlayer(container)
+        }
     }
 
     @Test
@@ -160,10 +163,10 @@ class V2PlatformUpgradeTest {
             AdminRole.SUPER_ADMIN
         ).getOrThrow()
 
-        val playerBefore = container.userRepository.allPlayers.first().first { it.id == "player_current" }
+        val playerBefore = container.database.playerDao().getCurrentUserOnce()!!.toDomain()
         val walletBefore = container.walletRepository.walletSnapshot.first()
         val preview = container.currencyMigrationRepository.previewConversion(10.0).getOrThrow()
-        val row = preview.first { it.userId == "player_current" }
+        val row = preview.first { it.userId == playerBefore.id }
         assertEquals(walletBefore.currentPoints, row.legacyTotalPoints)
         assertEquals(walletBefore.currentPoints * 10, row.projectedSypTotal)
 
@@ -175,7 +178,7 @@ class V2PlatformUpgradeTest {
         ).getOrThrow()
 
         val walletAfter = container.walletRepository.walletSnapshot.first()
-        val playerAfter = container.userRepository.allPlayers.first().first { it.id == "player_current" }
+        val playerAfter = container.userRepository.allPlayers.first().first { it.id == playerBefore.id }
 
         assertEquals(walletBefore.currentPoints * 10, walletAfter.currentPoints)
         assertTrue(migRecord.migratedAccountsCount >= 1)
@@ -269,12 +272,14 @@ class V2PlatformUpgradeTest {
         composeRule.onNodeWithTag("subscreen_back_button").performClick()
         composeRule.waitForIdle()
 
-        // Launch Billiards 3D from Games Library via Matchmaking Dialog (Landscape)
+        // Launch Billiards 3D from Games Library via RealMatchmakingScreen Practice mode (Landscape)
         composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("game_card_billiards_challenge"))
         composeRule.onNodeWithTag("game_card_billiards_challenge").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mm_kind_PRACTICE_MATCH").performClick()
+        composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithTag("confirm_start_duel").performScrollTo().performClick()
+        composeRule.onNodeWithTag("mm_start_btn").performScrollTo().performClick()
         repeat(8) { composeRule.mainClock.advanceTimeBy(50) }
         composeRule.onNodeWithTag("billiards_landscape_arena").assertIsDisplayed()
         composeRule.onNodeWithTag("billiards_shoot_btn").assertIsDisplayed()
@@ -285,14 +290,16 @@ class V2PlatformUpgradeTest {
         composeRule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
 
-        // Launch Color Clash 3D from Games Library via Matchmaking Dialog (Portrait Mode)
+        // Launch Color Clash 3D from Games Library via RealMatchmakingScreen Practice mode (Portrait Mode)
         composeRule.onNodeWithTag("nav_tab_games").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("game_card_color_clash"))
         composeRule.onNodeWithTag("game_card_color_clash").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mm_kind_PRACTICE_MATCH").performClick()
+        composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithTag("confirm_start_duel").performScrollTo().performClick()
+        composeRule.onNodeWithTag("mm_start_btn").performScrollTo().performClick()
         repeat(8) { composeRule.mainClock.advanceTimeBy(50) }
         composeRule.onNodeWithTag("color_clash_portrait_arena").assertIsDisplayed()
         composeRule.onNodeWithTag("cc_lane_1").assertIsDisplayed()

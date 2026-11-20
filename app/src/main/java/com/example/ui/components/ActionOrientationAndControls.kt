@@ -617,19 +617,19 @@ fun ControlsAndGraphicsCustomizerDialog(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricCyan)
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = OneVOneTheme.colors.cyan)
                     Text(
                         text = if (isAr) "تخصيص الأزرار والجرافيكس" else "Touch Buttons & Graphics Tuning",
                         style = MaterialTheme.typography.titleMedium,
-                        color = PureWhite
+                        color = OneVOneTheme.colors.textPrimary
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = { draft = ControlSettings(); draftQuality = GraphicsQuality.HIGH }) {
-                        Text(if (isAr) "افتراضي" else "Reset", color = AmberGold)
+                        Text(if (isAr) "افتراضي" else "Reset", color = OneVOneTheme.colors.gold)
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = PureWhite)
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = OneVOneTheme.colors.textPrimary)
                     }
                 }
             }
@@ -640,7 +640,7 @@ fun ControlsAndGraphicsCustomizerDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(if (isAr) "جودة الرسوميات والأداء" else "Graphics & Frame Performance", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+                Text(if (isAr) "جودة الرسوميات والأداء" else "Graphics & Frame Performance", style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.cyan)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     GraphicsQuality.entries.forEach { q ->
                         FilterChip(
@@ -654,25 +654,25 @@ fun ControlsAndGraphicsCustomizerDialog(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${if (isAr) "حجم الأزرار" else "Button Scale"}: ${"%.2f".format(draft.buttonScale)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
+                        Text("${if (isAr) "حجم الأزرار" else "Button Scale"}: ${"%.2f".format(draft.buttonScale)}x", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelMedium)
                         Slider(value = draft.buttonScale, onValueChange = { draft = draft.copy(buttonScale = it) }, valueRange = 0.85f..1.35f)
-                        Text("${if (isAr) "شفافية الأزرار" else "Control Opacity"}: ${(draft.buttonOpacity * 100).toInt()}%", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
+                        Text("${if (isAr) "شفافية الأزرار" else "Control Opacity"}: ${(draft.buttonOpacity * 100).toInt()}%", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelMedium)
                         Slider(value = draft.buttonOpacity, onValueChange = { draft = draft.copy(buttonOpacity = it) }, valueRange = 0.35f..1.0f)
-                        Text("${if (isAr) "إزاحة أزرار الحركة X" else "Move Buttons X Offset"}: ${draft.leftClusterOffsetX.toInt()}dp", color = SoftSilver, style = MaterialTheme.typography.labelSmall)
+                        Text("${if (isAr) "إزاحة أزرار الحركة X" else "Move Buttons X Offset"}: ${draft.leftClusterOffsetX.toInt()}dp", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelSmall)
                         Slider(value = draft.leftClusterOffsetX, onValueChange = { draft = draft.copy(leftClusterOffsetX = it) }, valueRange = -24f..48f)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${if (isAr) "استجابة أزرار الاتجاه" else "D-Pad Speed"}: ${"%.2f".format(draft.joystickSensitivity)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
+                        Text("${if (isAr) "استجابة أزرار الاتجاه" else "D-Pad Speed"}: ${"%.2f".format(draft.joystickSensitivity)}x", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelMedium)
                         Slider(value = draft.joystickSensitivity, onValueChange = { draft = draft.copy(joystickSensitivity = it) }, valueRange = 0.5f..2.0f)
-                        Text("${if (isAr) "سرعة أزرار التصويب" else "Aim Button Speed"}: ${"%.2f".format(draft.aimSensitivity)}x", color = SoftSilver, style = MaterialTheme.typography.labelMedium)
+                        Text("${if (isAr) "سرعة أزرار التصويب" else "Aim Button Speed"}: ${"%.2f".format(draft.aimSensitivity)}x", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelMedium)
                         Slider(value = draft.aimSensitivity, onValueChange = { draft = draft.copy(aimSensitivity = it) }, valueRange = 0.5f..2.0f)
-                        Text("${if (isAr) "إزاحة أزرار الهجوم X" else "Action Buttons X Offset"}: ${draft.rightClusterOffsetX.toInt()}dp", color = SoftSilver, style = MaterialTheme.typography.labelSmall)
+                        Text("${if (isAr) "إزاحة أزرار الهجوم X" else "Action Buttons X Offset"}: ${draft.rightClusterOffsetX.toInt()}dp", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelSmall)
                         Slider(value = draft.rightClusterOffsetX, onValueChange = { draft = draft.copy(rightClusterOffsetX = it) }, valueRange = -48f..24f)
                     }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isAr) "تبديل تخطيط اليد اليسرى (عكس الأزرار)" else "Left-Handed Control Swap", color = PureWhite)
+                    Text(if (isAr) "تبديل تخطيط اليد اليسرى (عكس الأزرار)" else "Left-Handed Control Swap", color = OneVOneTheme.colors.textPrimary)
                     Switch(
                         checked = draft.leftHandedLayout,
                         onCheckedChange = { draft = draft.copy(leftHandedLayout = it) },
@@ -680,7 +680,7 @@ fun ControlsAndGraphicsCustomizerDialog(
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isAr) "الاهتزاز التفاعلي عند الضغط" else "Tactile Haptic Feedback", color = PureWhite)
+                    Text(if (isAr) "الاهتزاز التفاعلي عند الضغط" else "Tactile Haptic Feedback", color = OneVOneTheme.colors.textPrimary)
                     Switch(checked = draft.vibrationEnabled, onCheckedChange = { draft = draft.copy(vibrationEnabled = it) })
                 }
             }

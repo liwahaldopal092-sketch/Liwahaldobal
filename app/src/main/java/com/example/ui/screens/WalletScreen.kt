@@ -35,7 +35,7 @@ fun WalletScreen(
     val s = LocalStrings.current
     val v2 = v2Strings(state.language)
     val lang = state.language
-    val uid = state.currentUser?.id ?: "player_current"
+    val uid = state.currentUser?.id.orEmpty()
 
     var filterIdx by remember { mutableIntStateOf(0) } // 0=All, 1=Purchases, 2=Rewards, 3=Referrals, 4=Deductions
     var selectedTx by remember { mutableStateOf<WalletTransaction?>(null) }
@@ -43,7 +43,7 @@ fun WalletScreen(
     var shamAmount by remember { mutableStateOf("500") }
 
     val userTxs = remember(state.transactions, uid, filterIdx) {
-        val base = state.transactions.filter { it.userId == uid || it.userId == "player_current" && uid == "player_current" }
+        val base = if (uid.isBlank()) emptyList() else state.transactions.filter { it.userId == uid }
         when (filterIdx) {
             1 -> base.filter { it.type == TxType.PACKAGE_PURCHASE_TEST || it.type == TxType.DEMO_PACKAGE_GRANT || it.type == TxType.SHAM_CASH_REQUEST }
             2 -> base.filter { it.type == TxType.MATCH_REWARD_PAYOUT || it.type == TxType.MISSION_REWARD || it.type == TxType.DAILY_LOGIN_REWARD || it.type == TxType.LUCK_PRIZE_PAYOUT || it.type == TxType.TOURNAMENT_PRIZE_PAYOUT }
@@ -60,44 +60,44 @@ fun WalletScreen(
     ) {
         // Total & Categorized Point Balances
         item {
-            GlassCard(accentColor = ElectricPurple) {
+            GlassCard(accentColor = OneVOneTheme.colors.purple) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = ElectricCyan)
-                    Text(v2.walletOverviewTitle, style = MaterialTheme.typography.titleLarge, color = PureWhite)
+                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = OneVOneTheme.colors.cyan)
+                    Text(v2.walletOverviewTitle, style = MaterialTheme.typography.titleLarge, color = OneVOneTheme.colors.textPrimary)
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang),
                     style = MaterialTheme.typography.displayLarge,
-                    color = PureWhite,
+                    color = OneVOneTheme.colors.textPrimary,
                     modifier = Modifier.testTag("wallet_total_points")
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CategoryChip(v2.purchasedPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.purchasedPoints, lang), ElectricBlue, Modifier.weight(1f))
-                    CategoryChip(v2.promoPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.promoPoints, lang), AmberGold, Modifier.weight(1f))
-                    CategoryChip(v2.competitionPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.competitionPoints, lang), EmeraldWin, Modifier.weight(1f))
+                    CategoryChip(v2.purchasedPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.purchasedPoints, lang), OneVOneTheme.colors.blue, Modifier.weight(1f))
+                    CategoryChip(v2.promoPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.promoPoints, lang), OneVOneTheme.colors.gold, Modifier.weight(1f))
+                    CategoryChip(v2.competitionPointsLabel, SypCurrencyFormatter.formatSyp(state.wallet.competitionPoints, lang), OneVOneTheme.colors.win, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${s.availableLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.availablePoints, lang)}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
-                    Text("${s.reservedLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.reservedPoints, lang)}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
-                    Text("${s.earnedLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.totalEarned, lang)}", style = MaterialTheme.typography.bodySmall, color = ElectricCyan)
+                    Text("${s.availableLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.availablePoints, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.win)
+                    Text("${s.reservedLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.reservedPoints, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.gold)
+                    Text("${s.earnedLabel}: ${SypCurrencyFormatter.formatSyp(state.wallet.totalEarned, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.cyan)
                 }
             }
         }
 
         // Economy Rules & Simulated Warning
         item {
-            GlassCard(accentColor = AmberGold) {
+            GlassCard(accentColor = OneVOneTheme.colors.gold) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Policy, contentDescription = null, tint = AmberGold)
-                    Text(v2.economyRulesTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                    Icon(Icons.Default.Policy, contentDescription = null, tint = OneVOneTheme.colors.gold)
+                    Text(v2.economyRulesTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(v2.economyRulesBody, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                Text(v2.economyRulesBody, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                 Spacer(Modifier.height(6.dp))
-                Text(v2.simulatedPaymentBanner, style = MaterialTheme.typography.labelSmall, color = AmberGold)
+                Text(v2.simulatedPaymentBanner, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.gold)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = onBlockedWithdrawClick, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("blocked_withdraw_btn")) {
@@ -112,19 +112,19 @@ fun WalletScreen(
 
         // Virtual Points Packages (Simulated Test Checkout)
         item {
-            Text(s.demoPackagesTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+            Text(s.demoPackagesTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.packages.filter { it.enabled }.forEach { pkg ->
-                    GlassCard(accentColor = ElectricBlue) {
+                    GlassCard(accentColor = OneVOneTheme.colors.blue) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (lang == AppLanguage.AR) pkg.titleAr else pkg.titleEn, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                    if (pkg.isLimitedTime) StatusBadge("LIMITED", AmberGold)
+                                    Text(if (lang == AppLanguage.AR) pkg.titleAr else pkg.titleEn, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                    if (pkg.isLimitedTime) StatusBadge("LIMITED", OneVOneTheme.colors.gold)
                                 }
-                                Text("${SypCurrencyFormatter.formatSyp(pkg.points, lang)} + ${SypCurrencyFormatter.formatSyp(pkg.bonusPoints, lang)}", style = MaterialTheme.typography.titleMedium, color = ElectricCyan)
-                                Text(if (lang == AppLanguage.AR) pkg.priceLabelAr else pkg.priceLabelEn, style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                                Text("${SypCurrencyFormatter.formatSyp(pkg.points, lang)} + ${SypCurrencyFormatter.formatSyp(pkg.bonusPoints, lang)}", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.cyan)
+                                Text(if (lang == AppLanguage.AR) pkg.priceLabelAr else pkg.priceLabelEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                             }
                             NeonGradientButton(
                                 text = v2.buyVirtualTest,
@@ -141,11 +141,11 @@ fun WalletScreen(
         item {
             GlassCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Verified, contentDescription = null, tint = AmberGold)
-                    Text(s.shamCashTitle, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                    Icon(Icons.Default.Verified, contentDescription = null, tint = OneVOneTheme.colors.gold)
+                    Text(s.shamCashTitle, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(s.shamCashDisabledNote, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                Text(s.shamCashDisabledNote, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = shamAmount, onValueChange = { shamAmount = it.filter(Char::isDigit) }, label = { Text(s.pointsLabel) }, singleLine = true, modifier = Modifier.weight(0.4f))
@@ -165,7 +165,7 @@ fun WalletScreen(
 
         // Filterable Auditable Transaction Ledger
         item {
-            Text(s.txLedgerTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+            Text(s.txLedgerTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
             Spacer(Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val filters = listOf(v2.filterAll, v2.filterPurchases, v2.filterRewards, v2.filterReferrals, v2.filterDeductions)
@@ -180,13 +180,25 @@ fun WalletScreen(
             }
         }
 
+        if (userTxs.isEmpty()) {
+            item {
+                GlassCard {
+                    Text(
+                        if (lang == AppLanguage.AR) "لا توجد معاملات مالية مسجلة حتى الآن" else "No financial transactions recorded yet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OneVOneTheme.colors.mutedText
+                    )
+                }
+            }
+        }
+
         items(userTxs, key = { it.id }) { tx ->
-            val amtCol = if (tx.amount >= 0) EmeraldWin else CrimsonAlert
+            val amtCol = if (tx.amount >= 0) OneVOneTheme.colors.win else OneVOneTheme.colors.alert
             GlassCard(onClick = { selectedTx = tx }) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLanguage.AR) tx.descriptionAr else tx.descriptionEn, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                        Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                        Text(if (lang == AppLanguage.AR) tx.descriptionAr else tx.descriptionEn, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                        Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     }
                     Text(SypCurrencyFormatter.formatSignedSyp(tx.amount, lang), style = MaterialTheme.typography.titleMedium, color = amtCol, fontWeight = FontWeight.Bold)
                 }
@@ -218,7 +230,7 @@ fun WalletScreen(
 @Composable
 private fun CategoryChip(label: String, formattedAmount: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     GlassCard(accentColor = color, modifier = modifier) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = SoftSilver, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.textSecondary, maxLines = 1)
         Spacer(Modifier.height(2.dp))
         Text(formattedAmount, style = MaterialTheme.typography.titleSmall, color = color, fontWeight = FontWeight.Bold)
     }

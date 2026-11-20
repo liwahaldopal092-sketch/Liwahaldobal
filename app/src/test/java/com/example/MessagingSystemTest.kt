@@ -26,8 +26,8 @@ class MessagingSystemTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        container = AppContainer(app)
-        runBlocking { container.awaitInitialized() }
+        container = app.container
+        runBlocking { TestFixtures.ensureTestAdmins(container) }
     }
 
     @Test
@@ -225,6 +225,17 @@ class MessagingUiRobolectricTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    private lateinit var testUserId: String
+
+    @Before
+    fun setUp() {
+        val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
+        runBlocking {
+            TestFixtures.ensureTestAdmins(app.container)
+            testUserId = TestFixtures.ensureTestPlayer(app.container, "MsgTester", "msg.tester@example.com").id
+        }
+    }
+
     @Test
     fun `messages tab shows verified support channel, opens chat thread, sends message, and opens friends & alerts`() {
         composeRule.waitForIdle()
@@ -233,7 +244,7 @@ class MessagingUiRobolectricTest {
         composeRule.onNodeWithTag("messages_inbox_screen").assertIsDisplayed()
 
         // Open verified 1V1 CLUB SUPPORT conversation
-        val supportConvTag = "conv_item_${ChatSecurityEngine.supportConversationId("player_current")}"
+        val supportConvTag = "conv_item_${ChatSecurityEngine.supportConversationId(testUserId)}"
         composeRule.onNodeWithTag(supportConvTag).assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_thread_screen").assertIsDisplayed()

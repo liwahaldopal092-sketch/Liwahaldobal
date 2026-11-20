@@ -205,7 +205,7 @@ fun EquipmentShopAndInventoryScreen(
                             ArsenalTab.COLOR_CLASH_SHOP -> "${if (isAr) colorClashStats.weaponNameAr else colorClashStats.weaponNameEn} • Base HP ${colorClashStats.baseMaxHp} • Energy ${"%.2f".format(colorClashStats.energyRegenPerSec)}/s"
                             ArsenalTab.INVENTORY -> "${if (isAr) "المقتنيات المملوكة" else "Owned Gear"}: ${state.upgrades.count { it.owned }}/${state.upgrades.size}"
                         }
-                        Text(summaryLine, style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        Text(summaryLine, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.cyan)
 
                         if (selectedTab == ArsenalTab.INVENTORY) {
                             Spacer(Modifier.height(8.dp))
@@ -368,9 +368,9 @@ private fun ArsenalEquipmentCard(
                                 if (delta > 0) " (▲+$delta)" else " (▼$delta)"
                             } else ""
                             val col = when {
-                                equippedComparison != null && delta > 0 -> EmeraldWin
-                                equippedComparison != null && delta < 0 -> CrimsonAlert
-                                else -> ElectricCyan
+                                equippedComparison != null && delta > 0 -> OneVOneTheme.colors.win
+                                equippedComparison != null && delta < 0 -> OneVOneTheme.colors.alert
+                                else -> OneVOneTheme.colors.cyan
                             }
                             Text(label + deltaStr, style = MaterialTheme.typography.labelSmall, color = col)
                         }
@@ -384,7 +384,7 @@ private fun ArsenalEquipmentCard(
                         Text(
                             text = if (item.owned) "${if (isAr) tier.titleAr else tier.titleEn} (${item.currentLevel}/${item.maxLevel})" else "${s.levelLabel} ${item.requiredLevel}+",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (item.currentLevel >= item.maxLevel) AmberGold else ElectricBlue
+                            color = if (item.currentLevel >= item.maxLevel) OneVOneTheme.colors.gold else OneVOneTheme.colors.blue
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             for (lv in 1..item.maxLevel) {
@@ -416,7 +416,7 @@ private fun ArsenalEquipmentCard(
                     .testTag("upgrade_btn_${item.id}"),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = when {
-                        !item.available -> MutedSlate
+                        !item.available -> OneVOneTheme.colors.mutedText
                         item.equipped -> EmeraldWin
                         item.owned -> ElectricBlue
                         else -> ElectricPurple
@@ -440,7 +440,7 @@ private fun ArsenalEquipmentCard(
                 OutlinedButton(
                     onClick = { onUpgradeNextTier(item.id) },
                     enabled = !maxed && canTierUp,
-                    border = BorderStroke(1.dp, if (maxed) AmberGold else ElectricCyan),
+                    border = BorderStroke(1.dp, if (maxed) OneVOneTheme.colors.gold else OneVOneTheme.colors.cyan),
                     modifier = Modifier
                         .weight(1.1f)
                         .defaultMinSize(minHeight = 48.dp)
@@ -452,7 +452,7 @@ private fun ArsenalEquipmentCard(
                         } else {
                             "${if (isAr) "ترقية م${item.currentLevel + 1}" else "Lv.${item.currentLevel + 1}"} • ${SypCurrencyFormatter.formatSyp(nextCost ?: 0, language)}"
                         },
-                        color = if (maxed) AmberGold else ElectricCyan,
+                        color = if (maxed) OneVOneTheme.colors.gold else OneVOneTheme.colors.cyan,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -5,16 +5,7 @@ import com.example.domain.security.PasswordHasher
 
 object SeedData {
 
-    val aiBots: List<BotProfile> = listOf(
-        BotProfile("bot_rookie", "روبوت-ألفا (مبتدئ)", "Bot-Alpha (Beginner)", "B1", 4, 980, BotDifficulty.BEGINNER, GameId.BRAIN_DUEL, 12, 18),
-        BotProfile("bot_cipher", "روبوت-سايفر (متوسط)", "Bot-Cipher (Inter.)", "B2", 9, 1320, BotDifficulty.INTERMEDIATE, GameId.BRAIN_DUEL, 34, 24),
-        BotProfile("bot_vortex", "روبوت-فورتكس (متوسط)", "Bot-Vortex (Inter.)", "B3", 11, 1410, BotDifficulty.INTERMEDIATE, GameId.TANK_BATTLE, 41, 29),
-        BotProfile("bot_nova", "روبوت-نوفا (متقدم)", "Bot-Nova (Advanced)", "B4", 16, 1690, BotDifficulty.ADVANCED, GameId.ARENA_FIGHT, 68, 22),
-        BotProfile("bot_titan", "روبوت-تايتان (متقدم)", "Bot-Titan (Advanced)", "B5", 18, 1780, BotDifficulty.ADVANCED, GameId.ROCKET_DUEL, 74, 25),
-        BotProfile("bot_apex", "روبوت-أبيكس (خبير)", "Bot-Apex (Expert)", "B6", 25, 2120, BotDifficulty.EXPERT, GameId.BRAIN_DUEL, 120, 19),
-        BotProfile("bot_cue_pro", "روبوت-كيو ماستر (متوسط)", "Bot-CueMaster (Inter.)", "B7", 14, 1490, BotDifficulty.INTERMEDIATE, GameId.BILLIARDS, 45, 21),
-        BotProfile("bot_clash_ai", "روبوت-كلاش تكتيكي (متقدم)", "Bot-ClashBot (Advanced)", "B8", 17, 1720, BotDifficulty.ADVANCED, GameId.COLOR_CLASH, 61, 27)
-    )
+    val aiBots: List<BotProfile> = emptyList()
 
     private fun hashedPlayer(
         id: String,
@@ -92,69 +83,7 @@ object SeedData {
         )
     }
 
-    fun initialPlayers(): List<PlayerAccount> = listOf(
-        hashedPlayer(
-            id = "player_current", username = "KareemX", displayNameAr = "كريم إكس", displayNameEn = "KareemX",
-            avatarTag = "KX", level = 12, xp = 2450, elo = 1460, wins = 28, losses = 11, winStreak = 4, lossStreak = 0,
-            isCurrentUser = true, email = "kareem@1v1club.local", phone = "+963900001001",
-            referralCode = "1V1-KAR2026", rawPassword = "1v1player", rawRecoveryKey = "1V1-KARE-EM26",
-            role = AdminRole.NONE, badges = listOf("Brain Tactician", "Tank Commander", "Early Challenger"),
-            favoriteGame = GameId.BRAIN_DUEL
-        ),
-        hashedPlayer(
-            id = "demo_1", username = "Tariq_GM", displayNameAr = "طارق غراند", displayNameEn = "Tariq_GM",
-            avatarTag = "TG", level = 29, xp = 8900, elo = 2340, wins = 142, losses = 24, winStreak = 9, lossStreak = 0,
-            email = "tariq@1v1club.local", referralCode = "1V1-TRQ2340", rawPassword = "1v1player", rawRecoveryKey = "1V1-TRQG-M234",
-            badges = listOf("Grandmaster S1", "100 Wins"), favoriteGame = GameId.BRAIN_DUEL
-        ),
-        hashedPlayer(
-            id = "demo_2", username = "LinaPulse", displayNameAr = "لينا بالس", displayNameEn = "LinaPulse",
-            avatarTag = "LP", level = 24, xp = 6400, elo = 2060, wins = 98, losses = 29, winStreak = 5, lossStreak = 0,
-            email = "lina@1v1club.local", referralCode = "1V1-LIN2060", rawPassword = "1v1player", rawRecoveryKey = "1V1-LINA-2060",
-            badges = listOf("Reflex Queen"), favoriteGame = GameId.ARENA_FIGHT
-        ),
-        hashedPlayer(
-            id = "demo_3", username = "OmarTank", displayNameAr = "عمر تانك", displayNameEn = "OmarTank",
-            avatarTag = "OT", level = 21, xp = 5200, elo = 1840, wins = 81, losses = 31, winStreak = 3, lossStreak = 0,
-            email = "omar@1v1club.local", referralCode = "1V1-OMR1840", rawPassword = "1v1player", rawRecoveryKey = "1V1-OMAR-1840",
-            badges = listOf("Armor Ace"), favoriteGame = GameId.TANK_BATTLE
-        ),
-        hashedPlayer(
-            id = "demo_4", username = "ZaidOrbit", displayNameAr = "زيد أوربت", displayNameEn = "ZaidOrbit",
-            avatarTag = "ZO", level = 18, xp = 4100, elo = 1660, wins = 64, losses = 33, winStreak = 2, lossStreak = 0,
-            email = "zaid@1v1club.local", referralCode = "1V1-ZAD1660", rawPassword = "1v1player", rawRecoveryKey = "1V1-ZAID-1660",
-            badges = listOf("Rocket Pilot"), favoriteGame = GameId.ROCKET_DUEL
-        ),
-        hashedPlayer(
-            id = "demo_5", username = "NourLogic", displayNameAr = "نور لوجيك", displayNameEn = "NourLogic",
-            avatarTag = "NL", level = 15, xp = 3200, elo = 1520, wins = 52, losses = 28, winStreak = 0, lossStreak = 1,
-            email = "nour@1v1club.local", referralCode = "1V1-NOR1520", rawPassword = "1v1player", rawRecoveryKey = "1V1-NOUR-1520",
-            badges = listOf("Math Master"), favoriteGame = GameId.BRAIN_DUEL
-        ),
-        // Separated Administrative Operator Accounts (never active as default player)
-        hashedPlayer(
-            id = "admin_super", username = "RootCommander", displayNameAr = "المدير الأعلى للنظام", displayNameEn = "Root Commander",
-            avatarTag = "SA", level = 50, xp = 15000, elo = 2500, wins = 0, losses = 0, winStreak = 0, lossStreak = 0,
-            email = "superadmin@1v1club.local", phone = "+963900009999",
-            referralCode = "1V1-ROOT001", rawPassword = "1v1@SuperAdmin", rawRecoveryKey = "1V1-ROOT-9999",
-            role = AdminRole.SUPER_ADMIN, badges = listOf("System Architect"),
-            isPrimarySuperAdmin = true
-        ),
-        hashedPlayer(
-            id = "admin_ops", username = "OpsModerator", displayNameAr = "مشرف العمليات", displayNameEn = "Operations Admin",
-            avatarTag = "AD", level = 35, xp = 9500, elo = 1900, wins = 0, losses = 0, winStreak = 0, lossStreak = 0,
-            email = "admin@1v1club.local", phone = "+963900008888",
-            referralCode = "1V1-ADMN002", rawPassword = "1v1@AdminOps", rawRecoveryKey = "1V1-ADMN-8888",
-            role = AdminRole.ADMIN, badges = listOf("Arena Moderator")
-        ),
-        hashedPlayer(
-            id = "admin_cms", username = "ContentManager", displayNameAr = "مدير المحتوى والحملات", displayNameEn = "Content Manager",
-            avatarTag = "MG", level = 30, xp = 8000, elo = 1700, wins = 0, losses = 0, winStreak = 0, lossStreak = 0,
-            email = "manager@1v1club.local", phone = "+963900007777",
-            referralCode = "1V1-MGR0003", rawPassword = "1v1@ManagerCms", rawRecoveryKey = "1V1-MGRC-7777",
-            role = AdminRole.MANAGER, badges = listOf("CMS Curator")
-        )
-    )
+    fun initialPlayers(): List<PlayerAccount> = emptyList()
 
     fun initialGames(): List<GameCatalogItem> = listOf(
         GameCatalogItem(
@@ -166,7 +95,7 @@ object SeedData {
             rulesAr = "10 جولات بأسئلة متعددة الفئات؛ كل إجابة أسرع تمنح نقاطاً أعلى. عمولة المنصة 25% تُحسب مرة واحدة على إجمالي الوعاء.",
             rulesEn = "10 rounds across 5 cognitive categories. Faster accurate answers earn higher score. 25% platform fee applies once per match.",
             difficultyLevel = 2, stagesCount = 5, roundsCount = 10, roundDurationSec = 14, minLevelRequired = 1,
-            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 1
+            matchmakingTimeoutSec = 25, botsEnabled = false, sortOrder = 1
         ),
         GameCatalogItem(
             id = GameId.TANK_BATTLE, titleAr = "معركة الدبابات", titleEn = "TANK BATTLE",
@@ -177,7 +106,7 @@ object SeedData {
             rulesAr = "دمّر درع وصحة دبابة الخصم قبل انتهاء الوقت. التطويرات تزيد الدرع والسرعة والقوة.",
             rulesEn = "Deplete opponent hull & armor before timer ends. Armory upgrades enhance armor, reload speed, and damage.",
             difficultyLevel = 2, stagesCount = 3, roundsCount = 1, roundDurationSec = 75, minLevelRequired = 1,
-            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 2
+            matchmakingTimeoutSec = 25, botsEnabled = false, sortOrder = 2
         ),
         GameCatalogItem(
             id = GameId.ARENA_FIGHT, titleAr = "قتال الساحة", titleEn = "ARENA FIGHT",
@@ -188,7 +117,7 @@ object SeedData {
             rulesAr = "اقترب من الخصم، صد الهجمات لتقليص الضرر، واشحن الطاقة لتفعيل الضربة القاضية.",
             rulesEn = "Close distance, time blocks to mitigate strikes, and charge energy for your special ability.",
             difficultyLevel = 3, stagesCount = 2, roundsCount = 3, roundDurationSec = 60, minLevelRequired = 1,
-            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 3
+            matchmakingTimeoutSec = 25, botsEnabled = false, sortOrder = 3
         ),
         GameCatalogItem(
             id = GameId.ROCKET_DUEL, titleAr = "مبارزة الصواريخ", titleEn = "ROCKET DUEL",
@@ -199,7 +128,7 @@ object SeedData {
             rulesAr = "وجّه الصواريخ المدارية وأدر طاقة الدرع للانتصار في المعركة الفضائية.",
             rulesEn = "Pilot orbital interceptors, launch guided rockets, and manage shield energy.",
             difficultyLevel = 3, stagesCount = 2, roundsCount = 1, roundDurationSec = 60, minLevelRequired = 2,
-            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 4
+            matchmakingTimeoutSec = 25, botsEnabled = false, sortOrder = 4
         ),
         GameCatalogItem(
             id = GameId.NUMBER_DRAW, titleAr = "سحب الأرقام (1–80)", titleEn = "NUMBER DRAW (1–80)",
@@ -249,7 +178,7 @@ object SeedData {
             rulesAr = "قواعد 8-Ball القياسية: أدخل مجموعتك كاملة ثم الكرة السوداء 8، وتجنب أخطاء إسقاط الكرة البيضاء.",
             rulesEn = "Standard 8-Ball rules: pocket your suit group then legally sink the 8-ball while avoiding scratches.",
             difficultyLevel = 2, stagesCount = 1, roundsCount = 1, roundDurationSec = 180, minLevelRequired = 1,
-            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 9
+            matchmakingTimeoutSec = 25, botsEnabled = false, sortOrder = 9
         ),
         GameCatalogItem(
             id = GameId.COLOR_CLASH, titleAr = "صراع الألوان 3D (Color Clash)", titleEn = "COLOR CLASH 3D",
@@ -260,7 +189,7 @@ object SeedData {
             rulesAr = "انشر الأسلحة والأبراج عبر طاقة الساحة للاستيلاء على المنطقة الزرقاء/الحمراء وتدمير القاعدة الرئيسية للخصم.",
             rulesEn = "Deploy tactical weapons & turrets with arena energy to capture opponent territory and destroy their base.",
             difficultyLevel = 2, stagesCount = 3, roundsCount = 1, roundDurationSec = 120, minLevelRequired = 1,
-            matchmakingTimeoutSec = 20, botsEnabled = true, sortOrder = 10
+            matchmakingTimeoutSec = 25, botsEnabled = false, sortOrder = 10
         )
     )
 
@@ -300,51 +229,36 @@ object SeedData {
         PointPackage("pkg_1000", 1000, 250, "عرض محدود افتراضي — $9.99 (محاكاة)", "Limited Virtual Offer — $9.99 (Sim)", true, "حزمة النخبة المحدودة", "Elite Limited Pack", true, "2026-12-31", 3)
     )
 
-    fun initialWallet(): WalletStateEntity = WalletStateEntity(
-        id = "player_current",
-        userId = "player_current",
-        currentPoints = 2500,
-        availablePoints = 2500,
+    fun initialWallet(userId: String = ""): WalletStateEntity = WalletStateEntity(
+        id = userId,
+        userId = userId,
+        currentPoints = 0,
+        availablePoints = 0,
         reservedPoints = 0,
-        totalEarned = 3450,
-        totalSpent = 950,
-        platformCommissionPool = 350,
-        purchasedPoints = 1000,
-        promoPoints = 500,
-        competitionPoints = 1000
+        totalEarned = 0,
+        totalSpent = 0,
+        platformCommissionPool = 0,
+        purchasedPoints = 0,
+        promoPoints = 0,
+        competitionPoints = 0
     )
 
-    fun initialTransactions(): List<WalletTransaction> {
-        val now = System.currentTimeMillis()
-        return listOf(
-            WalletTransaction("tx_1", "TX-PR-1001", TxType.DEMO_PACKAGE_GRANT, 500, 500, "رصيد ترويجي ترحيبي للحساب", "Account Welcome Promotional Points", TxStatus.COMPLETED, "PROMO_SYSTEM", "", now - 86_400_000L * 3, "player_current", PointCategory.PROMO, 0, 0, "welcome_grant"),
-            WalletTransaction("tx_2", "TX-BD-1002", TxType.MATCH_REWARD_PAYOUT, 150, 1650, "فوز في مبارزة العقول (75% من 200)", "Brain Duel Win Payout (75% of 200)", TxStatus.COMPLETED, "MATCH_SETTLEMENT", "", now - 86_400_000L * 2, "player_current", PointCategory.COMPETITION, 1500, 50, "game=brain_duel"),
-            WalletTransaction("tx_3", "TX-UPG-1003", TxType.UPGRADE_PURCHASE, -180, 1470, "شراء جهاز التوجيه الليزري للدبابة", "Purchased Tank Laser Aim-Assist", TxStatus.COMPLETED, "INTERNAL_SHOP", "", now - 86_400_000L, "player_current", PointCategory.COMPETITION, 1650, 0, "upgrade=tank_aim"),
-            WalletTransaction("tx_4", "TX-PKG-1004", TxType.PACKAGE_PURCHASE_TEST, 1000, 2500, "شراء باقة نقاط افتراضية (محاكاة اختبارية)", "Virtual Test Package Purchase (Simulated)", TxStatus.COMPLETED, "VIRTUAL_TEST_SIM", "", now - 3_600_000L * 6, "player_current", PointCategory.PURCHASED, 1500, 0, "pkg=pkg_1000")
-        )
-    }
+    fun initialTransactions(): List<WalletTransaction> = emptyList()
 
-    fun initialMatches(): List<MatchRecord> {
-        val now = System.currentTimeMillis()
-        return listOf(
-            MatchRecord("m_1", "TX-BD-1002", GameId.BRAIN_DUEL, GameMode.RANKED, PlayStyle.TURN_BASED, "Bot-Cipher (Inter.)", true, 1320, 840, 690, true, false, 100, 200, 50, 150, 14, now - 86_400_000L * 2),
-            MatchRecord("m_2", "TX-TB-1005", GameId.TANK_BATTLE, GameMode.PRACTICE, PlayStyle.REAL_TIME, "Bot-Vortex (Inter.)", true, 1410, 3, 1, true, false, 0, 0, 0, 0, 0, now - 86_400_000L),
-            MatchRecord("m_3", "TX-AF-1006", GameId.ARENA_FIGHT, GameMode.RANKED, PlayStyle.REAL_TIME, "Bot-Nova (Advanced)", true, 1690, 1, 2, false, false, 100, 200, 50, 150, -9, now - 3_600_000L * 10)
-        )
-    }
+    fun initialMatches(): List<MatchRecord> = emptyList()
 
     fun initialMissions(): List<MissionItem> = listOf(
-        MissionItem("mis_d1", MissionType.DAILY, "مبارز العقول اليومي", "Daily Mind Duelist", "أكمل مباراة واحدة في مبارزة العقول", "Complete 1 Ultimate Brain Duel match", 1, 1, 120, 150, claimed = false),
+        MissionItem("mis_d1", MissionType.DAILY, "مبارز العقول اليومي", "Daily Mind Duelist", "أكمل مباراة واحدة في مبارزة العقول", "Complete 1 Ultimate Brain Duel match", 0, 1, 120, 150, claimed = false),
         MissionItem("mis_d2", MissionType.DAILY, "قائد الدبابات", "Tank Skirmisher", "العب مواجهة في معركة الدبابات", "Play 1 Tank Battle match", 0, 1, 100, 120, claimed = false),
-        MissionItem("mis_w1", MissionType.WEEKLY, "نجم السلسلة الأسبوعي", "Weekly Streak Star", "حقق 3 انتصارات في أي لعبة مهارة", "Win 3 skill-based 1v1 matches", 2, 3, 350, 500, cosmeticReward = "Neon Frame", claimed = false),
-        MissionItem("mis_a1", MissionType.ACHIEVEMENT, "خبير التجهيز", "Armory Tactician", "امتلك 3 تطويرات قتالية", "Own 3 equipment upgrades", 3, 3, 250, 300, cosmeticReward = "Armory Badge", claimed = false),
-        MissionItem("mis_m1", MissionType.MILESTONE, "الوصول للقسم الذهبي", "Gold Division Milestone", "بلوغ تصنيف 1300 Elo على الأقل", "Reach 1300+ Elo rating", 1460, 1300, 400, 600, cosmeticReward = "Gold Crest", claimed = true)
+        MissionItem("mis_w1", MissionType.WEEKLY, "نجم السلسلة الأسبوعي", "Weekly Streak Star", "حقق 3 انتصارات في أي لعبة مهارة", "Win 3 skill-based 1v1 matches", 0, 3, 350, 500, cosmeticReward = "Neon Frame", claimed = false),
+        MissionItem("mis_a1", MissionType.ACHIEVEMENT, "خبير التجهيز", "Armory Tactician", "امتلك 3 تطويرات قتالية", "Own 3 equipment upgrades", 0, 3, 250, 300, cosmeticReward = "Armory Badge", claimed = false),
+        MissionItem("mis_m1", MissionType.MILESTONE, "الوصول للقسم الذهبي", "Gold Division Milestone", "بلوغ تصنيف 1300 Elo على الأقل", "Reach 1300+ Elo rating", 0, 1300, 400, 600, cosmeticReward = "Gold Crest", claimed = false)
     )
 
     fun initialTournaments(): List<TournamentItem> = listOf(
-        TournamentItem("tour_brain_s1", "بطولة النخبة لمبارزة العقول", "Brain Duel Masters Cup", GameId.BRAIN_DUEL, TournamentFormat.SINGLE_ELIMINATION, 8, listOf("Tariq_GM", "LinaPulse", "NourLogic", "Bot-Apex", "Bot-Cipher"), false, 100, 600, RankDivision.SILVER, "تبدأ اليوم • 21:00", "Starts Today • 21:00", "OPEN", listOf("Tariq_GM vs Bot-Cipher", "LinaPulse vs NourLogic", "Bot-Apex vs TBD")),
-        TournamentItem("tour_tank_s1", "كأس الدروع الثقيلة للدبابات", "Heavy Armor Tank Clash", GameId.TANK_BATTLE, TournamentFormat.DOUBLE_ELIMINATION, 8, listOf("OmarTank", "Bot-Vortex", "KareemX", "Bot-Titan"), true, 100, 600, RankDivision.BRONZE, "مباشر الآن • ربع النهائي", "Live Now • Quarterfinals", "ACTIVE", listOf("OmarTank vs Bot-Titan", "KareemX vs Bot-Vortex")),
-        TournamentItem("tour_arena_rr", "دوري أبطال الساحة المداري", "Arena & Rocket Round Robin", GameId.ARENA_FIGHT, TournamentFormat.ROUND_ROBIN, 6, listOf("LinaPulse", "RamiShadow", "ZaidOrbit", "Bot-Nova"), false, 50, 300, RankDivision.BRONZE, "نهاية الأسبوع", "Weekend League", "OPEN", listOf("LinaPulse vs RamiShadow", "ZaidOrbit vs Bot-Nova"))
+        TournamentItem("tour_brain_s1", "بطولة النخبة لمبارزة العقول", "Brain Duel Masters Cup", GameId.BRAIN_DUEL, TournamentFormat.SINGLE_ELIMINATION, 8, emptyList(), false, 100, 600, RankDivision.SILVER, "التسجيل مفتوح", "Registration Open", "OPEN", emptyList()),
+        TournamentItem("tour_tank_s1", "كأس الدروع الثقيلة للدبابات", "Heavy Armor Tank Clash", GameId.TANK_BATTLE, TournamentFormat.DOUBLE_ELIMINATION, 8, emptyList(), false, 100, 600, RankDivision.BRONZE, "التسجيل مفتوح", "Registration Open", "OPEN", emptyList()),
+        TournamentItem("tour_arena_rr", "دوري أبطال الساحة المداري", "Arena & Rocket Round Robin", GameId.ARENA_FIGHT, TournamentFormat.ROUND_ROBIN, 6, emptyList(), false, 50, 300, RankDivision.BRONZE, "التسجيل مفتوح", "Registration Open", "OPEN", emptyList())
     )
 
     fun initialPromos(): List<PromoBanner> = listOf(

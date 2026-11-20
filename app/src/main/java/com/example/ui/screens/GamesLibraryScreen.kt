@@ -58,15 +58,15 @@ fun GamesLibraryScreen(
     ) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(s.navGames, style = MaterialTheme.typography.headlineMedium, color = PureWhite)
+                Text(s.navGames, style = MaterialTheme.typography.headlineMedium, color = OneVOneTheme.colors.textPrimary)
                 OutlinedButton(
                     onClick = onOpenArsenalInventory,
-                    border = BorderStroke(1.dp, ElectricCyan),
+                    border = BorderStroke(1.dp, OneVOneTheme.colors.cyan),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("open_unified_arsenal_btn")
                 ) {
-                    Icon(Icons.Default.Build, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Build, contentDescription = null, tint = OneVOneTheme.colors.cyan, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (lang == AppLanguage.AR) "الترسانة والمخزون" else "Armory & Gear", color = ElectricCyan)
+                    Text(if (lang == AppLanguage.AR) "الترسانة والمخزون" else "Armory & Gear", color = OneVOneTheme.colors.cyan)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -135,14 +135,14 @@ fun GamesLibraryScreen(
                         Text(
                             text = if (lang == AppLanguage.AR) game.titleAr else game.titleEn,
                             style = MaterialTheme.typography.titleMedium,
-                            color = PureWhite,
+                            color = OneVOneTheme.colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (lang == AppLanguage.AR) game.descAr else game.descEn,
                             style = MaterialTheme.typography.bodySmall,
-                            color = SoftSilver,
+                            color = OneVOneTheme.colors.textSecondary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -150,7 +150,7 @@ fun GamesLibraryScreen(
                             Text(
                                 text = "★ $announcement",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = AmberGold,
+                                color = OneVOneTheme.colors.gold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -161,7 +161,7 @@ fun GamesLibraryScreen(
                 Text(
                     text = "${game.roundsCount} ${if (lang == AppLanguage.AR) "جولات" else "Rounds"} • ${game.roundDurationSec}s • ${if (lang == AppLanguage.AR) "الدخول:" else "Entry:"} ${SypCurrencyFormatter.formatSyp(game.entryFeeDemo, lang)}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ElectricCyan
+                    color = OneVOneTheme.colors.cyan
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -172,15 +172,15 @@ fun GamesLibraryScreen(
                     if (game.id == GameId.TANK_BATTLE) {
                         OutlinedButton(
                             onClick = onOpenTankUpgrades,
-                            border = BorderStroke(1.dp, ElectricCyan),
+                            border = BorderStroke(1.dp, OneVOneTheme.colors.cyan),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("tank_upgrade_shop_btn")
                         ) {
-                            Icon(Icons.Default.Build, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Build, contentDescription = null, tint = OneVOneTheme.colors.cyan, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(s.upgradeShop, color = ElectricCyan, maxLines = 1)
+                            Text(s.upgradeShop, color = OneVOneTheme.colors.cyan, maxLines = 1)
                         }
                     }
                     NeonGradientButton(

@@ -73,11 +73,11 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Text(
                     text = if (isAr) "إعدادات التنافسية العادلة والمعدات المتكافئة" else "Competitive Balance & Equal-Equipment Mode",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PureWhite
+                    color = OneVOneTheme.colors.textPrimary
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isAr) "افتراضي لجميع المباريات المصنفة" else "Global Default Equal-Equipment Mode", color = SoftSilver, modifier = Modifier.weight(1f))
+                    Text(if (isAr) "افتراضي لجميع المباريات المصنفة" else "Global Default Equal-Equipment Mode", color = OneVOneTheme.colors.textSecondary, modifier = Modifier.weight(1f))
                     Switch(
                         checked = state.economyConfig.competitiveEqualModeDefault,
                         onCheckedChange = { actions.saveEconomy(state.economyConfig.copy(competitiveEqualModeDefault = it)) },
@@ -86,7 +86,7 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                 }
                 actionGames.forEach { g ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (isAr) g.titleAr else g.titleEn, color = PureWhite, style = MaterialTheme.typography.bodyMedium)
+                        Text(if (isAr) g.titleAr else g.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
                         Switch(
                             checked = g.equalEquipmentMode,
                             onCheckedChange = { actions.toggleEqualEquipmentMode(g) },
@@ -103,7 +103,7 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Text(
                     text = if (isAr) "ضبط التحكم الافتراضي وجودة الرسوميات 3D" else "Default Touch Controls & 3D Graphics Tuning",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PureWhite
+                    color = OneVOneTheme.colors.textPrimary
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -118,7 +118,7 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isAr) "تخطيط اليد اليسرى الافتراضي" else "Default Left-Handed Controls", color = SoftSilver)
+                    Text(if (isAr) "تخطيط اليد اليسرى الافتراضي" else "Default Left-Handed Controls", color = OneVOneTheme.colors.textSecondary)
                     Switch(
                         checked = state.controlSettings.leftHandedLayout,
                         onCheckedChange = { actions.adminUpdateDefaultControls(state.controlSettings.copy(leftHandedLayout = it)) },
@@ -165,7 +165,7 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
         if (showCreateForm) {
             item {
                 GlassCard(accentColor = ElectricCyan) {
-                    Text(if (isAr) "إضافة عنصر / دبابة / سلاح جديد" else "Create Custom Equipment / Tank / Weapon", style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                    Text(if (isAr) "إضافة عنصر / دبابة / سلاح جديد" else "Create Custom Equipment / Tank / Weapon", style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                     OutlinedTextField(value = newNameEn, onValueChange = { newNameEn = it }, label = { Text("Name (EN)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = newNameAr, onValueChange = { newNameAr = it }, label = { Text("الاسم (AR)") }, modifier = Modifier.fillMaxWidth())
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -239,13 +239,13 @@ fun AdminNextGenGearModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (isAr) item.nameAr else item.nameEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                            Text(if (isAr) item.nameAr else item.nameEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                             if (item.isSpecialOffer) StatusBadge("OFFER", AmberGold)
                             if (item.isLimitedEdition) StatusBadge("LE", CrimsonAlert)
                         }
                         Text(
                             text = "${SypCurrencyFormatter.formatSyp(item.pricePoints, state.language)} • LvCosts: ${item.levelCosts.joinToString(",")} • DMG+${item.damageBonus} ARM+${item.armorBonus} SPD+${item.speedBonus}",
-                            color = SoftSilver,
+                            color = OneVOneTheme.colors.textSecondary,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }

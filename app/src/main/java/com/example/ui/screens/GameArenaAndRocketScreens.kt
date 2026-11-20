@@ -27,6 +27,7 @@ import com.example.ui.games.*
 import com.example.ui.games3d.Combat3dSceneMappers
 import com.example.ui.games3d.Gl3dViewport
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -38,6 +39,8 @@ fun GameArenaFightScreen(
     onToggleEquip: (String) -> Unit = {},
     onUpdateControls: (ControlSettings) -> Unit = {},
     onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
+    onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
+    remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
     onBack: () -> Unit
 ) {
@@ -45,7 +48,11 @@ fun GameArenaFightScreen(
     val s = LocalStrings.current
     val lang = state.language
     val isAr = lang == AppLanguage.AR
-    val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.ARENA_FIGHT }
+    val isOnlinePvp = !setup.matchSessionId.isNullOrBlank()
+    val botDifficulty = setup.bot?.difficulty ?: BotDifficulty.INTERMEDIATE
+    val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+        ?: setup.bot?.let { if (isAr) it.nameAr else it.nameEn }
+        ?: if (isOnlinePvp) (if (isAr) "الخصم" else "Opponent") else (if (isAr) "تدريب فردي" else "Practice Target")
 
     val equalMode = setup.equalEquipmentMode || (state.games.firstOrNull { it.id == GameId.ARENA_FIGHT }?.equalEquipmentMode == true)
     val stats = remember(state.upgrades, equalMode) {
@@ -65,12 +72,21 @@ fun GameArenaFightScreen(
 
     val fx = remember(sessionKey) { FxWorldState() }
     var world by remember(sessionKey, stats, equalMode) {
-        mutableStateOf(ArenaFightPhysics.createInitialWorld(stats, bot.difficulty, equalMode))
+        mutableStateOf(ArenaFightPhysics.createInitialWorld(stats, botDifficulty, equalMode))
     }
     var settledRecord by remember(sessionKey) { mutableStateOf<MatchRecord?>(null) }
     var moveVec by remember { mutableStateOf(Offset.Zero) }
     var blockingHold by remember { mutableStateOf(false) }
     var frameCounter by remember(sessionKey) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(sessionKey, isOnlinePvp) {
+        if (!isOnlinePvp) return@LaunchedEffect
+        var seq = 1L
+        while (isActive && settledRecord == null) {
+            delay(1500)
+            onPublishScore(world.player.hp, seq++)
+        }
+    }
 
     LaunchedEffect(sessionKey, showUpgrades, settledRecord, stats, fighterStyle) {
         if (showUpgrades || settledRecord != null) return@LaunchedEffect
@@ -92,7 +108,7 @@ fun GameArenaFightScreen(
                     blockingHold = blockingHold,
                     stats = stats,
                     style = fighterStyle,
-                    difficulty = bot.difficulty,
+                    difficulty = botDifficulty,
                     quality = state.graphicsQuality,
                     fx = fx,
                     nowMs = System.currentTimeMillis()
@@ -100,6 +116,7 @@ fun GameArenaFightScreen(
                 world = next
                 frameCounter++
                 if (next.player.hp <= 0 || next.enemy.hp <= 0 || next.stageTimerSec <= 0) {
+                    onPublishScore(next.player.hp, 9999L)
                     settledRecord = onSettleMatch(next.player.hp, next.enemy.hp)
                 }
             }
@@ -168,8 +185,9 @@ fun GameArenaFightScreen(
                 ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = PureWhite) }
 
                 Column(modifier = Modifier.width(170.dp)) {
+                    val selfName = state.currentUser?.username?.takeIf { it.isNotBlank() } ?: if (isAr) "اللاعب" else "Player"
                     Text(
-                        text = "${state.currentUser?.username ?: "KareemX"} (${world.player.hp} HP • STA ${world.player.stamina})",
+                        text = "$selfName (${world.player.hp} HP • STA ${world.player.stamina})",
                         style = MaterialTheme.typography.labelSmall,
                         color = PureWhite,
                         maxLines = 1
@@ -208,7 +226,8 @@ fun GameArenaFightScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(modifier = Modifier.width(135.dp), horizontalAlignment = Alignment.End) {
-                    Text("${if (isAr) bot.nameAr else bot.nameEn} (${world.enemy.hp})", style = MaterialTheme.typography.labelSmall, color = CrimsonAlert, maxLines = 1)
+                    val liveSuffix = if (isOnlinePvp && remoteOpponentScore != null) " • LIVE $remoteOpponentScore" else ""
+                    Text("$oppName (${world.enemy.hp})$liveSuffix", style = MaterialTheme.typography.labelSmall, color = CrimsonAlert, maxLines = 1)
                     LinearProgressIndicator(
                         progress = { world.enemy.hp / world.enemy.maxHp.coerceAtLeast(1).toFloat() },
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),

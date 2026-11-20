@@ -1,0 +1,461 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require('@firebase/rules-unit-testing');
+const { test, before, after, beforeEach } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PROJECT_ID = process.env.GCP_PROJECT || 'gen-lang-client-0599204369';
+const [EMULATOR_HOST, EMULATOR_PORT_STR] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8085').split(':');
+const EMULATOR_PORT = parseInt(EMULATOR_PORT_STR, 10);
+
+let testEnv;
+
+function tsPast(offsetMs = 2000) {
+  return new Date(Date.now() - offsetMs);
+}
+
+function dbFor(uid, token = {}) {
+  if (!uid) {
+    return testEnv.unauthenticatedContext().firestore();
+  }
+  return testEnv.authenticatedContext(uid, token).firestore();
+}
+
+before(async () => {
+  const rules = fs.readFileSync(path.join(__dirname, 'firestore.rules'), 'utf8');
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      host: EMULATOR_HOST,
+      port: EMULATOR_PORT,
+      rules,
+    },
+  });
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+test('Unauthenticated access is denied everywhere', async () => {
+  const anon = dbFor(null);
+  await assertFails(anon.collection('config').doc('platform_init').get());
+  await assertFails(anon.collection('users_public').doc('p1').get());
+  await assertFails(anon.collection('wallets').doc('p1').get());
+  await assertFails(anon.collection('users_public').doc('p1').set({ userId: 'p1' }));
+});
+
+test('One-time Super Admin setup claims platform_init immutably and rejects subsequent hijacks', async () => {
+  const adminUid = 'admin_uid_1';
+  const hijackUid = 'attacker_uid_2';
+  const adminDb = dbFor(adminUid, {
+    email: 'owner@1v1club.prod',
+    email_verified: true,
+  });
+  const hijackDb = dbFor(hijackUid, {
+    email: 'attacker@evil.com',
+    email_verified: true,
+  });
+
+  const created = tsPast();
+  const batch = adminDb.batch();
+  batch.set(adminDb.collection('config').doc('platform_init'), {
+    initialized: true,
+    superAdminUid: adminUid,
+    superAdminEmail: 'owner@1v1club.prod',
+    initializedAt: created,
+  });
+  batch.set(adminDb.collection('admins').doc(adminUid), {
+    userId: adminUid,
+    email: 'owner@1v1club.prod',
+    username: 'founder_admin',
+    displayName: 'Platform Founder',
+    role: 'SUPER_ADMIN',
+    isPrimarySuperAdmin: true,
+    active: true,
+    permissions: ['ALL_ACCESS'],
+    createdAt: created,
+    updatedAt: created,
+  });
+  await assertSucceeds(batch.commit());
+
+  // Re-claiming or overwriting platform_init must fail
+  await assertFails(
+    hijackDb.collection('config').doc('platform_init').set({
+      initialized: true,
+      superAdminUid: hijackUid,
+      superAdminEmail: 'attacker@evil.com',
+      initializedAt: tsPast(),
+    })
+  );
+  await assertFails(
+    adminDb.collection('config').doc('platform_init').update({ superAdminUid: hijackUid })
+  );
+  await assertFails(adminDb.collection('config').doc('platform_init').delete());
+
+  // Ordinary user cannot self-promote to admin
+  await assertFails(
+    hijackDb.collection('admins').doc(hijackUid).set({
+      userId: hijackUid,
+      email: 'attacker@evil.com',
+      username: 'fake_admin',
+      displayName: 'Attacker',
+      role: 'SUPER_ADMIN',
+      isPrimarySuperAdmin: false,
+      active: true,
+      permissions: ['ALL_ACCESS'],
+      createdAt: tsPast(),
+      updatedAt: tsPast(),
+    })
+  );
+});
+
+test('Player registration starts with zero fake balance & clean stats, with strict PII isolation', async () => {
+  const p1Db = dbFor('player_1', { email: 'p1@example.com', email_verified: true });
+  const p2Db = dbFor('player_2', { email: 'p2@example.com', email_verified: true });
+  const created = tsPast(5000);
+
+  // Fake balance or pre-inflated Elo must fail
+  await assertFails(
+    p1Db.collection('wallets').doc('player_1').set({
+      userId: 'player_1',
+      currentPoints: 5000,
+      availablePoints: 5000,
+      reservedPoints: 0,
+      totalEarned: 5000,
+      totalSpent: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    p1Db.collection('users_public').doc('player_1').set({
+      userId: 'player_1',
+      username: 'cheater_p1',
+      displayName: 'Cheater',
+      avatarTag: 'CH',
+      level: 50,
+      xp: 9999,
+      eloRating: 2400,
+      wins: 100,
+      losses: 0,
+      winStreak: 50,
+      favoriteGame: 'rocket',
+      online: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Clean zero-start onboarding succeeds (matches Kotlin create payloads with @DocumentId excluded)
+  await assertSucceeds(
+    p1Db.collection('users_public').doc('player_1').set({
+      userId: 'player_1',
+      username: 'real_player_1',
+      displayName: 'Player One',
+      avatarTag: 'PO',
+      photoUrl: null,
+      level: 1,
+      xp: 0,
+      eloRating: 1200,
+      wins: 0,
+      losses: 0,
+      winStreak: 0,
+      favoriteGame: 'rocket',
+      online: true,
+      lastSeenAt: created,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('users_private').doc('player_1').set({
+      userId: 'player_1',
+      email: 'p1@example.com',
+      phone: null,
+      referralCode: '1V1P1001',
+      referredByCode: null,
+      accountStatus: 'ACTIVE',
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('wallets').doc('player_1').set({
+      userId: 'player_1',
+      currentPoints: 0,
+      availablePoints: 0,
+      reservedPoints: 0,
+      totalEarned: 0,
+      totalSpent: 0,
+      purchasedPoints: 0,
+      promoPoints: 0,
+      competitionPoints: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Tampered future timestamp must fail
+  await assertFails(
+    p1Db.collection('users_public').doc('player_1').update({
+      displayName: 'FutureHacker',
+      updatedAt: new Date(Date.now() + 120_000),
+    })
+  );
+
+  // Player 2 can read Player 1 public card, CANNOT read Player 1 private PII or wallet
+  await assertSucceeds(p2Db.collection('users_public').doc('player_1').get());
+  await assertFails(p2Db.collection('users_private').doc('player_1').get());
+  await assertFails(p2Db.collection('wallets').doc('player_1').get());
+  await assertFails(p2Db.collection('users_private').where('userId', '==', 'player_1').get());
+});
+
+test('Matchmaking queue enforces deterministic key, atomic pairing, 25%/75% pool invariant, and terminal lock', async () => {
+  const p1Db = dbFor('player_1', { email: 'p1@example.com', email_verified: true });
+  const p2Db = dbFor('player_2', { email: 'p2@example.com', email_verified: true });
+  const p3Db = dbFor('player_3', { email: 'p3@example.com', email_verified: true });
+  const created = tsPast(5000);
+
+  // Non-deterministic queue doc ID is rejected
+  await assertFails(
+    p1Db.collection('matchmaking_queue').doc('random_id').set({
+      userId: 'player_1',
+      username: 'player_one',
+      gameId: 'rocket',
+      mode: 'CLASSIC_1V1',
+      playStyle: 'NORMAL',
+      eloRating: 1200,
+      entryFee: 100,
+      status: 'SEARCHING',
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Deterministic {gameId}_{userId} queue ticket succeeds
+  await assertSucceeds(
+    p1Db.collection('matchmaking_queue').doc('rocket_player_1').set({
+      userId: 'player_1',
+      username: 'player_one',
+      photoUrl: null,
+      gameId: 'rocket',
+      mode: 'CLASSIC_1V1',
+      playStyle: 'NORMAL',
+      eloRating: 1200,
+      entryFee: 100,
+      status: 'SEARCHING',
+      matchSessionId: null,
+      opponentUid: null,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Invalid 25%/75% economics (e.g., trying to award 100% pool with 0 fee) fails rules
+  await assertFails(
+    p2Db.collection('match_sessions').doc('bad_match').set({
+      hostUid: 'player_1',
+      guestUid: 'player_2',
+      hostUsername: 'player_one',
+      guestUsername: 'player_two',
+      participantUids: ['player_1', 'player_2'],
+      gameId: 'rocket',
+      mode: 'CLASSIC_1V1',
+      playStyle: 'NORMAL',
+      entryFeePerPlayer: 100,
+      totalPool: 200,
+      platformFee: 0,
+      winnerReward: 200,
+      status: 'PREPARING',
+      hostReady: false,
+      guestReady: false,
+      hostScore: 0,
+      guestScore: 0,
+      hostSubmitted: false,
+      guestSubmitted: false,
+      winnerUid: null,
+      stateSeq: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Odd pool parity check: entryFee 75 -> totalPool 150 -> platformFee 37 (Kotlin 150*25/100) / winnerReward 113
+  await assertSucceeds(
+    p2Db.collection('match_sessions').doc('odd_pool_match').set({
+      hostUid: 'player_1',
+      guestUid: 'player_2',
+      hostUsername: 'player_one',
+      guestUsername: 'player_two',
+      participantUids: ['player_1', 'player_2'],
+      gameId: 'rocket',
+      mode: 'RANKED',
+      playStyle: 'REAL_TIME',
+      entryFeePerPlayer: 75,
+      totalPool: 150,
+      platformFee: 37,
+      winnerReward: 113,
+      status: 'PREPARING',
+      hostReady: false,
+      guestReady: false,
+      hostScore: 0,
+      guestScore: 0,
+      hostSubmitted: false,
+      guestSubmitted: false,
+      winnerUid: null,
+      stateSeq: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid atomic pairing batch by player_2 claiming player_1's SEARCHING queue ticket
+  const matchId = 'match_rocket_001';
+  const pairedAt = tsPast(3000);
+  const pairBatch = p2Db.batch();
+  pairBatch.set(p2Db.collection('match_sessions').doc(matchId), {
+    hostUid: 'player_1',
+    guestUid: 'player_2',
+    hostUsername: 'player_one',
+    guestUsername: 'player_two',
+    participantUids: ['player_1', 'player_2'],
+    gameId: 'rocket',
+    mode: 'CLASSIC_1V1',
+    playStyle: 'NORMAL',
+    entryFeePerPlayer: 100,
+    totalPool: 200,
+    platformFee: 50,
+    winnerReward: 150,
+    status: 'PREPARING',
+    hostReady: false,
+    guestReady: true,
+    hostScore: 0,
+    guestScore: 0,
+    hostSubmitted: false,
+    guestSubmitted: false,
+    winnerUid: null,
+    stateSeq: 0,
+    createdAt: pairedAt,
+    updatedAt: pairedAt,
+  });
+  pairBatch.update(p2Db.collection('matchmaking_queue').doc('rocket_player_1'), {
+    status: 'MATCHED',
+    matchSessionId: matchId,
+    opponentUid: 'player_2',
+    updatedAt: pairedAt,
+  });
+  await assertSucceeds(pairBatch.commit());
+
+  // Non-participant player_3 cannot read or write the match session
+  await assertFails(p3Db.collection('match_sessions').doc(matchId).get());
+  await assertFails(
+    p3Db.collection('match_sessions').doc(matchId).collection('events').doc('evt_1').set({
+      senderUid: 'player_3',
+      participantUids: ['player_1', 'player_2'],
+      eventType: 'SCORE',
+      seq: 1,
+      score: 99,
+      payload: '{}',
+      createdAt: tsPast(2000),
+    })
+  );
+
+  // Host becomes ready -> ACTIVE; gameplay event succeeds; completion locks terminal state
+  await assertSucceeds(
+    p1Db.collection('match_sessions').doc(matchId).update({
+      hostReady: true,
+      status: 'ACTIVE',
+      updatedAt: tsPast(2000),
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('match_sessions').doc(matchId).collection('events').doc('evt_1').set({
+      senderUid: 'player_1',
+      participantUids: ['player_1', 'player_2'],
+      eventType: 'ROUND_SCORE',
+      seq: 1,
+      score: 5,
+      payload: '{"goal":true}',
+      createdAt: tsPast(1500),
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('match_sessions').doc(matchId).update({
+      hostScore: 5,
+      guestScore: 3,
+      hostSubmitted: true,
+      guestSubmitted: true,
+      winnerUid: 'player_1',
+      status: 'COMPLETED',
+      stateSeq: 2,
+      updatedAt: tsPast(1000),
+    })
+  );
+
+  // Terminal state lock: participants cannot mutate scores after COMPLETED
+  await assertFails(
+    p2Db.collection('match_sessions').doc(matchId).update({
+      guestScore: 99,
+      winnerUid: 'player_2',
+      stateSeq: 3,
+      updatedAt: tsPast(500),
+    })
+  );
+});
+
+test('Direct chats and platform_config enforce participant and admin isolation', async () => {
+  const adminDb = dbFor('admin_1', {
+    email: 'liwahaldopal092@gmail.com',
+    email_verified: true,
+  });
+  const p1Db = dbFor('player_1', { email: 'p1@example.com', email_verified: true });
+  const p3Db = dbFor('player_3', { email: 'p3@example.com', email_verified: true });
+  const now = tsPast(3000);
+
+  // Non-admin cannot modify platform_config; bootstrapped owner can
+  await assertFails(
+    p1Db.collection('platform_config').doc('economy').set({
+      configType: 'ECONOMY',
+      updatedBy: 'player_1',
+      payloadJson: '{}',
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection('platform_config').doc('economy').set({
+      configType: 'ECONOMY',
+      updatedBy: 'admin_1',
+      payloadJson: '{"feePercent":25,"winnerPercent":75}',
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(p1Db.collection('platform_config').doc('economy').get());
+
+  // Direct chat between player_1 and player_2 is invisible to player_3
+  await assertSucceeds(
+    p1Db.collection('direct_chats').doc('chat_1_2').set({
+      participantUids: ['player_1', 'player_2'],
+      lastMessagePreview: 'Ready for match?',
+      lastSenderId: 'player_1',
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('direct_chats').where('participantUids', 'array-contains', 'player_1').get()
+  );
+  await assertFails(p3Db.collection('direct_chats').doc('chat_1_2').get());
+  await assertFails(p3Db.collection('direct_chats').get());
+});

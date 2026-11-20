@@ -27,6 +27,7 @@ import com.example.ui.games.*
 import com.example.ui.games3d.Combat3dSceneMappers
 import com.example.ui.games3d.Gl3dViewport
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -38,6 +39,8 @@ fun GameRocketDuelScreen(
     onToggleEquip: (String) -> Unit = {},
     onUpdateControls: (ControlSettings) -> Unit = {},
     onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
+    onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
+    remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
     onBack: () -> Unit
 ) {
@@ -45,7 +48,11 @@ fun GameRocketDuelScreen(
     val s = LocalStrings.current
     val lang = state.language
     val isAr = lang == AppLanguage.AR
-    val bot = setup.bot ?: state.aiBots.first { it.preferredGame == GameId.ROCKET_DUEL }
+    val isOnlinePvp = !setup.matchSessionId.isNullOrBlank()
+    val botDifficulty = setup.bot?.difficulty ?: BotDifficulty.INTERMEDIATE
+    val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+        ?: setup.bot?.let { if (isAr) it.nameAr else it.nameEn }
+        ?: if (isOnlinePvp) (if (isAr) "الخصم" else "Opponent") else (if (isAr) "تدريب فردي" else "Practice Target")
 
     val equalMode = setup.equalEquipmentMode || (state.games.firstOrNull { it.id == GameId.ROCKET_DUEL }?.equalEquipmentMode == true)
     val stats = remember(state.upgrades, equalMode) {
@@ -64,13 +71,22 @@ fun GameRocketDuelScreen(
 
     val fx = remember(sessionKey) { FxWorldState() }
     var world by remember(sessionKey, stats, equalMode) {
-        mutableStateOf(RocketDuelPhysics.createInitialWorld(stats, bot.difficulty, equalMode))
+        mutableStateOf(RocketDuelPhysics.createInitialWorld(stats, botDifficulty, equalMode))
     }
     var settledRecord by remember(sessionKey) { mutableStateOf<MatchRecord?>(null) }
     var moveVec by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var aimAngleDeg by remember(sessionKey) { mutableFloatStateOf(0f) }
     var parallaxShift by remember(sessionKey) { mutableFloatStateOf(0f) }
     var frameCounter by remember(sessionKey) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(sessionKey, isOnlinePvp) {
+        if (!isOnlinePvp) return@LaunchedEffect
+        var seq = 1L
+        while (isActive && settledRecord == null) {
+            delay(1500)
+            onPublishScore(world.player.hp, seq++)
+        }
+    }
 
     LaunchedEffect(sessionKey, showArmory, settledRecord, stats) {
         if (showArmory || settledRecord != null) return@LaunchedEffect
@@ -88,7 +104,7 @@ fun GameRocketDuelScreen(
                     moveInput = moveVec,
                     aimAngleDeg = aimAngleDeg,
                     stats = stats,
-                    difficulty = bot.difficulty,
+                    difficulty = botDifficulty,
                     quality = state.graphicsQuality,
                     fx = fx,
                     nowMs = System.currentTimeMillis()
@@ -96,6 +112,7 @@ fun GameRocketDuelScreen(
                 world = next
                 frameCounter++
                 if (next.player.hp <= 0 || next.enemy.hp <= 0 || next.matchTimerSec <= 0) {
+                    onPublishScore(next.player.hp, 9999L)
                     settledRecord = onSettleMatch(next.player.hp, next.enemy.hp)
                 }
             }
@@ -194,7 +211,8 @@ fun GameRocketDuelScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(modifier = Modifier.width(135.dp), horizontalAlignment = Alignment.End) {
-                    Text("${if (isAr) bot.nameAr else bot.nameEn} (${world.enemy.hp})", style = MaterialTheme.typography.labelMedium, color = CrimsonAlert, maxLines = 1)
+                    val liveSuffix = if (isOnlinePvp && remoteOpponentScore != null) " • LIVE $remoteOpponentScore" else ""
+                    Text("$oppName (${world.enemy.hp})$liveSuffix", style = MaterialTheme.typography.labelMedium, color = CrimsonAlert, maxLines = 1)
                     LinearProgressIndicator(
                         progress = { world.enemy.hp / world.enemy.maxHp.coerceAtLeast(1).toFloat() },
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),

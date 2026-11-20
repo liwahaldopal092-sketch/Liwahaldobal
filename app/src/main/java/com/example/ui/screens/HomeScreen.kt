@@ -162,13 +162,13 @@ fun HomeScreen(
                                         }
                                         StatusBadge(
                                             text = if (lang == AppLanguage.AR) banner.placement.titleAr else banner.placement.titleEn,
-                                            color = ElectricPurpleGlow
+                                            color = OneVOneTheme.colors.purple
                                         )
                                         Spacer(Modifier.height(6.dp))
-                                        Text(if (lang == AppLanguage.AR) banner.titleAr else banner.titleEn, style = MaterialTheme.typography.titleMedium, color = PureWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(if (lang == AppLanguage.AR) banner.subtitleAr else banner.subtitleEn, style = MaterialTheme.typography.bodySmall, color = SoftSilver, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(if (lang == AppLanguage.AR) banner.titleAr else banner.titleEn, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (lang == AppLanguage.AR) banner.subtitleAr else banner.subtitleEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Spacer(Modifier.height(6.dp))
-                                        Text(if (lang == AppLanguage.AR) banner.ctaAr else banner.ctaEn, style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+                                        Text(if (lang == AppLanguage.AR) banner.ctaAr else banner.ctaEn, style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.cyan)
                                     }
                                 }
                             }
@@ -180,11 +180,11 @@ fun HomeScreen(
                     Column(modifier = Modifier.testTag("home_daily_missions_section")) {
                         SectionHeader(title = secTitle.ifBlank { s.dailyMissions }, actionLabel = s.viewAll, onAction = onNavigateToRewards)
                         Spacer(Modifier.height(8.dp))
-                        GlassCard(accentColor = AmberGold) {
+                        GlassCard(accentColor = OneVOneTheme.colors.gold) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(s.dailyLoginReward, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                                    Text("+${SypCurrencyFormatter.formatSyp(state.economyConfig.dailyLoginPoints, lang)} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = AmberGold)
+                                    Text(s.dailyLoginReward, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
+                                    Text("+${SypCurrencyFormatter.formatSyp(state.economyConfig.dailyLoginPoints, lang)} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.gold)
                                 }
                                 Button(
                                     onClick = onClaimDailyLogin,
@@ -204,14 +204,14 @@ fun HomeScreen(
                                 GlassCard {
                                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                            Text(if (lang == AppLanguage.AR) m.descAr else m.descEn, style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                                            Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                            Text(if (lang == AppLanguage.AR) m.descAr else m.descEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                                             Spacer(Modifier.height(6.dp))
                                             LinearProgressIndicator(
                                                 progress = { (m.progress.toFloat() / m.target.coerceAtLeast(1)).coerceIn(0f, 1f) },
                                                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                                                color = ElectricBlue,
-                                                trackColor = SubtleDivider
+                                                color = OneVOneTheme.colors.blue,
+                                                trackColor = OneVOneTheme.colors.subtleDivider
                                             )
                                         }
                                         Spacer(Modifier.width(12.dp))
@@ -245,12 +245,12 @@ fun HomeScreen(
                                         modifier = Modifier.fillMaxWidth().height(115.dp).clip(RoundedCornerShape(12.dp))
                                     )
                                     Spacer(Modifier.height(10.dp))
-                                    Text(if (lang == AppLanguage.AR) game.titleAr else game.titleEn, style = MaterialTheme.typography.titleMedium, color = PureWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(if (lang == AppLanguage.AR) game.subtitleAr else game.subtitleEn, style = MaterialTheme.typography.bodySmall, color = ElectricBlue, maxLines = 1)
+                                    Text(if (lang == AppLanguage.AR) game.titleAr else game.titleEn, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(if (lang == AppLanguage.AR) game.subtitleAr else game.subtitleEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.blue, maxLines = 1)
                                     Spacer(Modifier.height(8.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        StatusBadge(SypCurrencyFormatter.formatSyp(game.entryFeeDemo, lang), ElectricPurpleGlow)
-                                        Text(s.playNow, style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+                                        StatusBadge(SypCurrencyFormatter.formatSyp(game.entryFeeDemo, lang), OneVOneTheme.colors.purple)
+                                        Text(s.playNow, style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.cyan)
                                     }
                                 }
                             }
@@ -266,8 +266,8 @@ fun HomeScreen(
                             items(state.games.filter { it.enabled }.sortedBy { it.sortOrder }.take(6), key = { it.id.code }) { game ->
                                 Surface(
                                     onClick = { onOpenGameMatchmaking(game) },
-                                    color = ElevatedNavyCard,
-                                    border = BorderStroke(1.dp, GlassBorder),
+                                    color = OneVOneTheme.colors.cardBg,
+                                    border = BorderStroke(1.dp, OneVOneTheme.colors.glassBorder),
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.width(155.dp)
                                 ) {
@@ -278,8 +278,8 @@ fun HomeScreen(
                                             modifier = Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(10.dp))
                                         )
                                         Spacer(Modifier.height(6.dp))
-                                        Text(if (lang == AppLanguage.AR) game.titleAr else game.titleEn, style = MaterialTheme.typography.labelLarge, color = PureWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(if (game.isChanceDemoOnly) s.freeEntertainmentBadge else s.skillDuels, style = MaterialTheme.typography.bodySmall, color = if (game.isChanceDemoOnly) AmberGold else ElectricBlue, maxLines = 1)
+                                        Text(if (lang == AppLanguage.AR) game.titleAr else game.titleEn, style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (game.isChanceDemoOnly) s.freeEntertainmentBadge else s.skillDuels, style = MaterialTheme.typography.bodySmall, color = if (game.isChanceDemoOnly) OneVOneTheme.colors.gold else OneVOneTheme.colors.blue, maxLines = 1)
                                     }
                                 }
                             }
@@ -293,12 +293,12 @@ fun HomeScreen(
                         Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             state.tournaments.take(2).forEach { tour ->
-                                GlassCard(accentColor = ElectricPurple) {
+                                GlassCard(accentColor = OneVOneTheme.colors.purple) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(if (lang == AppLanguage.AR) tour.titleAr else tour.titleEn, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                                            Text("${if (lang == AppLanguage.AR) tour.format.titleAr else tour.format.titleEn} • ${tour.registeredPlayers.size}/${tour.maxPlayers}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
-                                            Text(if (lang == AppLanguage.AR) tour.scheduleAr else tour.scheduleEn, style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                                            Text(if (lang == AppLanguage.AR) tour.titleAr else tour.titleEn, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
+                                            Text("${if (lang == AppLanguage.AR) tour.format.titleAr else tour.format.titleEn} • ${tour.registeredPlayers.size}/${tour.maxPlayers}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
+                                            Text(if (lang == AppLanguage.AR) tour.scheduleAr else tour.scheduleEn, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.cyan)
                                         }
                                         FilledTonalButton(
                                             onClick = { onRegisterTournament(tour.id) },
@@ -317,29 +317,34 @@ fun HomeScreen(
                         SectionHeader(title = secTitle.ifBlank { s.leaderboardPreview }, actionLabel = s.viewAll, onAction = onNavigateToRanked)
                         Spacer(Modifier.height(8.dp))
                         GlassCard {
-                            state.allPlayers.sortedByDescending { it.eloRating }.take(3).forEachIndexed { idx, p ->
-                                val div = CompetitionEconomy.resolveDivision(p.eloRating, state.economyConfig.divisionThresholds)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenPlayerProfile(p.id) }
-                                        .padding(vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("#${idx + 1}", style = MaterialTheme.typography.titleSmall, color = AmberGold)
-                                        Column {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(p.username, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                                StatusBadge("${s.levelLabel} ${p.level}", ElectricBlue)
+                            if (state.allPlayers.isEmpty()) {
+                                EmptyStateBox(Icons.Default.EmojiEvents, if (lang == AppLanguage.AR) "لا يوجد لاعبون مصنفون بعد" else "No ranked players yet")
+                            } else {
+                                val top = state.allPlayers.sortedByDescending { it.eloRating }.take(3)
+                                top.forEachIndexed { idx, p ->
+                                    val div = CompetitionEconomy.resolveDivision(p.eloRating, state.economyConfig.divisionThresholds)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenPlayerProfile(p.id) }
+                                            .padding(vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("#${idx + 1}", style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.gold)
+                                            Column {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(p.username, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                                    StatusBadge("${s.levelLabel} ${p.level}", OneVOneTheme.colors.blue)
+                                                }
+                                                Text(if (lang == AppLanguage.AR) div.titleAr else div.titleEn, style = MaterialTheme.typography.bodySmall, color = divisionColor(div))
                                             }
-                                            Text(if (lang == AppLanguage.AR) div.titleAr else div.titleEn, style = MaterialTheme.typography.bodySmall, color = divisionColor(div))
                                         }
+                                        Text("${p.eloRating} Elo", style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.cyan)
                                     }
-                                    Text("${p.eloRating} Elo", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+                                    if (idx < top.lastIndex) HorizontalDivider(color = OneVOneTheme.colors.subtleDivider)
                                 }
-                                if (idx < 2) HorizontalDivider(color = SubtleDivider)
                             }
                         }
                     }
@@ -355,13 +360,14 @@ fun HomeScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 state.matchHistory.take(3).forEach { m ->
                                     val gameTitle = state.games.firstOrNull { it.id == m.gameId }?.let { if (lang == AppLanguage.AR) it.titleAr else it.titleEn } ?: m.gameId.code
-                                    GlassCard(accentColor = if (m.won) EmeraldWin else if (m.draw) ElectricBlue else CrimsonAlert) {
+                                    val badgeCol = if (m.won) OneVOneTheme.colors.win else if (m.draw) OneVOneTheme.colors.blue else OneVOneTheme.colors.alert
+                                    GlassCard(accentColor = badgeCol) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text("$gameTitle • vs ${m.opponentName}", style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                                Text("${m.playerScore} - ${m.opponentScore} • ${if (m.opponentIsBot) s.aiBotBadge else "1V1"}", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                                                Text("$gameTitle • vs ${m.opponentName}", style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                                Text("${m.playerScore} - ${m.opponentScore} • ${if (m.opponentIsBot) s.aiBotBadge else "1V1"}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                                             }
-                                            StatusBadge(if (m.won) "+${SypCurrencyFormatter.formatSyp(m.winnerReward, lang)}" else if (m.draw) "DRAW" else "-${SypCurrencyFormatter.formatSyp(m.entryFeePerPlayer, lang)}", if (m.won) EmeraldWin else if (m.draw) ElectricBlue else CrimsonAlert)
+                                            StatusBadge(if (m.won) "+${SypCurrencyFormatter.formatSyp(m.winnerReward, lang)}" else if (m.draw) "DRAW" else "-${SypCurrencyFormatter.formatSyp(m.entryFeePerPlayer, lang)}", badgeCol)
                                         }
                                     }
                                 }
@@ -372,7 +378,7 @@ fun HomeScreen(
 
                 CmsSectionType.ANNOUNCEMENT_CARD -> {
                     GlassCard(
-                        accentColor = ElectricCyan,
+                        accentColor = OneVOneTheme.colors.cyan,
                         onClick = {
                             when (section.actionRoute) {
                                 "games" -> onNavigateToGames()
@@ -387,19 +393,19 @@ fun HomeScreen(
                             LocalMediaAssetImage(filePath = secMediaPath, contentDescription = secTitle, modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)))
                             Spacer(Modifier.height(8.dp))
                         }
-                        Text(secTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
-                        if (secSub.isNotBlank()) Text(secSub, style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                        Text(secTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
+                        if (secSub.isNotBlank()) Text(secSub, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                     }
                 }
 
                 CmsSectionType.WALLET_HIGHLIGHT -> {
-                    GlassCard(accentColor = EmeraldWin, onClick = onOpenWallet) {
+                    GlassCard(accentColor = OneVOneTheme.colors.win, onClick = onOpenWallet) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
-                                Text(secTitle, style = MaterialTheme.typography.titleSmall, color = PureWhite)
-                                Text(SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang), style = MaterialTheme.typography.titleLarge, color = EmeraldWin)
+                                Text(secTitle, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                Text(SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang), style = MaterialTheme.typography.titleLarge, color = OneVOneTheme.colors.win)
                             }
-                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = EmeraldWin)
+                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = OneVOneTheme.colors.win)
                         }
                     }
                 }
@@ -553,7 +559,7 @@ fun HomeProfileSummaryHeader(
                             Icon(
                                 Icons.Default.Notifications,
                                 contentDescription = if (language == AppLanguage.AR) "الإشعارات" else "Notifications",
-                                tint = if (unreadNotifications > 0) AmberGold else SoftSilver
+                                tint = if (unreadNotifications > 0) OneVOneTheme.colors.gold else OneVOneTheme.colors.textSecondary
                             )
                         }
                         if (unreadNotifications > 0) {
@@ -575,7 +581,7 @@ fun HomeProfileSummaryHeader(
                     modifier = Modifier.testTag("home_points_pill")
                 ) {
                     Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = AmberGold, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = OneVOneTheme.colors.gold, modifier = Modifier.size(16.dp))
                         Text(SypCurrencyFormatter.formatSyp(points, language), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
@@ -603,7 +609,7 @@ fun HomeProfileSummaryHeader(
 @Composable
 fun SectionHeader(title: String, actionLabel: String?, onAction: (() -> Unit)?) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = PureWhite)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = OneVOneTheme.colors.textPrimary)
         if (actionLabel != null && onAction != null) {
             TextButton(onClick = onAction) {
                 Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)

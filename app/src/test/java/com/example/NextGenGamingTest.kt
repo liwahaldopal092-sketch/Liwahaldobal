@@ -30,12 +30,16 @@ class NextGenGamingTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private lateinit var container: AppContainer
+    private lateinit var testPlayerId: String
 
     @Before
     fun setUp() {
         val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
-        container = AppContainer(app)
-        runBlocking { container.awaitInitialized() }
+        container = app.container
+        runBlocking {
+            TestFixtures.ensureTestAdmins(container)
+            testPlayerId = TestFixtures.ensureTestPlayer(container).id
+        }
     }
 
     @Test
@@ -43,7 +47,7 @@ class NextGenGamingTest {
         val superSes = container.authRepository.authenticateAdminPortal("superadmin@1v1club.local", "1v1@SuperAdmin", AdminRole.SUPER_ADMIN).getOrThrow()
         val testPkg = PointPackage(
             id = "pkg_test_armory_topup",
-            points = 1500,
+            points = 4000,
             bonusPoints = 0,
             priceLabelAr = "اختبار",
             priceLabelEn = "Test",
@@ -52,7 +56,7 @@ class NextGenGamingTest {
             titleEn = "Armory Top-Up"
         )
         container.walletRepository.upsertPackage(superSes.token, testPkg).getOrThrow()
-        container.walletRepository.simulateTestPackagePurchase("player_current", testPkg).getOrThrow()
+        container.walletRepository.simulateTestPackagePurchase(testPlayerId, testPkg).getOrThrow()
         val walletBefore = container.walletRepository.walletSnapshot.first().availablePoints
         assertTrue(walletBefore >= 4000)
 
@@ -216,13 +220,15 @@ class NextGenGamingTest {
         composeRule.onNodeWithTag("nav_tab_games").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
-        // Launch Tank Battle via matchmaking dialog
+        // Launch Tank Battle via RealMatchmakingScreen Practice mode
         composeRule.onNodeWithTag("games_library_screen").performScrollToNode(hasTestTag("play_game_tank_battle"))
         composeRule.onNodeWithTag("play_game_tank_battle").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mm_kind_PRACTICE_MATCH").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("equal_equipment_toggle").performScrollTo().assertIsDisplayed().performClick()
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithTag("confirm_start_duel").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("mm_start_btn").performScrollTo().assertIsDisplayed().performClick()
         repeat(6) { composeRule.mainClock.advanceTimeBy(50) }
 
         // Full-screen landscape gameplay container & tactile D-Pad / Aim controls must be visible

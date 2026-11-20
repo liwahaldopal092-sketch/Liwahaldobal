@@ -60,7 +60,7 @@ fun AdminCurrencyMigrationModule(state: ClubUiState, actions: V2ViewModelActions
                         Text(
                             text = if (isAr) "نظام تحويل الأرصدة إلى الليرة السورية (ل.س)" else "Controlled Legacy Points -> SYP Migration",
                             style = MaterialTheme.typography.titleMedium,
-                            color = PureWhite
+                            color = OneVOneTheme.colors.textPrimary
                         )
                     }
                     StatusBadge(
@@ -75,7 +75,7 @@ fun AdminCurrencyMigrationModule(state: ClubUiState, actions: V2ViewModelActions
                     else
                         "One-time Super Admin audited migration. Legacy point balances are archived in transaction metadata, duplicate runs are blocked and logged, and XP/Elo remain independent.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SoftSilver
+                    color = OneVOneTheme.colors.textSecondary
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -157,8 +157,8 @@ fun AdminCurrencyMigrationModule(state: ClubUiState, actions: V2ViewModelActions
                 GlassCard(accentColor = ElectricBlue) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("${row.username} (${row.userId})", color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                            Text("Legacy: ${row.legacyTotalPoints} PTS (P:${row.legacyPurchased} / Pr:${row.legacyPromo} / C:${row.legacyCompetition})", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
+                            Text("${row.username} (${row.userId})", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
+                            Text("Legacy: ${row.legacyTotalPoints} PTS (P:${row.legacyPurchased} / Pr:${row.legacyPromo} / C:${row.legacyCompetition})", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                         }
                         Text(
                             text = "-> ${SypCurrencyFormatter.formatSyp(row.projectedSypTotal, lang)}",
@@ -175,18 +175,18 @@ fun AdminCurrencyMigrationModule(state: ClubUiState, actions: V2ViewModelActions
             Text(
                 text = if (isAr) "سجل عمليات الترحيل المعتمدة (${state.currencyMigrations.size})" else "Approved Currency Migration History (${state.currencyMigrations.size})",
                 style = MaterialTheme.typography.titleMedium,
-                color = PureWhite
+                color = OneVOneTheme.colors.textPrimary
             )
         }
         items(state.currencyMigrations, key = { it.id }) { mig ->
             GlassCard(accentColor = EmeraldWin) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Rate ×${mig.conversionRate} • ${mig.migratedAccountsCount} accounts", color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                    Text("Rate ×${mig.conversionRate} • ${mig.migratedAccountsCount} accounts", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                     StatusBadge("COMPLETED", EmeraldWin)
                 }
                 Text("Legacy: ${mig.totalLegacyPoints} -> ${SypCurrencyFormatter.formatSyp(mig.totalConvertedSyp, lang)}", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
-                Text("By ${mig.actorUsername} • ${fmtMigrationDate(mig.executedAt)}", color = MutedSlate, style = MaterialTheme.typography.labelSmall)
-                if (mig.notes.isNotBlank()) Text(mig.notes, color = SoftSilver, style = MaterialTheme.typography.labelSmall)
+                Text("By ${mig.actorUsername} • ${fmtMigrationDate(mig.executedAt)}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
+                if (mig.notes.isNotBlank()) Text(mig.notes, color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

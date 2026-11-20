@@ -30,8 +30,8 @@ class SuperAdminSecurityTest {
     @Before
     fun setUp() {
         val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
-        container = AppContainer(app)
-        runBlocking { container.awaitInitialized() }
+        container = app.container
+        runBlocking { TestFixtures.ensureTestAdmins(container) }
     }
 
     @Test
@@ -327,6 +327,12 @@ class SuperAdminUiRobolectricTest {
             activity!!
         }
     )
+
+    @Before
+    fun setUp() {
+        val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
+        runBlocking { TestFixtures.ensureTestAdmins(app.container) }
+    }
 
     @Test
     fun `primary super admin opens full 18-module dashboard and master controls while manager only sees permitted modules`() {

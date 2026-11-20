@@ -76,10 +76,10 @@ fun AccountSecurityScreen(
                 item {
                     GlassCard(accentColor = ElectricPurple) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(v2.editProfileTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                            Text(v2.editProfileTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                             StatusBadge(
                                 text = if (lang == AppLanguage.AR) user.accountStatus.titleAr else user.accountStatus.titleEn,
-                                color = EmeraldWin
+                                color = OneVOneTheme.colors.win
                             )
                         }
                         Spacer(Modifier.height(10.dp))
@@ -138,8 +138,8 @@ fun AccountSecurityScreen(
 
                 // Change Password & Recovery Key
                 item {
-                    GlassCard(accentColor = ElectricBlue) {
-                        Text(v2.changePasswordTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                    GlassCard(accentColor = OneVOneTheme.colors.blue) {
+                        Text(v2.changePasswordTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = currentPw,
@@ -196,16 +196,20 @@ fun AccountSecurityScreen(
                 // Active Sessions & Sign Out
                 item {
                     GlassCard {
-                        Text(v2.activeSessionsTitle, style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                        Text(v2.activeSessionsTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                         Spacer(Modifier.height(8.dp))
                         if (userSessions.isEmpty()) {
-                            Text("Current Local Session Active", style = MaterialTheme.typography.bodySmall, color = SoftSilver)
+                            Text(
+                                text = if (lang == AppLanguage.AR) "جلسة محلية نشطة" else "Current Active Session",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OneVOneTheme.colors.textSecondary
+                            )
                         } else {
                             userSessions.take(5).forEach { ses ->
                                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${ses.deviceLabel} • ${ses.id}", style = MaterialTheme.typography.bodySmall, color = PureWhite)
-                                        Text(if (ses.revoked) "REVOKED" else "ACTIVE", style = MaterialTheme.typography.labelSmall, color = if (ses.revoked) CrimsonAlert else EmeraldWin)
+                                        Text("${ses.deviceLabel} • ${ses.id}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textPrimary)
+                                        Text(if (ses.revoked) "REVOKED" else "ACTIVE", style = MaterialTheme.typography.labelSmall, color = if (ses.revoked) OneVOneTheme.colors.alert else OneVOneTheme.colors.win)
                                     }
                                     if (!ses.revoked) {
                                         TextButton(onClick = { onRevokeSession(ses.id) }) { Text(s.cancel) }

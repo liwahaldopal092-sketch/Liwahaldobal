@@ -100,7 +100,7 @@ fun ProfileScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
                             if (!rendered) {
-                                Text(user?.avatarTag ?: "1V1", style = MaterialTheme.typography.titleMedium, color = PureWhite, fontWeight = FontWeight.Bold)
+                                Text(user?.avatarTag ?: "1V1", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                         Column {

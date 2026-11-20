@@ -52,7 +52,7 @@ import androidx.room.RoomDatabase
         // Voice Call History Entity
         CallRecordEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class OneVOneDatabase : RoomDatabase() {
@@ -84,7 +84,13 @@ abstract class OneVOneDatabase : RoomDatabase() {
                 OneVOneDatabase::class.java,
                 "onevone_club_demo.db"
             )
-                .addMigrations(ONEVONE_MIGRATION_4_5, ONEVONE_MIGRATION_5_6, ONEVONE_MIGRATION_6_7, ONEVONE_MIGRATION_7_8)
+                .addMigrations(
+                    ONEVONE_MIGRATION_4_5,
+                    ONEVONE_MIGRATION_5_6,
+                    ONEVONE_MIGRATION_6_7,
+                    ONEVONE_MIGRATION_7_8,
+                    ONEVONE_MIGRATION_8_9
+                )
                 .build()
     }
 }

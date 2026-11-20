@@ -181,8 +181,8 @@ fun AdminDashboardScreen(
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         if (isWide) {
                             NavigationRail(
-                                containerColor = DeepNavySurface,
-                                contentColor = PureWhite,
+                                containerColor = OneVOneTheme.colors.surfaceBg,
+                                contentColor = OneVOneTheme.colors.textPrimary,
                                 modifier = Modifier.verticalScroll(rememberScrollState())
                             ) {
                                 visibleModules.forEach { mod ->

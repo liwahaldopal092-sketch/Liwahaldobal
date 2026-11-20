@@ -2,10 +2,12 @@ package com.example
 
 import android.app.Application
 import com.example.data.local.*
+import com.example.data.remote.FirebaseProductionRepository
 import com.example.domain.repository.*
+import com.google.firebase.FirebaseApp
 
 class AppContainer(
-    application: Application,
+    private val application: Application,
     revokeStaleAdminSessions: Boolean = false
 ) {
     val database: OneVOneDatabase = OneVOneDatabase.build(application)
@@ -27,6 +29,24 @@ class AppContainer(
     val messagingRepository: MessagingRepository = LocalMessagingRepository(application, database, adminGuard)
     val dynamicUiRepository: DynamicUiRepository = LocalDynamicUiRepository(database, adminGuard)
     val currencyMigrationRepository: CurrencyMigrationRepository = LocalCurrencyMigrationRepository(database, adminGuard)
+
+    val isFirebaseAvailable: Boolean
+        get() = if (android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
+            false
+        } else try {
+            if (FirebaseApp.getApps(application).isEmpty()) {
+                FirebaseApp.initializeApp(application) != null
+            } else true
+        } catch (_: Throwable) {
+            false
+        }
+
+    val productionRepository: FirebaseProductionRepository by lazy {
+        if (FirebaseApp.getApps(application).isEmpty()) {
+            FirebaseApp.initializeApp(application)
+        }
+        FirebaseProductionRepository(application, database)
+    }
 
     private val initializer = LocalDatabaseInitializer(database, revokeStaleAdminSessions)
 

@@ -223,8 +223,8 @@ fun ChatThreadScreen(
         ) {
             // Top Chat Header
             Surface(
-                color = DeepNavySurface.copy(alpha = 0.96f),
-                border = BorderStroke(1.dp, GlassBorder),
+                color = OneVOneTheme.colors.surfaceBg.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, OneVOneTheme.colors.glassBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -234,14 +234,14 @@ fun ChatThreadScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("chat_back_btn")) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = PureWhite)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = OneVOneTheme.colors.textPrimary)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = if (isOfficial) OFFICIAL_SUPPORT_DISPLAY_NAME else (otherPlayer?.username ?: otherId),
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = PureWhite,
+                                    color = OneVOneTheme.colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -259,7 +259,7 @@ fun ChatThreadScreen(
                                     else -> if (isAr) "غير متصل" else "Offline"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (typing || online) EmeraldWin else MutedSlate
+                                color = if (typing || online) EmeraldWin else OneVOneTheme.colors.mutedText
                             )
                         }
                     }
@@ -283,7 +283,7 @@ fun ChatThreadScreen(
                                     onClick = { showMenu = true },
                                     modifier = Modifier.size(48.dp).testTag("chat_options_menu_btn")
                                 ) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = SoftSilver)
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = OneVOneTheme.colors.textSecondary)
                                 }
                                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                                     DropdownMenuItem(
@@ -357,7 +357,7 @@ fun ChatThreadScreen(
                 val r = replyTarget
                 if (r != null) {
                     Surface(
-                        color = ElevatedNavyCard,
+                        color = OneVOneTheme.colors.cardBg,
                         border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
@@ -375,13 +375,13 @@ fun ChatThreadScreen(
                                 Text(
                                     text = r.bodyText.ifBlank { r.type.labelEn },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = SoftSilver,
+                                    color = OneVOneTheme.colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             IconButton(onClick = { replyTarget = null }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Cancel Reply", tint = SoftSilver)
+                                Icon(Icons.Default.Close, contentDescription = "Cancel Reply", tint = OneVOneTheme.colors.textSecondary)
                             }
                         }
                     }
@@ -391,8 +391,8 @@ fun ChatThreadScreen(
             // Rich Attachment & Sticker Tray
             AnimatedVisibility(visible = showAttachTray) {
                 Surface(
-                    color = DeepNavySurface,
-                    border = BorderStroke(1.dp, GlassBorder),
+                    color = OneVOneTheme.colors.surfaceBg,
+                    border = BorderStroke(1.dp, OneVOneTheme.colors.glassBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -434,14 +434,14 @@ fun ChatThreadScreen(
                                         replyTarget = null
                                         showAttachTray = false
                                     },
-                                    color = ElevatedNavyCard,
-                                    border = BorderStroke(1.dp, GlassBorder),
+                                    color = OneVOneTheme.colors.cardBg,
+                                    border = BorderStroke(1.dp, OneVOneTheme.colors.glassBorder),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.testTag("sticker_${sticker.code}")
                                 ) {
                                     Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(sticker.emoji, fontSize = 18.sp)
-                                        Text(if (isAr) sticker.labelAr else sticker.labelEn, style = MaterialTheme.typography.labelSmall, color = PureWhite)
+                                        Text(if (isAr) sticker.labelAr else sticker.labelEn, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.textPrimary)
                                     }
                                 }
                             }
@@ -452,8 +452,8 @@ fun ChatThreadScreen(
 
             // Message Composer
             Surface(
-                color = DeepNavySurface,
-                border = BorderStroke(1.dp, GlassBorder),
+                color = OneVOneTheme.colors.surfaceBg,
+                border = BorderStroke(1.dp, OneVOneTheme.colors.glassBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -511,13 +511,13 @@ fun ChatThreadScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(if (isRecording) CrimsonAlert else ElevatedNavyCard)
+                                .background(if (isRecording) CrimsonAlert else OneVOneTheme.colors.cardBg)
                                 .testTag("chat_voice_btn")
                         ) {
                             Icon(
                                 if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
                                 contentDescription = if (isRecording) "Stop & Send Voice" else "Record Voice",
-                                tint = PureWhite
+                                tint = if (isRecording) PureWhite else OneVOneTheme.colors.textPrimary
                             )
                         }
                     }
@@ -531,7 +531,7 @@ fun ChatThreadScreen(
     if (selectedMsg != null) {
         Dialog(onDismissRequest = { actionMessage = null }) {
             GlassCard(accentColor = ElectricCyan, modifier = Modifier.fillMaxWidth()) {
-                Text(if (isAr) "خيارات الرسالة" else "Message Actions", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(if (isAr) "خيارات الرسالة" else "Message Actions", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     ChatCatalog.quickReactions.forEach { emoji ->
@@ -544,7 +544,7 @@ fun ChatThreadScreen(
                         ) { Text(emoji, fontSize = 20.sp) }
                     }
                 }
-                HorizontalDivider(color = SubtleDivider, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = OneVOneTheme.colors.subtleDivider, modifier = Modifier.padding(vertical = 8.dp))
                 ActionSheetRow(Icons.Default.Reply, if (isAr) "رد على الرسالة" else "Reply") {
                     replyTarget = selectedMsg
                     actionMessage = null
@@ -611,7 +611,7 @@ fun ChatThreadScreen(
     if (showChallengePicker) {
         Dialog(onDismissRequest = { showChallengePicker = false }) {
             GlassCard(accentColor = AmberGold) {
-                Text(if (isAr) "اختر لعبة التحدي 1 ضد 1" else "Pick Game for 1v1 Challenge", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text(if (isAr) "اختر لعبة التحدي 1 ضد 1" else "Pick Game for 1v1 Challenge", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(10.dp))
                 listOf(GameId.BRAIN_DUEL, GameId.TANK_BATTLE, GameId.ARENA_FIGHT, GameId.ROCKET_DUEL).forEach { gId ->
                     val g = state.games.firstOrNull { it.id == gId }
@@ -620,13 +620,13 @@ fun ChatThreadScreen(
                             chatActions.sendChallengeInvite(conversationId, gId)
                             showChallengePicker = false
                         },
-                        color = DeepNavySurface,
-                        border = BorderStroke(1.dp, GlassBorder),
+                        color = OneVOneTheme.colors.surfaceBg,
+                        border = BorderStroke(1.dp, OneVOneTheme.colors.glassBorder),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).defaultMinSize(minHeight = 48.dp).testTag("challenge_game_${gId.code}")
                     ) {
                         Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (isAr) (g?.titleAr ?: gId.name) else (g?.titleEn ?: gId.name), color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                            Text(if (isAr) (g?.titleAr ?: gId.name) else (g?.titleEn ?: gId.name), color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                             Icon(Icons.Default.SportsKabaddi, contentDescription = null, tint = AmberGold)
                         }
                     }
@@ -646,14 +646,14 @@ private fun AttachChip(
 ) {
     Surface(
         onClick = { if (enabled) onClick() },
-        color = if (enabled) tint.copy(alpha = 0.14f) else DeepNavySurface,
-        border = BorderStroke(1.dp, if (enabled) tint.copy(alpha = 0.5f) else GlassBorder),
+        color = if (enabled) tint.copy(alpha = 0.14f) else OneVOneTheme.colors.surfaceBg,
+        border = BorderStroke(1.dp, if (enabled) tint.copy(alpha = 0.5f) else OneVOneTheme.colors.glassBorder),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.defaultMinSize(minHeight = 44.dp)
     ) {
         Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(icon, contentDescription = label, tint = if (enabled) tint else MutedSlate, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = if (enabled) PureWhite else MutedSlate)
+            Icon(icon, contentDescription = label, tint = if (enabled) tint else OneVOneTheme.colors.mutedText, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = if (enabled) OneVOneTheme.colors.textPrimary else OneVOneTheme.colors.mutedText)
         }
     }
 }
@@ -666,7 +666,7 @@ private fun ActionSheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(icon, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(20.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary)
     }
 }
 
@@ -687,13 +687,13 @@ private fun ChatMessageBubble(
     }
     val bubbleColor = when {
         msg.type == MessageType.OFFICIAL_BROADCAST -> AmberGold.copy(alpha = 0.14f)
-        isMine -> ElectricPurple.copy(alpha = 0.28f)
-        else -> ElevatedNavyCard
+        isMine -> ElectricPurple.copy(alpha = 0.24f)
+        else -> OneVOneTheme.colors.cardBg
     }
     val borderColor = when {
         msg.type == MessageType.OFFICIAL_BROADCAST -> AmberGold.copy(alpha = 0.7f)
         isMine -> ElectricPurpleGlow.copy(alpha = 0.55f)
-        else -> GlassBorder
+        else -> OneVOneTheme.colors.glassBorder
     }
 
     Column(
@@ -714,20 +714,20 @@ private fun ChatMessageBubble(
                     Text(msg.senderUsername, style = MaterialTheme.typography.labelSmall, color = if (msg.senderId == OFFICIAL_SUPPORT_USER_ID) AmberGold else ElectricCyan, fontWeight = FontWeight.Bold)
                 }
                 if (msg.replyToPreview.isNotBlank()) {
-                    Surface(color = DeepNavySurface.copy(alpha = 0.7f), shape = RoundedCornerShape(8.dp)) {
-                        Text(msg.replyToPreview, style = MaterialTheme.typography.labelSmall, color = SoftSilver, modifier = Modifier.padding(6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Surface(color = OneVOneTheme.colors.surfaceBg.copy(alpha = 0.7f), shape = RoundedCornerShape(8.dp)) {
+                        Text(msg.replyToPreview, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.textSecondary, modifier = Modifier.padding(6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
                 if (msg.deletedBySender) {
-                    Text(if (isAr) "🚫 تم حذف هذه الرسالة" else "🚫 Message deleted", style = MaterialTheme.typography.bodySmall, color = MutedSlate)
+                    Text(if (isAr) "🚫 تم حذف هذه الرسالة" else "🚫 Message deleted", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                 } else {
                     when (msg.type) {
                         MessageType.EMOJI_STICKER -> {
                             val sticker = ChatCatalog.builtInStickers.firstOrNull { it.code == msg.stickerCode }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(sticker?.emoji ?: "✨", fontSize = 34.sp)
-                                Text(msg.bodyText, style = MaterialTheme.typography.titleSmall, color = PureWhite)
+                                Text(msg.bodyText, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                             }
                         }
                         MessageType.IMAGE -> {
@@ -736,14 +736,14 @@ private fun ChatMessageBubble(
                                     LocalMediaAssetImage(filePath = msg.attachmentPath, contentDescription = "Shared Image", modifier = Modifier.fillMaxSize())
                                 }
                             }
-                            if (msg.bodyText.isNotBlank()) Text(msg.bodyText, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
+                            if (msg.bodyText.isNotBlank()) Text(msg.bodyText, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary)
                         }
                         MessageType.FILE -> {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = ElectricBlue)
                                 Column {
-                                    Text(msg.attachmentName.ifBlank { "Attachment" }, style = MaterialTheme.typography.labelLarge, color = PureWhite)
-                                    Text("${(msg.attachmentSizeBytes / 1024L).coerceAtLeast(1)} KB", style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                                    Text(msg.attachmentName.ifBlank { "Attachment" }, style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.textPrimary)
+                                    Text("${(msg.attachmentSizeBytes / 1024L).coerceAtLeast(1)} KB", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                                 }
                             }
                         }
@@ -752,25 +752,25 @@ private fun ChatMessageBubble(
                                 IconButton(onClick = onToggleVoice, modifier = Modifier.size(40.dp).clip(CircleShape).background(ElectricCyan.copy(alpha = 0.2f))) {
                                     Icon(if (isPlayingVoice) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = "Play Voice", tint = ElectricCyan)
                                 }
-                                Text("🎤 ${msg.voiceDurationSec}s", style = MaterialTheme.typography.labelLarge, color = PureWhite)
+                                Text("🎤 ${msg.voiceDurationSec}s", style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.textPrimary)
                             }
                         }
                         MessageType.PROFILE_SHARE -> {
                             Surface(
                                 onClick = { if (msg.sharedProfileUserId.isNotBlank()) onOpenSharedProfile(msg.sharedProfileUserId) },
-                                color = DeepNavySurface,
+                                color = OneVOneTheme.colors.surfaceBg,
                                 border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.5f)),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Default.Badge, contentDescription = null, tint = EmeraldWin)
-                                    Text(msg.sharedProfileSummary.ifBlank { msg.sharedProfileUserId }, style = MaterialTheme.typography.labelLarge, color = PureWhite)
+                                    Text(msg.sharedProfileSummary.ifBlank { msg.sharedProfileUserId }, style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.textPrimary)
                                 }
                             }
                         }
                         MessageType.CHALLENGE_INVITE, MessageType.ROOM_LINK -> {
                             val gId = msg.gameId ?: GameId.BRAIN_DUEL
-                            Text(msg.bodyText, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
+                            Text(msg.bodyText, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary)
                             StatusBadge("${gId.name} • #${msg.roomCode}", AmberGold)
                             Button(
                                 onClick = { onAcceptChallenge(gId, msg.roomCode) },
@@ -780,7 +780,7 @@ private fun ChatMessageBubble(
                             }
                         }
                         else -> {
-                            Text(msg.bodyText, style = MaterialTheme.typography.bodyMedium, color = PureWhite)
+                            Text(msg.bodyText, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary)
                         }
                     }
                 }
@@ -792,11 +792,11 @@ private fun ChatMessageBubble(
                         grouped.forEach { (emoji, count) ->
                             Surface(
                                 onClick = { onReactionClick(emoji) },
-                                color = DeepNavySurface,
+                                color = OneVOneTheme.colors.surfaceBg,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, GlassBorder)
+                                border = BorderStroke(1.dp, OneVOneTheme.colors.glassBorder)
                             ) {
-                                Text("$emoji $count", style = MaterialTheme.typography.labelSmall, color = PureWhite, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                Text("$emoji $count", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.textPrimary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
                     }
@@ -808,10 +808,10 @@ private fun ChatMessageBubble(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(timeText, style = MaterialTheme.typography.labelSmall, color = MutedSlate)
+                    Text(timeText, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     if (isMine) {
                         val tickIcon = if (msg.deliveryStatus == MessageDeliveryStatus.SENT) Icons.Default.Done else Icons.Default.DoneAll
-                        val tickTint = if (msg.deliveryStatus == MessageDeliveryStatus.READ) ElectricCyan else MutedSlate
+                        val tickTint = if (msg.deliveryStatus == MessageDeliveryStatus.READ) ElectricCyan else OneVOneTheme.colors.mutedText
                         Icon(tickIcon, contentDescription = msg.deliveryStatus.name, tint = tickTint, modifier = Modifier.size(14.dp))
                     }
                 }

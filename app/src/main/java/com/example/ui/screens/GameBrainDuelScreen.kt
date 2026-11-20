@@ -35,6 +35,8 @@ import kotlinx.coroutines.delay
 fun GameBrainDuelScreen(
     state: ClubUiState,
     setup: MatchSetup,
+    onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
+    remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
     onBack: () -> Unit
 ) {
@@ -42,7 +44,12 @@ fun GameBrainDuelScreen(
 
     val s = LocalStrings.current
     val lang = state.language
-    val bot = setup.bot ?: state.aiBots.first()
+    val isOnlinePvp = !setup.matchSessionId.isNullOrBlank()
+    val botDifficulty = setup.bot?.difficulty ?: BotDifficulty.INTERMEDIATE
+    val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+        ?: setup.bot?.let { if (lang == AppLanguage.AR) it.nameAr else it.nameEn }
+        ?: if (isOnlinePvp) (if (lang == AppLanguage.AR) "الخصم" else "Opponent")
+        else (if (lang == AppLanguage.AR) "تدريب فردي" else "Solo Practice")
     val totalRounds = 10
 
     var matchSessionKey by remember { mutableIntStateOf(0) }
@@ -111,8 +118,10 @@ fun GameBrainDuelScreen(
         if (!roundAnswered) {
             // Timed out
             roundAnswered = true
-            val botPoints = computeBotRoundScore(bot.difficulty, q.difficulty)
-            opponentScore += botPoints
+            if (!isOnlinePvp) {
+                opponentScore += computeBotRoundScore(botDifficulty, q.difficulty)
+            }
+            onPublishScore(playerScore, (currentRoundIdx + 1).toLong())
             roundFeedback = if (lang == AppLanguage.AR) "انتهى الوقت!" else "Time's up!"
         }
     }
@@ -131,8 +140,10 @@ fun GameBrainDuelScreen(
             0
         }
         playerScore += earned
-        val botEarned = computeBotRoundScore(bot.difficulty, q.difficulty)
-        opponentScore += botEarned
+        if (!isOnlinePvp) {
+            opponentScore += computeBotRoundScore(botDifficulty, q.difficulty)
+        }
+        onPublishScore(playerScore, (currentRoundIdx + 1).toLong())
 
         roundFeedback = if (earned > 0) {
             if (lang == AppLanguage.AR) "+$earned نقطة!" else "+$earned pts!"
@@ -141,19 +152,23 @@ fun GameBrainDuelScreen(
         }
     }
 
+    val displayedOpponentScore = if (isOnlinePvp && remoteOpponentScore != null) remoteOpponentScore else opponentScore
+
     fun advanceOrFinish() {
         if (currentRoundIdx + 1 < deck.size) {
             currentRoundIdx++
         } else {
-            settledRecord = onSettleMatch(playerScore, opponentScore)
+            settledRecord = onSettleMatch(playerScore, displayedOpponentScore)
         }
     }
+
+    val colors = OneVOneTheme.colors
 
     EsportsScreenBackground {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             SubScreenTopBar(
                 title = if (lang == AppLanguage.AR) "مبارزة العقول القصوى" else "ULTIMATE BRAIN DUEL",
-                subtitle = "${if (setup.mode == GameMode.PRACTICE) s.modePractice else s.modeRanked} • ${if (lang == AppLanguage.AR) bot.nameAr else bot.nameEn}",
+                subtitle = "${if (setup.mode == GameMode.PRACTICE) s.modePractice else s.modeRanked} • $oppName",
                 onBack = onBack
             )
 
@@ -180,31 +195,38 @@ fun GameBrainDuelScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text(state.currentUser?.username ?: "KareemX", style = MaterialTheme.typography.labelLarge, color = ElectricBlue)
-                                Text("$playerScore", style = MaterialTheme.typography.headlineMedium, color = PureWhite)
+                                Text(
+                                    text = state.currentUser?.username?.takeIf { it.isNotBlank() } ?: if (lang == AppLanguage.AR) "اللاعب" else "Player",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.blue
+                                )
+                                Text("$playerScore", style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                StatusBadge("${s.brainRound} ${currentRoundIdx + 1}/$totalRounds", ElectricPurpleGlow)
+                                StatusBadge("${s.brainRound} ${currentRoundIdx + 1}/$totalRounds", colors.purple)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = "${timeLeft}s",
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = if (timeLeft <= 4) CrimsonAlert else AmberGold
+                                    color = if (timeLeft <= 4) colors.alert else colors.gold
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    StatusBadge(s.aiBotBadge, AmberGold)
+                                    StatusBadge(
+                                        text = if (isOnlinePvp) "LIVE 1V1" else (if (lang == AppLanguage.AR) "تدريب" else "SOLO"),
+                                        color = if (isOnlinePvp) colors.win else colors.gold
+                                    )
                                 }
-                                Text("$opponentScore", style = MaterialTheme.typography.headlineMedium, color = PureWhite)
+                                Text("$displayedOpponentScore", style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         LinearProgressIndicator(
                             progress = { (currentRoundIdx + 1f) / totalRounds.toFloat() },
                             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
-                            color = ElectricPurple,
-                            trackColor = SubtleDivider
+                            color = colors.purple,
+                            trackColor = colors.subtleDivider
                         )
                     }
 
@@ -237,15 +259,15 @@ fun GameBrainDuelScreen(
                         Text(
                             text = if (lang == AppLanguage.AR) currentQuestion.promptAr else currentQuestion.promptEn,
                             style = MaterialTheme.typography.titleLarge,
-                            color = PureWhite
+                            color = colors.textPrimary
                         )
 
                         // Visual Hint / Memory Sequence / Vision Matrix
                         if (currentQuestion.category == BrainCategory.MEMORY) {
                             Spacer(Modifier.height(12.dp))
                             Surface(
-                                color = DeepNavySurface,
-                                border = BorderStroke(1.dp, ElectricPurple),
+                                color = colors.surfaceBg,
+                                border = BorderStroke(1.dp, colors.purple),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -256,13 +278,13 @@ fun GameBrainDuelScreen(
                                     Text(
                                         text = if (memoryRevealPhase) s.memorizeSequence else s.recallSequence,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = ElectricCyan
+                                        color = colors.cyan
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
                                         text = if (memoryRevealPhase) currentQuestion.visualHint else "••••  ••••",
                                         style = MaterialTheme.typography.headlineMedium,
-                                        color = if (memoryRevealPhase) AmberGold else MutedSlate,
+                                        color = if (memoryRevealPhase) colors.gold else colors.mutedText,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -270,7 +292,7 @@ fun GameBrainDuelScreen(
                         } else if (currentQuestion.visualHint.isNotBlank()) {
                             Spacer(Modifier.height(12.dp))
                             Surface(
-                                color = DeepNavySurface,
+                                color = colors.surfaceBg,
                                 border = BorderStroke(1.dp, catColor.copy(alpha = 0.6f)),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -278,7 +300,7 @@ fun GameBrainDuelScreen(
                                 Text(
                                     text = currentQuestion.visualHint,
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = PureWhite,
+                                    color = colors.textPrimary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(16.dp)
                                 )
@@ -290,10 +312,11 @@ fun GameBrainDuelScreen(
                         if (currentQuestion.category == BrainCategory.REFLEX) {
                             // Dedicated Reflex Tap Pad
                             val padColor = when {
-                                roundAnswered -> ElevatedNavyCard
+                                roundAnswered -> colors.cardBg
                                 reflexReady -> EmeraldWin
                                 else -> AmberGold.copy(alpha = 0.25f)
                             }
+                            val padContentColor = if (reflexReady && !roundAnswered) PureWhite else colors.textPrimary
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -323,7 +346,7 @@ fun GameBrainDuelScreen(
                                     Icon(
                                         imageVector = if (reflexReady) Icons.Default.TouchApp else Icons.Default.Timer,
                                         contentDescription = null,
-                                        tint = PureWhite,
+                                        tint = padContentColor,
                                         modifier = Modifier.size(34.dp)
                                     )
                                     Spacer(Modifier.height(6.dp))
@@ -335,7 +358,7 @@ fun GameBrainDuelScreen(
                                             else -> s.waitSignal
                                         },
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = PureWhite,
+                                        color = padContentColor,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -346,16 +369,16 @@ fun GameBrainDuelScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 opts.forEachIndexed { idx, optText ->
                                     val borderCol = when {
-                                        !roundAnswered -> GlassBorder
-                                        idx == currentQuestion.correctIndex -> EmeraldWin
-                                        idx == selectedOption -> CrimsonAlert
-                                        else -> SubtleDivider
+                                        !roundAnswered -> colors.glassBorder
+                                        idx == currentQuestion.correctIndex -> colors.win
+                                        idx == selectedOption -> colors.alert
+                                        else -> colors.subtleDivider
                                     }
                                     val bgCol = when {
-                                        !roundAnswered -> DeepNavySurface
-                                        idx == currentQuestion.correctIndex -> EmeraldWin.copy(alpha = 0.18f)
-                                        idx == selectedOption -> CrimsonAlert.copy(alpha = 0.18f)
-                                        else -> DeepNavySurface.copy(alpha = 0.6f)
+                                        !roundAnswered -> colors.surfaceBg
+                                        idx == currentQuestion.correctIndex -> colors.win.copy(alpha = 0.18f)
+                                        idx == selectedOption -> colors.alert.copy(alpha = 0.18f)
+                                        else -> colors.surfaceBg.copy(alpha = 0.6f)
                                     }
                                     Surface(
                                         onClick = { submitAnswer(idx) },
@@ -373,9 +396,9 @@ fun GameBrainDuelScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Text(optText, style = MaterialTheme.typography.titleSmall, color = PureWhite, modifier = Modifier.weight(1f))
+                                            Text(optText, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
                                             if (roundAnswered && idx == currentQuestion.correctIndex) {
-                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldWin)
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = colors.win)
                                             }
                                         }
                                     }
@@ -386,16 +409,16 @@ fun GameBrainDuelScreen(
                         if (roundAnswered) {
                             Spacer(Modifier.height(14.dp))
                             Surface(
-                                color = ElevatedNavyCard,
+                                color = colors.cardBg,
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.4f))
+                                border = BorderStroke(1.dp, colors.blue.copy(alpha = 0.4f))
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                                    Text(roundFeedback, style = MaterialTheme.typography.titleSmall, color = AmberGold)
+                                    Text(roundFeedback, style = MaterialTheme.typography.titleSmall, color = colors.gold)
                                     Text(
                                         text = "${s.explanationLabel} ${if (lang == AppLanguage.AR) currentQuestion.explanationAr else currentQuestion.explanationEn}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = SoftSilver
+                                        color = colors.textSecondary
                                     )
                                 }
                             }

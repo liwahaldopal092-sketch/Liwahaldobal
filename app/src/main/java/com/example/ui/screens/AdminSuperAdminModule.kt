@@ -77,7 +77,7 @@ fun SuperAdminMasterSection(
                         else
                             "Primary owner (${currentOperator.username}) is permanently protected from deletion, suspension, or demotion. All admin passwords use salted PBKDF2 hashing and are never readable.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SoftSilver
+                        color = OneVOneTheme.colors.textSecondary
                     )
                 }
             }
@@ -114,7 +114,7 @@ fun SuperAdminMasterSection(
                 Text(
                     text = if (isAr) "إنشاء مشرف وتعيين صلاحياته" else "Create Admin Operator & Assign Sections",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PureWhite
+                    color = OneVOneTheme.colors.textPrimary
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -153,7 +153,7 @@ fun SuperAdminMasterSection(
                 Text(
                     text = if (isAr) "الدور الإداري (ممنوع إنشاء مدير أعلى آخر):" else "Operator Role (Super Admin creation locked):",
                     style = MaterialTheme.typography.labelMedium,
-                    color = SoftSilver
+                    color = OneVOneTheme.colors.textSecondary
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf(AdminRole.ADMIN, AdminRole.MANAGER).forEach { r ->
@@ -214,7 +214,7 @@ fun SuperAdminMasterSection(
         Text(
             text = if (isAr) "حسابات الإدارة والصلاحيات (${adminOperators.size})" else "Administrator Accounts & Access Control (${adminOperators.size})",
             style = MaterialTheme.typography.titleMedium,
-            color = PureWhite
+            color = OneVOneTheme.colors.textPrimary
         )
 
         adminOperators.forEach { op ->
@@ -235,12 +235,12 @@ fun SuperAdminMasterSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(op.username, color = PureWhite, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(op.username, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             StatusBadge(if (isAr) op.adminRole.titleAr else op.adminRole.titleEn, if (op.isPrimarySuperAdmin) AmberGold else ElectricBlue)
                         }
                         Text(
                             text = op.email.ifBlank { op.phone.ifBlank { op.id } },
-                            color = SoftSilver,
+                            color = OneVOneTheme.colors.textSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
@@ -396,7 +396,7 @@ private fun PermissionToggleGrid(
             ) {
                 Text(
                     text = if (isAr) perm.titleAr else perm.titleEn,
-                    color = if (checked) PureWhite else SoftSilver,
+                    color = if (checked) OneVOneTheme.colors.textPrimary else OneVOneTheme.colors.textSecondary,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -480,7 +480,7 @@ private fun ResetAdminPasswordDialog(
                     else
                         "Previous passwords are never stored or shown in plain text. Enter a new password to immediately replace the salted hash and revoke old sessions.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SoftSilver
+                    color = OneVOneTheme.colors.textSecondary
                 )
                 OutlinedTextField(
                     value = newPw,
@@ -559,7 +559,7 @@ private fun ChangeMasterPasswordDialog(
                     else
                         "Exclusive to Primary Super Admin. Verify your current password to rotate the salted PBKDF2 master hash.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SoftSilver
+                    color = OneVOneTheme.colors.textSecondary
                 )
                 OutlinedTextField(
                     value = currentPw,

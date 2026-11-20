@@ -45,7 +45,7 @@ fun AdminPromosModule(state: ClubUiState, actions: V2ViewModelActions) {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             GlassCard(accentColor = ElectricPurple) {
-                Text("Create Promotional Campaign", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Create Promotional Campaign", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 OutlinedTextField(value = titleEn, onValueChange = { titleEn = it }, label = { Text("Campaign Title (EN)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = titleAr, onValueChange = { titleAr = it }, label = { Text("عنوان الحملة (AR)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = subtitleEn, onValueChange = { subtitleEn = it }, label = { Text("Subtitle / Body") }, modifier = Modifier.fillMaxWidth())
@@ -96,8 +96,8 @@ fun AdminPromosModule(state: ClubUiState, actions: V2ViewModelActions) {
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLanguage.AR) b.titleAr else b.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
-                        Text("${b.placement.name} • P${b.priority} • ${b.startDate} -> ${b.endDate} • ${b.audience}", color = MutedSlate, style = MaterialTheme.typography.bodySmall)
+                        Text(if (lang == AppLanguage.AR) b.titleAr else b.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text("${b.placement.name} • P${b.priority} • ${b.startDate} -> ${b.endDate} • ${b.audience}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.bodySmall)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(checked = b.active, onCheckedChange = { actions.upsertPromo(b.copy(active = it)) })
@@ -124,7 +124,7 @@ fun AdminMediaLibraryModule(state: ClubUiState, actions: V2ViewModelActions) {
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Upload & Manage Visual Media", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                Text("Upload & Manage Visual Media", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 OutlinedTextField(value = titleEn, onValueChange = { titleEn = it }, label = { Text("Media Label") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -156,7 +156,7 @@ fun AdminMediaLibraryModule(state: ClubUiState, actions: V2ViewModelActions) {
                         LocalMediaAssetImage(filePath = asset.filePath, contentDescription = asset.titleEn, modifier = Modifier.fillMaxSize())
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(asset.titleEn, color = PureWhite, style = MaterialTheme.typography.titleSmall)
+                        Text(asset.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
                         StatusBadge("${asset.placement.name} (${asset.targetId})", ElectricBlue)
                     }
                     IconButton(onClick = { actions.deleteMedia(asset.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CrimsonAlert) }
@@ -205,7 +205,7 @@ fun AdminHomepageCmsModule(state: ClubUiState, actions: V2ViewModelActions) {
             ) {
                 item {
                     GlassCard(accentColor = ElectricPurple) {
-                        Text("Add Custom Homepage Section", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                        Text("Add Custom Homepage Section", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                         OutlinedTextField(value = newTitleEn, onValueChange = { newTitleEn = it }, label = { Text("Section Title (EN)") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = newTitleAr, onValueChange = { newTitleAr = it }, label = { Text("عنوان القسم (AR)") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = newSubEn, onValueChange = { newSubEn = it }, label = { Text("Description / Text") }, modifier = Modifier.fillMaxWidth())
@@ -234,15 +234,15 @@ fun AdminHomepageCmsModule(state: ClubUiState, actions: V2ViewModelActions) {
                 }
                 items(state.cmsSections.sortedBy { it.sortOrder }, key = { it.id }) { sec ->
                     var editTitle by remember(sec.id, sec.titleEn) { mutableStateOf(sec.titleEn) }
-                    GlassCard(accentColor = if (sec.visible) ElectricBlue else MutedSlate) {
+                    GlassCard(accentColor = if (sec.visible) ElectricBlue else OneVOneTheme.colors.mutedText) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("${sec.sortOrder}. ${sec.type.titleEn}", color = ElectricCyan, style = MaterialTheme.typography.labelMedium)
-                                Text(sec.titleAr, color = SoftSilver, style = MaterialTheme.typography.bodySmall)
+                                Text(sec.titleAr, color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { actions.moveCmsSection(sec.id, -1) }) { Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = PureWhite) }
-                                IconButton(onClick = { actions.moveCmsSection(sec.id, 1) }) { Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = PureWhite) }
+                                IconButton(onClick = { actions.moveCmsSection(sec.id, -1) }) { Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = OneVOneTheme.colors.textPrimary) }
+                                IconButton(onClick = { actions.moveCmsSection(sec.id, 1) }) { Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = OneVOneTheme.colors.textPrimary) }
                                 Switch(checked = sec.visible, onCheckedChange = { actions.upsertCmsSection(sec.copy(visible = it)) })
                             }
                         }

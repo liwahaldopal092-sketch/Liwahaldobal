@@ -72,9 +72,9 @@ object SeedDataNextGen {
             id = "tank_aim", gameId = GameId.TANK_BATTLE,
             nameAr = "جهاز التوجيه الليزري", nameEn = "Laser Targeting System",
             descAr = "يرفع دقة التصويب واستقرار السبطانة عبر 5 مستويات", descEn = "Enhances targeting accuracy & trajectory reticle across 5 tiers",
-            category = "Targeting Accuracy", pricePoints = 180, requiredLevel = 1, currentLevel = 1, maxLevel = 5,
+            category = "Targeting Accuracy", pricePoints = 180, requiredLevel = 1, currentLevel = 0, maxLevel = 5,
             statLabelAr = "الدقة", statLabelEn = "Accuracy", statBonus = 12, iconKey = "crosshair",
-            owned = true, equipped = true, itemKind = EquipmentKind.TANK_UPGRADE,
+            owned = false, equipped = false, itemKind = EquipmentKind.TANK_UPGRADE,
             accuracyBonus = 10, levelCosts = listOf(180, 240, 340, 460, 620)
         ),
         UpgradeItem(
@@ -173,9 +173,9 @@ object SeedDataNextGen {
             id = "tank_skin_cyber", gameId = GameId.TANK_BATTLE,
             nameAr = "مظهر النيون السيبراني", nameEn = "Neon Cyber Tank Skin",
             descAr = "هيكل أزرق كهربائي مع إضاءة وحواف سماوية", descEn = "Electric blue chassis with cyan thruster & muzzle glow",
-            category = "Skin & FX", pricePoints = 260, requiredLevel = 1, currentLevel = 1, maxLevel = 1,
+            category = "Skin & FX", pricePoints = 260, requiredLevel = 1, currentLevel = 0, maxLevel = 1,
             statLabelAr = "تأثير بصري", statLabelEn = "Visual FX", statBonus = 10, iconKey = "palette",
-            owned = true, equipped = false, isSkin = true, itemKind = EquipmentKind.TANK_SKIN,
+            owned = false, equipped = false, isSkin = true, itemKind = EquipmentKind.TANK_SKIN,
             primaryColorHex = "#06B6D4", secondaryColorHex = "#A855F7"
         ),
         UpgradeItem(
@@ -226,9 +226,9 @@ object SeedDataNextGen {
             id = "rocket_thruster", gameId = GameId.ROCKET_DUEL,
             nameAr = "دافعات الأيون الفرط صوتية", nameEn = "Hypersonic Missile Boosters",
             descAr = "يرفع سرعة الصاروخ ومناورة الانطلاق عبر 5 مستويات", descEn = "Boosts missile speed & flight thrusters across 5 tiers",
-            category = "Missile Speed", pricePoints = 220, requiredLevel = 1, currentLevel = 1, maxLevel = 5,
+            category = "Missile Speed", pricePoints = 220, requiredLevel = 1, currentLevel = 0, maxLevel = 5,
             statLabelAr = "سرعة الصاروخ", statLabelEn = "Missile Speed", statBonus = 14, iconKey = "bolt",
-            owned = true, equipped = true, itemKind = EquipmentKind.MISSILE_UPGRADE,
+            owned = false, equipped = false, itemKind = EquipmentKind.MISSILE_UPGRADE,
             speedBonus = 12, levelCosts = listOf(220, 290, 390, 520, 690)
         ),
         UpgradeItem(

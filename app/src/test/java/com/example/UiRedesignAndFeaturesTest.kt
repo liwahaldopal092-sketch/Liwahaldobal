@@ -35,12 +35,21 @@ class UiRedesignAndFeaturesTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private lateinit var container: AppContainer
+    private lateinit var currentPlayerId: String
+    private lateinit var peerPlayerId: String
+    private lateinit var peerUsername: String
 
     @Before
     fun setup() {
         val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
         container = app.container
-        runBlocking { container.awaitInitialized() }
+        runBlocking {
+            TestFixtures.ensureTestAdmins(container)
+            currentPlayerId = TestFixtures.ensureTestPlayer(container).id
+            val peer = TestFixtures.ensurePeerPlayer(container, id = "peer_zaid", username = "ZaidTest", email = "zaid.peer@example.com")
+            peerPlayerId = peer.id
+            peerUsername = peer.username
+        }
     }
 
     @Test
@@ -77,8 +86,8 @@ class UiRedesignAndFeaturesTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("players_directory_screen").assertIsDisplayed()
 
-        // Open peer profile (demo_1) -> must hide peer wallet balance and allow initiating call
-        composeRule.onNodeWithTag("player_card_demo_1").assertIsDisplayed().performClick()
+        // Open peer profile -> must hide peer wallet balance and allow initiating call
+        composeRule.onNodeWithTag("player_card_$peerPlayerId").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("player_public_profile_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("player_public_profile_list").performScrollToNode(hasTestTag("public_profile_privacy_note"))
@@ -100,9 +109,9 @@ class UiRedesignAndFeaturesTest {
             container.messagingRepository.logCallRecord(
                 CallRecord(
                     id = "call_verify_1",
-                    callerId = "player_current",
-                    receiverId = "demo_1",
-                    peerName = "ZaidX",
+                    callerId = currentPlayerId,
+                    receiverId = peerPlayerId,
+                    peerName = peerUsername,
                     direction = CallDirection.OUTGOING,
                     status = CallStatus.FAILED_NO_SIGNALING,
                     errorMessage = "Missing WebRTC Signaling WSS"

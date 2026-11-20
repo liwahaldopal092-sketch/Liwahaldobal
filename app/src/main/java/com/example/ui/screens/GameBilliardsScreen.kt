@@ -36,6 +36,8 @@ fun GameBilliardsScreen(
     onPurchaseOrEquipUpgrade: (String) -> Unit,
     onUpgradeNextTier: (String) -> Unit = {},
     onToggleEquip: (String) -> Unit = {},
+    onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
+    remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
     onBack: () -> Unit
 ) {
@@ -43,7 +45,11 @@ fun GameBilliardsScreen(
     val s = LocalStrings.current
     val lang = state.language
     val isAr = lang == AppLanguage.AR
-    val bot = setup.bot ?: state.aiBots.firstOrNull { it.preferredGame == GameId.BILLIARDS } ?: state.aiBots.first()
+    val isOnlinePvp = !setup.matchSessionId.isNullOrBlank()
+    val botDifficulty = setup.bot?.difficulty ?: BotDifficulty.INTERMEDIATE
+    val oppName = setup.opponentName?.takeIf { it.isNotBlank() }
+        ?: setup.bot?.let { if (isAr) it.nameAr else it.nameEn }
+        ?: if (isOnlinePvp) (if (isAr) "الخصم" else "Opponent") else (if (isAr) "تدريب فردي" else "Solo Practice")
 
     val equalMode = setup.equalEquipmentMode || (state.games.firstOrNull { it.id == GameId.BILLIARDS }?.equalEquipmentMode == true)
     val cosmetics = remember(state.upgrades, equalMode) {
@@ -68,6 +74,12 @@ fun GameBilliardsScreen(
     var settledRecord by remember(sessionKey) { mutableStateOf<MatchRecord?>(null) }
     var frameCounter by remember(sessionKey) { mutableLongStateOf(0L) }
 
+    LaunchedEffect(world.playerPocketedCount, isOnlinePvp) {
+        if (isOnlinePvp) {
+            onPublishScore(world.playerPocketedCount, world.playerPocketedCount.toLong() + 1L)
+        }
+    }
+
     LaunchedEffect(sessionKey, showShop, settledRecord, cosmetics) {
         if (showShop || settledRecord != null) return@LaunchedEffect
         var lastNs = 0L
@@ -79,7 +91,7 @@ fun GameBilliardsScreen(
                 val next = BilliardsEngine.stepWorld(
                     world = world,
                     dtSec = dt,
-                    difficulty = bot.difficulty,
+                    difficulty = botDifficulty,
                     cosmetics = cosmetics
                 )
                 world = next
@@ -87,6 +99,7 @@ fun GameBilliardsScreen(
                 if (next.matchEnded && settledRecord == null) {
                     val pScore = if (next.playerWon) maxOf(next.playerPocketedCount + 1, next.botPocketedCount + 1) else next.playerPocketedCount
                     val oScore = if (!next.playerWon) maxOf(next.botPocketedCount + 1, next.playerPocketedCount + 1) else next.botPocketedCount
+                    onPublishScore(pScore, 9999L)
                     settledRecord = onSettleMatch(pScore, oScore)
                 }
             }
@@ -171,7 +184,7 @@ fun GameBilliardsScreen(
                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                         Text(
                             text = if (world.isPlayerTurn) (if (isAr) "دورك • $groupLabel" else "YOUR TURN • $groupLabel")
-                            else (if (isAr) "دور ${bot.nameAr}" else "${bot.nameEn} Turn"),
+                            else (if (isAr) "دور $oppName" else "$oppName Turn"),
                             style = MaterialTheme.typography.labelMedium,
                             color = if (world.isPlayerTurn) ElectricCyan else AmberGold,
                             fontWeight = FontWeight.Bold
@@ -195,8 +208,9 @@ fun GameBilliardsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val oppLive = if (isOnlinePvp && remoteOpponentScore != null) remoteOpponentScore else world.botPocketedCount
                     Text(
-                        text = "${world.playerPocketedCount} - ${world.botPocketedCount}",
+                        text = "${world.playerPocketedCount} - $oppLive",
                         style = MaterialTheme.typography.titleSmall,
                         color = PureWhite,
                         fontWeight = FontWeight.Bold

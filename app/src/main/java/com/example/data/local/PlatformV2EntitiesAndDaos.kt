@@ -336,3 +336,31 @@ val ONEVONE_MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+/**
+ * Production launch transition: purge all experimental accounts, bots, fake balances,
+ * simulated stats, and seeded conversations while keeping catalog definitions intact.
+ */
+val ONEVONE_MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val tablesToPurge = listOf(
+            "players", "bot_profiles", "wallet_state", "wallet_transactions", "match_records",
+            "game_stats", "referral_records", "conversations", "chat_messages", "friendships",
+            "blocked_users", "message_reports", "social_notifications", "user_chat_profiles",
+            "user_sessions", "call_history", "luck_attempts", "chance_history", "audit_logs", "security_events"
+        )
+        tablesToPurge.forEach { table ->
+            try {
+                if (table == "players") {
+                    db.execSQL("DELETE FROM `players` WHERE `id` != '${com.example.domain.model.OFFICIAL_SUPPORT_USER_ID}'")
+                } else {
+                    db.execSQL("DELETE FROM `$table`")
+                }
+            } catch (_: Exception) { }
+        }
+        try { db.execSQL("UPDATE `missions` SET `currentProgress` = 0, `claimed` = 0") } catch (_: Exception) { }
+        try { db.execSQL("UPDATE `tournaments` SET `participantNamesCsv` = '', `registeredByCurrentUser` = 0, `bracketMatchesCsv` = '', `status` = 'OPEN'") } catch (_: Exception) { }
+        try { db.execSQL("UPDATE `games` SET `botsEnabled` = 0") } catch (_: Exception) { }
+        try { db.execSQL("UPDATE `upgrades` SET `owned` = 0, `equipped` = 0, `currentLevel` = 0 WHERE `pricePoints` > 0") } catch (_: Exception) { }
+    }
+}
+

@@ -26,6 +26,7 @@ import com.example.ui.components.*
 import com.example.ui.games.*
 import com.example.ui.games3d.Gl3dViewport
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -37,6 +38,8 @@ fun GameColorClashScreen(
     onToggleEquip: (String) -> Unit = {},
     onUpdateControls: (ControlSettings) -> Unit = {},
     onSetGraphicsQuality: (GraphicsQuality) -> Unit = {},
+    onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
+    remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
     onBack: () -> Unit
 ) {
@@ -44,7 +47,8 @@ fun GameColorClashScreen(
     val s = LocalStrings.current
     val lang = state.language
     val isAr = lang == AppLanguage.AR
-    val bot = setup.bot ?: state.aiBots.firstOrNull { it.preferredGame == GameId.COLOR_CLASH } ?: state.aiBots.first()
+    val isOnlinePvp = !setup.matchSessionId.isNullOrBlank()
+    val botDifficulty = setup.bot?.difficulty ?: BotDifficulty.INTERMEDIATE
 
     val equalMode = setup.equalEquipmentMode || (state.games.firstOrNull { it.id == GameId.COLOR_CLASH }?.equalEquipmentMode == true)
     val stats = remember(state.upgrades, equalMode) {
@@ -61,10 +65,19 @@ fun GameColorClashScreen(
     ActionGameOrientationEffect(landscape = false)
 
     var world by remember(sessionKey, stats, equalMode) {
-        mutableStateOf(ColorClashEngine.createInitialWorld(state.upgrades, bot.difficulty, equalMode, stats))
+        mutableStateOf(ColorClashEngine.createInitialWorld(state.upgrades, botDifficulty, equalMode, stats))
     }
     var settledRecord by remember(sessionKey) { mutableStateOf<MatchRecord?>(null) }
     var frameCounter by remember(sessionKey) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(sessionKey, isOnlinePvp) {
+        if (!isOnlinePvp) return@LaunchedEffect
+        var seq = 1L
+        while (isActive && settledRecord == null) {
+            delay(1500)
+            onPublishScore(world.playerBaseHp + world.bluePercent * 3, seq++)
+        }
+    }
 
     LaunchedEffect(sessionKey, showArmory, settledRecord, stats) {
         if (showArmory || settledRecord != null) return@LaunchedEffect
@@ -74,12 +87,13 @@ fun GameColorClashScreen(
                 if (lastNs == 0L) lastNs = nowNs
                 val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.008f, 0.05f)
                 lastNs = nowNs
-                val next = ColorClashEngine.stepWorld(world, dt, bot.difficulty, stats)
+                val next = ColorClashEngine.stepWorld(world, dt, botDifficulty, stats)
                 world = next
                 frameCounter++
                 if (next.matchEnded && settledRecord == null) {
                     val pScore = next.playerBaseHp + next.bluePercent * 3
                     val eScore = next.enemyBaseHp + next.redPercent * 3
+                    onPublishScore(pScore, 9999L)
                     settledRecord = onSettleMatch(pScore, eScore)
                 }
             }
@@ -193,7 +207,8 @@ fun GameColorClashScreen(
                         )
                     }
                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text("RED ${world.redPercent}% • ${world.enemyBaseHp} HP", style = MaterialTheme.typography.labelSmall, color = CrimsonAlert, fontWeight = FontWeight.Bold)
+                        val oppLiveSuffix = if (isOnlinePvp && remoteOpponentScore != null) " • LIVE $remoteOpponentScore" else ""
+                        Text("RED ${world.redPercent}% • ${world.enemyBaseHp} HP$oppLiveSuffix", style = MaterialTheme.typography.labelSmall, color = CrimsonAlert, fontWeight = FontWeight.Bold)
                         LinearProgressIndicator(
                             progress = { world.enemyBaseHp / world.enemyBaseMaxHp.coerceAtLeast(1).toFloat() },
                             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),

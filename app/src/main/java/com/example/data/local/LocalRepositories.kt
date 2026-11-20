@@ -26,44 +26,19 @@ class LocalDatabaseInitializer(
                 if (revokeStaleAdminSessions) {
                     db.sessionDao().revokeAllAdminSessions()
                 }
-                if (db.playerDao().getAllOnce().isEmpty()) {
-                    db.playerDao().insertAll(SeedData.initialPlayers().map { PlayerEntity.fromDomain(it) })
-                    db.botDao().insertAll(SeedData.aiBots.map { BotProfileEntity.fromDomain(it) })
+                if (db.gameCatalogDao().getAllOnce().isEmpty()) {
                     db.gameCatalogDao().insertAll(SeedData.initialGames().map { GameConfigEntity.fromDomain(it) })
                     db.upgradeDao().insertAll(SeedData.initialUpgrades().map { UpgradeEntity.fromDomain(it) })
                     db.brainQuestionDao().insertAll(SeedData.initialBrainQuestions().map { BrainQuestionEntity.fromDomain(it) })
-                    db.walletDao().upsertWallet(SeedData.initialWallet())
-                    db.walletDao().insertAllTx(SeedData.initialTransactions().map { WalletTxEntity.fromDomain(it) })
                     db.walletDao().insertAllPackages(SeedData.initialPackages().map { PointPackageEntity.fromDomain(it) })
-                    db.matchDao().insertAllMatches(SeedData.initialMatches().map { MatchRecordEntity.fromDomain(it) })
                     db.missionDao().insertAll(SeedData.initialMissions().map { MissionEntity.fromDomain(it) })
                     db.tournamentDao().insertAll(SeedData.initialTournaments().map { TournamentEntity.fromDomain(it) })
                     db.adminDao().insertAllPromos(SeedData.initialPromos().map { PromoBannerEntity.fromDomain(it) })
                     db.adminDao().upsertEconomyConfig(EconomyConfigEntity.fromDomain(EconomyConfig()))
-                    // V2 Seed Tables
                     db.referralDao().upsertConfig(ReferralConfigEntity.fromDomain(SeedDataV2.initialReferralConfig()))
-                    SeedDataV2.initialReferralRecords().forEach { db.referralDao().insertRecord(ReferralRecordEntity.fromDomain(it)) }
                     db.cmsDao().insertAllSections(SeedDataV2.initialCmsSections().map { CmsSectionEntity.fromDomain(it) })
                     db.luckDao().insertAllConfigs(SeedDataV2.initialLuckConfigs().map { LuckActivityConfigEntity.fromDomain(it) })
                     db.luckDao().insertAllTiers(SeedDataV2.initialLuckPrizeTiers().map { LuckPrizeTierEntity.fromDomain(it) })
-                    db.adminDao().insertAuditLog(
-                        AuditLogEntity.fromDomain(
-                            AuditLogEntry(
-                                id = "audit_init_v2",
-                                actorName = "System",
-                                actorRole = AdminRole.SUPER_ADMIN,
-                                actionAr = "تهيئة قاعدة بيانات V2 مع الحماية الكاملة واقتصاد الفئات",
-                                actionEn = "Initialized V2 database with RBAC guard, referral & categorized wallet",
-                                targetId = "system",
-                                timestamp = System.currentTimeMillis()
-                            )
-                        )
-                    )
-                } else {
-                    val superAdmin = db.playerDao().getPlayerById("admin_super")
-                    if (superAdmin != null && !superAdmin.isPrimarySuperAdmin) {
-                        db.playerDao().upsert(superAdmin.copy(isPrimarySuperAdmin = true, adminRoleName = AdminRole.SUPER_ADMIN.name))
-                    }
                 }
                 ensureNewV2UpgradeSeedsIfMissing()
                 seedMessagingIfMissing()
@@ -78,12 +53,6 @@ class LocalDatabaseInitializer(
         val missingGames = SeedData.initialGames().filter { it.id.code !in existingGameCodes }
         if (missingGames.isNotEmpty()) {
             db.gameCatalogDao().insertAll(missingGames.map { GameConfigEntity.fromDomain(it) })
-        }
-
-        val existingBotIds = db.botDao().getAllOnce().map { it.id }.toSet()
-        val missingBots = SeedData.aiBots.filter { it.id !in existingBotIds }
-        if (missingBots.isNotEmpty()) {
-            db.botDao().insertAll(missingBots.map { BotProfileEntity.fromDomain(it) })
         }
 
         val existingUpgradeIds = db.upgradeDao().getAllOnce().map { it.id }.toSet()
@@ -111,63 +80,13 @@ class LocalDatabaseInitializer(
                         sectionsJson = DefaultPlatformV2Seed.serializeSections(sections),
                         publishedAt = System.currentTimeMillis(),
                         actorName = "System",
-                        notes = "Default 1V1 CLUB Home Layout"
+                        notes = "Default 1V1 CLUB Production Layout"
                     )
                 )
             )
         }
         if (db.platformV2Dao().getPlatformSettingsOnce() == null) {
             db.platformV2Dao().upsertPlatformSettings(PlatformSettingsEntity.fromDomain(PlatformSettings()))
-        }
-        if (db.gameStatsDao().countAll() == 0) {
-            val currentUserId = db.playerDao().getCurrentUserOnce()?.id ?: "player_current"
-            val initialMatches = SeedData.initialMatches()
-            val aggregated = initialMatches.groupBy { it.gameId }.map { (gameId, matches) ->
-                var wins = 0
-                var losses = 0
-                var draws = 0
-                var high = 0
-                var totalScore = 0L
-                var totalPoints = 0
-                var curStreak = 0
-                var bestStreak = 0
-                var lastTs = 0L
-                matches.sortedBy { it.timestamp }.forEach { m ->
-                    if (m.won) {
-                        wins++
-                        curStreak++
-                        if (curStreak > bestStreak) bestStreak = curStreak
-                    } else if (m.draw) {
-                        draws++
-                        curStreak = 0
-                    } else {
-                        losses++
-                        curStreak = 0
-                    }
-                    if (m.playerScore > high) high = m.playerScore
-                    totalScore += m.playerScore
-                    totalPoints += m.winnerReward
-                    if (m.timestamp > lastTs) lastTs = m.timestamp
-                }
-                GameStatsEntity(
-                    id = GameStatsEntity.keyFor(currentUserId, gameId),
-                    userId = currentUserId,
-                    gameCode = gameId.code,
-                    matchesPlayed = matches.size,
-                    wins = wins,
-                    losses = losses,
-                    draws = draws,
-                    highScore = high,
-                    totalScore = totalScore,
-                    totalPointsEarned = totalPoints,
-                    currentWinStreak = curStreak,
-                    bestWinStreak = bestStreak,
-                    lastPlayedAt = lastTs
-                )
-            }
-            if (aggregated.isNotEmpty()) {
-                db.gameStatsDao().insertAll(aggregated)
-            }
         }
     }
 
@@ -179,184 +98,15 @@ class LocalDatabaseInitializer(
         if (db.playerDao().getPlayerById(OFFICIAL_SUPPORT_USER_ID) == null) {
             db.playerDao().upsert(PlayerEntity.fromDomain(SeedData.officialSupportPlayer()))
         }
-        val players = db.playerDao().getAllOnce().map { it.toDomain() }
-        val existingProfiles = players.mapNotNull { player ->
-            if (db.messagingDao().getChatProfile(player.id) == null) {
-                UserChatProfileEntity.fromDomain(
-                    UserChatProfile(
-                        userId = player.id,
-                        isOnline = player.isCurrentUser || player.id in setOf(OFFICIAL_SUPPORT_USER_ID, "demo_1", "demo_2", "demo_4"),
-                        lastSeenAt = now
-                    )
-                )
-            } else null
-        }
-        if (existingProfiles.isNotEmpty()) {
-            db.messagingDao().insertChatProfiles(existingProfiles)
-        }
-        // Ensure verified official support conversation for all active non-admin players
-        players.filter { !it.isBot && it.adminRole == AdminRole.NONE && it.id != OFFICIAL_SUPPORT_USER_ID }
-            .forEach { player ->
-                val supportConvId = ChatSecurityEngine.supportConversationId(player.id)
-                if (db.messagingDao().getConversationById(supportConvId) == null) {
-                    db.messagingDao().upsertConversation(
-                        ConversationEntity.fromDomain(
-                            Conversation(
-                                id = supportConvId,
-                                type = ConversationType.OFFICIAL_SUPPORT,
-                                participantA = player.id,
-                                participantB = OFFICIAL_SUPPORT_USER_ID,
-                                titleAr = OFFICIAL_SUPPORT_DISPLAY_NAME,
-                                titleEn = OFFICIAL_SUPPORT_DISPLAY_NAME,
-                                lastMessagePreview = "مرحباً بك في 1V1 CLUB SUPPORT الرسمي!",
-                                lastMessageType = MessageType.OFFICIAL_BROADCAST,
-                                lastMessageAt = now - 600_000L,
-                                lastSenderId = OFFICIAL_SUPPORT_USER_ID,
-                                unreadCountForA = 1,
-                                unreadCountForB = 0,
-                                pinnedByA = true,
-                                isOfficialVerified = true
-                            )
-                        )
-                    )
-                    db.messagingDao().upsertMessage(
-                        ChatMessageEntity.fromDomain(
-                            ChatMessage(
-                                id = "msg_sup_welcome_${player.id}",
-                                conversationId = supportConvId,
-                                senderId = OFFICIAL_SUPPORT_USER_ID,
-                                senderUsername = OFFICIAL_SUPPORT_DISPLAY_NAME,
-                                type = MessageType.OFFICIAL_BROADCAST,
-                                bodyText = "مرحباً ${player.username} في قناة 1V1 CLUB SUPPORT الرسمية الموثقة! سنرسل هنا تحديثات البطولات، العروض الخاصة، ورسائل الدعم الفني. | Welcome ${player.username} to verified 1V1 CLUB SUPPORT! Receive official alerts, promos, and direct support here.",
-                                deliveryStatus = MessageDeliveryStatus.DELIVERED,
-                                createdAt = now - 600_000L
-                            )
-                        )
-                    )
-                }
-            }
-
-        // Seed realistic conversations and friendships for default player_current if none exist
-        if (db.messagingDao().getAllConversationsOnce().none { it.typeName == ConversationType.DIRECT.name }) {
-            val linaConvId = ChatSecurityEngine.directConversationId("player_current", "demo_2")
-            db.messagingDao().upsertConversation(
-                ConversationEntity.fromDomain(
-                    Conversation(
-                        id = linaConvId,
-                        type = ConversationType.DIRECT,
-                        participantA = "demo_2",
-                        participantB = "player_current",
-                        lastMessagePreview = "جاهز لجولة قتال الساحة الآن؟ ⚔️",
-                        lastMessageType = MessageType.TEXT,
-                        lastMessageAt = now - 180_000L,
-                        lastSenderId = "demo_2",
-                        unreadCountForA = 0,
-                        unreadCountForB = 1
-                    )
-                )
-            )
-            db.messagingDao().insertMessages(
+        if (db.messagingDao().getChatProfile(OFFICIAL_SUPPORT_USER_ID) == null) {
+            db.messagingDao().insertChatProfiles(
                 listOf(
-                    ChatMessageEntity.fromDomain(
-                        ChatMessage(
-                            id = "msg_seed_1",
-                            conversationId = linaConvId,
-                            senderId = "player_current",
-                            senderUsername = "KareemX",
-                            type = MessageType.TEXT,
-                            bodyText = "أهلاً لينا! أداء رائع في مبارزة العقول اليوم 👏",
-                            deliveryStatus = MessageDeliveryStatus.READ,
-                            createdAt = now - 420_000L
+                    UserChatProfileEntity.fromDomain(
+                        UserChatProfile(
+                            userId = OFFICIAL_SUPPORT_USER_ID,
+                            isOnline = true,
+                            lastSeenAt = now
                         )
-                    ),
-                    ChatMessageEntity.fromDomain(
-                        ChatMessage(
-                            id = "msg_seed_2",
-                            conversationId = linaConvId,
-                            senderId = "demo_2",
-                            senderUsername = "LinaPulse",
-                            type = MessageType.TEXT,
-                            bodyText = "جاهز لجولة قتال الساحة الآن؟ ⚔️",
-                            reactions = mapOf("player_current" to "🔥"),
-                            deliveryStatus = MessageDeliveryStatus.DELIVERED,
-                            createdAt = now - 180_000L
-                        )
-                    )
-                )
-            )
-            val omarConvId = ChatSecurityEngine.directConversationId("player_current", "demo_3")
-            db.messagingDao().upsertConversation(
-                ConversationEntity.fromDomain(
-                    Conversation(
-                        id = omarConvId,
-                        type = ConversationType.DIRECT,
-                        participantA = "demo_3",
-                        participantB = "player_current",
-                        lastMessagePreview = "⚔️ 1v1 Challenge: TANK_BATTLE",
-                        lastMessageType = MessageType.CHALLENGE_INVITE,
-                        lastMessageAt = now - 900_000L,
-                        lastSenderId = "demo_3",
-                        unreadCountForA = 0,
-                        unreadCountForB = 0
-                    )
-                )
-            )
-            db.messagingDao().upsertMessage(
-                ChatMessageEntity.fromDomain(
-                    ChatMessage(
-                        id = "msg_seed_3",
-                        conversationId = omarConvId,
-                        senderId = "demo_3",
-                        senderUsername = "OmarTank",
-                        type = MessageType.CHALLENGE_INVITE,
-                        bodyText = "تحدي دبابات على خريطة الصحراء! انضم الآن",
-                        gameId = GameId.TANK_BATTLE,
-                        roomCode = "TNK-404",
-                        deliveryStatus = MessageDeliveryStatus.READ,
-                        createdAt = now - 900_000L
-                    )
-                )
-            )
-            // Seed friendships (KareemX <-> LinaPulse ACCEPTED, ZaidOrbit -> KareemX PENDING)
-            db.messagingDao().upsertFriendship(
-                FriendshipEntity.fromDomain(
-                    FriendshipRecord("fr_seed_1", "player_current", "demo_2", FriendshipStatus.ACCEPTED, now - 86_400_000L, now - 86_400_000L)
-                )
-            )
-            db.messagingDao().upsertFriendship(
-                FriendshipEntity.fromDomain(
-                    FriendshipRecord("fr_seed_2", "demo_4", "player_current", FriendshipStatus.PENDING, now - 300_000L, now - 300_000L)
-                )
-            )
-            db.messagingDao().insertNotification(
-                SocialNotificationEntity.fromDomain(
-                    SocialNotification(
-                        id = "notif_seed_1",
-                        targetUserId = "player_current",
-                        category = NotificationCategory.FRIEND_REQUEST,
-                        titleAr = "طلب صداقة جديد",
-                        titleEn = "New Friend Request",
-                        bodyAr = "أرسل لك ZaidOrbit طلب صداقة",
-                        bodyEn = "ZaidOrbit sent you a friend request",
-                        referenceId = "fr_seed_2",
-                        isRead = false,
-                        createdAt = now - 300_000L
-                    )
-                )
-            )
-            db.messagingDao().insertNotification(
-                SocialNotificationEntity.fromDomain(
-                    SocialNotification(
-                        id = "notif_seed_2",
-                        targetUserId = "player_current",
-                        category = NotificationCategory.OFFICIAL_ANNOUNCEMENT,
-                        titleAr = OFFICIAL_SUPPORT_DISPLAY_NAME,
-                        titleEn = OFFICIAL_SUPPORT_DISPLAY_NAME,
-                        bodyAr = "انطلق نظام الرسائل المباشرة والأصدقاء الجديد في 1V1 CLUB!",
-                        bodyEn = "Real-Time Messaging & Friends System is now live in 1V1 CLUB!",
-                        referenceId = ChatSecurityEngine.supportConversationId("player_current"),
-                        isRead = false,
-                        createdAt = now - 600_000L
                     )
                 )
             )
@@ -634,7 +384,7 @@ class LocalWalletRepository(
     override val packages: Flow<List<PointPackage>> = db.walletDao().observePackages().map { it.map(PointPackageEntity::toDomain) }
 
     private suspend fun resolveWallet(targetUserId: String?): WalletStateEntity {
-        val uid = targetUserId ?: db.playerDao().getCurrentUserOnce()?.id ?: "player_current"
+        val uid = targetUserId ?: db.playerDao().getCurrentUserOnce()?.id ?: ""
         return db.walletDao().getWalletByUserIdOnce(uid) ?: WalletStateEntity(
             id = uid, userId = uid, currentPoints = 0, availablePoints = 0, reservedPoints = 0,
             totalEarned = 0, totalSpent = 0, platformCommissionPool = 0,
