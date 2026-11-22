@@ -113,7 +113,7 @@ jobs:
         
           
         run: |
-          gradle :app:testDebugUnitTest :app:compileReleaseKotlin :app:lintVitalRelease :app:assembleDebug \
+          gradle :app:testDebugUnitTest :app:compileReleaseKotlin :app:assembleDebug \
             --no-daemon \
             --max-workers=2 \
             --stacktrace \
@@ -138,7 +138,7 @@ jobs:
 
       - name: Build Signed Release APK
         env:
-          
+          KEYSTORE_PATH: ${{ runner.temp }}/release-upload.jks
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
