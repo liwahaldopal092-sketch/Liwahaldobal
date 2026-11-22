@@ -1,3 +1,4 @@
+
 name: Build 1V1 CLUB Release APK
 
 on:
@@ -25,7 +26,7 @@ jobs:
               printf '%s' "$GS_JSON_RAW" > app/google-services.json
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
             else
-              echo "::error::Missing app/google-services.json (often excluded by AI Studio GitHub push). Commit app/google-services.json to the repo OR add GOOGLE_SERVICES_JSON_BASE64 / GOOGLE_SERVICES_JSON in GitHub Actions Secrets."
+              echo "::error::Missing app/google-services.json. Commit the file or configure the Firebase GitHub Actions secret."
               exit 1
             fi
           fi
@@ -33,7 +34,7 @@ jobs:
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
 
       - name: Set up Android SDK 36.1
@@ -55,10 +56,28 @@ jobs:
             "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools" || true
           fi
 
-      - name: Restore debug keystore
+      - name: Restore or generate debug keystore
+        env:
+          DEBUG_STORE_PASSWORD: android
+          DEBUG_KEY_PASSWORD: android
         run: |
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storetype JKS \
+              -storepass "$DEBUG_STORE_PASSWORD" \
+              -alias androiddebugkey \
+              -keypass "$DEBUG_KEY_PASSWORD" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -noprompt
+            echo "Generated standard Android debug keystore."
           fi
 
       - name: Set up Gradle 9.3.1
@@ -79,6 +98,7 @@ jobs:
       - name: Verify persistent release signing secrets
         id: release_signing
         env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
           HAS_STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD != '' }}
           HAS_KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD != '' }}
@@ -87,8 +107,9 @@ jobs:
             echo "::error::Missing persistent release signing secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD). Refusing to generate an incompatible temporary keystore."
             exit 1
           fi
+
           KS="$RUNNER_TEMP/release-upload.jks"
-          printf '%s' "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > "$KS"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KS"
           echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
