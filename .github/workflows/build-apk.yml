@@ -82,7 +82,7 @@ jobs:
 
       - name: Build Signed Release APK
         env:
-          JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true"
+      
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
@@ -110,8 +110,8 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Run unit tests, Release Kotlin compile, and Lint
-        env:
-          JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true"
+        
+          
         run: |
           gradle :app:testDebugUnitTest :app:compileReleaseKotlin :app:lintVitalRelease :app:assembleDebug \
             --no-daemon \
@@ -138,7 +138,7 @@ jobs:
 
       - name: Build Signed Release APK
         env:
-          JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true"
+          
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
