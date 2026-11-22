@@ -12,11 +12,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify Firebase configuration file
+      - name: Verify or restore Firebase configuration file
+        env:
+          GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GS_JSON_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ ! -f app/google-services.json ]; then
-            echo "::error::Missing app/google-services.json. Google Sign-In (default_web_client_id) and Firebase Firestore cannot build without genuine project config."
-            exit 1
+            if [ -n "$GS_JSON_B64" ]; then
+              printf '%s' "$GS_JSON_B64" | base64 -d > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            elif [ -n "$GS_JSON_RAW" ]; then
+              printf '%s' "$GS_JSON_RAW" > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::error::Missing app/google-services.json (often excluded by AI Studio GitHub push). Commit app/google-services.json to the repo OR add GOOGLE_SERVICES_JSON_BASE64 / GOOGLE_SERVICES_JSON in GitHub Actions Secrets."
+              exit 1
+            fi
           fi
 
       - name: Set up JDK 21
