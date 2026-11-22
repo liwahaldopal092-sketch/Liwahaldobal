@@ -1,4 +1,3 @@
-
 name: Build 1V1 CLUB Release APK
 
 on:
@@ -18,15 +17,17 @@ jobs:
           GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           GS_JSON_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          set -euo pipefail
+
           if [ ! -f app/google-services.json ]; then
             if [ -n "$GS_JSON_B64" ]; then
               printf '%s' "$GS_JSON_B64" | base64 -d > app/google-services.json
-              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+              echo "Restored Firebase configuration from Base64 secret."
             elif [ -n "$GS_JSON_RAW" ]; then
               printf '%s' "$GS_JSON_RAW" > app/google-services.json
-              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+              echo "Restored Firebase configuration from raw secret."
             else
-              echo "::error::Missing app/google-services.json. Commit the file or configure the Firebase GitHub Actions secret."
+              echo "::error::Missing Firebase configuration."
               exit 1
             fi
           fi
@@ -39,21 +40,36 @@ jobs:
 
       - name: Set up Android SDK 36.1
         run: |
+          set -euo pipefail
+
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+
           if [ ! -d "$SDK_DIR" ]; then
             SDK_DIR="$HOME/android-sdk"
             mkdir -p "$SDK_DIR"
           fi
+
           sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR" || true
+
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
           mkdir -p "$SDK_DIR/licenses"
+
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_DIR/licenses/android-sdk-license"
+
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
+
           SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+
           if [ -n "$SDKMANAGER" ]; then
             (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools" || true
+
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" \
+              "platforms;android-36" \
+              "platforms;android-36.1" \
+              "build-tools;36.0.0" \
+              "platform-tools" || true
           fi
 
       - name: Restore or generate debug keystore
@@ -61,6 +77,8 @@ jobs:
           DEBUG_STORE_PASSWORD: android
           DEBUG_KEY_PASSWORD: android
         run: |
+          set -euo pipefail
+
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
@@ -77,80 +95,106 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US" \
               -noprompt
+
             echo "Generated standard Android debug keystore."
           fi
 
-      - name: Build Signed Release APK
-        env:
-      
-          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          gradle :app:assembleRelease \
-            --no-daemon \
-            --max-workers=2 \
-            --stacktrace \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
-
-      - name: Verify APK signing certificate
-        run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload 1V1 CLUB Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: 1V1-CLUB-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-
+      # Configure Gradle BEFORE running any Gradle commands.
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
       - name: Run unit tests, Release Kotlin compile, and Lint
-        
-          
         run: |
-          gradle :app:testDebugUnitTest :app:compileReleaseKotlin :app:assembleDebug \
+          set -euo pipefail
+
+          gradle \
+            :app:testDebugUnitTest \
+            :app:compileReleaseKotlin \
+            :app:lintRelease \
+            :app:assembleDebug \
             --no-daemon \
             --max-workers=2 \
             --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
+      # Restore the permanent signing key before Release APK build.
       - name: Verify persistent release signing secrets
         id: release_signing
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
           HAS_STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD != '' }}
           HAS_KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD != '' }}
         run: |
-          if [ "$HAS_KEYSTORE" != "true" ] || [ "$HAS_STORE_PASS" != "true" ] || [ "$HAS_KEY_PASS" != "true" ]; then
-            echo "::error::Missing persistent release signing secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD). Refusing to generate an incompatible temporary keystore."
+          set -euo pipefail
+
+          if [ "$HAS_KEYSTORE" != "true" ] || \
+             [ "$HAS_STORE_PASS" != "true" ] || \
+             [ "$HAS_KEY_PASS" != "true" ]; then
+            echo "::error::Missing persistent release signing secrets."
             exit 1
           fi
 
           KS="$RUNNER_TEMP/release-upload.jks"
+
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KS"
+
+          if [ ! -s "$KS" ]; then
+            echo "::error::Keystore file is empty."
+            exit 1
+          fi
+
+          # Verify the permanent keystore password and expected alias.
+          keytool -list \
+            -keystore "$KS" \
+            -storepass "$STORE_PASSWORD" \
+            -alias upload > /dev/null
+
           echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
 
+          echo "Persistent release keystore verified successfully."
+
+      # This is the ONLY Release APK build.
       - name: Build Signed Release APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release-upload.jks
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+
           gradle :app:assembleRelease \
             --no-daemon \
             --max-workers=2 \
             --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
+
       - name: Verify APK signing certificate
         run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/release/app-release.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "::error::Release APK was not generated."
+            exit 1
+          fi
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
+            -name apksigner -type f | sort -V | tail -n 1)
+
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner was not found."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --print-certs "$APK"
+
+          echo "APK signature verification completed."
+
       - name: Upload 1V1 CLUB Release APK
         uses: actions/upload-artifact@v4
         with:
