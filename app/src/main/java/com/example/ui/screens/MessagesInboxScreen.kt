@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -469,7 +470,7 @@ private fun NewConversationPlayerPickerDialog(
                                     onClick = { onSelectPlayer(player.id) },
                                     modifier = Modifier.size(44.dp).testTag("pick_chat_${player.id}")
                                 ) {
-                                    Icon(Icons.Default.Send, contentDescription = "Message", tint = ElectricCyan)
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Message", tint = ElectricCyan)
                                 }
                             }
                         }

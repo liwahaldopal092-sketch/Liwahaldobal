@@ -163,6 +163,7 @@ fun AdminDashboardScreen(
                 } else {
                     if (!isWide) {
                         LazyRow(
+                            modifier = Modifier.testTag("admin_tabs_row"),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {

@@ -312,16 +312,35 @@ class V2PlatformUpgradeTest {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
 
         // Verify separated Admin Dashboard renders all 20 modules (including SYP Migration & Platform Settings)
-        composeRule.activity.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("1v1club://admin-portal"), composeRule.activity, MainActivity::class.java)
+        val adminPortalIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("1v1club://admin-portal"),
+            composeRule.activity,
+            MainActivity::class.java
         )
+        composeRule.activity.startActivity(adminPortalIntent)
+        val startedAdminIntent = org.robolectric.Shadows.shadowOf(composeRule.activity).nextStartedActivity
+        assertNotNull(startedAdminIntent)
+        assertEquals("1v1club://admin-portal", startedAdminIntent.dataString)
+        composeRule.runOnUiThread {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .callActivityOnNewIntent(composeRule.activity, startedAdminIntent)
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("admin_identifier_input").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_identifier_input").performTextInput("superadmin@1v1club.local")
         composeRule.onNodeWithTag("admin_password_input").performTextInput("1v1@SuperAdmin")
         composeRule.onNodeWithTag("admin_auth_submit_btn").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("admin_dashboard_screen").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_tab_0").assertExists()
+        composeRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_18"))
         composeRule.onNodeWithTag("admin_tab_18").assertExists()
+        composeRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_19"))
         composeRule.onNodeWithTag("admin_tab_19").assertExists()
     }
 }

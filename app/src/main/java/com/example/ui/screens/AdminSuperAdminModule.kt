@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -11,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.domain.model.AccountStatus
 import com.example.domain.model.AdminRole
 import com.example.domain.model.PlayerAccount
@@ -424,7 +427,10 @@ private fun EditAdminPermissionsDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isAr) "صلاحيات ${target.username}" else "Permissions: ${target.username}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf(AdminRole.ADMIN, AdminRole.MANAGER).forEach { r ->
                         FilterChip(
@@ -473,7 +479,10 @@ private fun ResetAdminPasswordDialog(
         },
         title = { Text(if (isAr) "تعيين كلمة مرور جديدة: ${target.username}" else "Set New Password: ${target.username}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = if (isAr)
                         "لا يتم عرض كلمة المرور السابقة أبداً. أدخل كلمة المرور الجديدة وسيتم تشفيرها فوراً وإنهاء الجلسات النشطة لهذا المشرف."
@@ -545,6 +554,8 @@ private fun ChangeMasterPasswordDialog(
             currentPw = ""; newPw = ""; confirmPw = ""
             onDismiss()
         },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 520.dp),
         title = {
             Text(
                 if (isAr) "تغيير كلمة مرور المدير الأعلى ($operatorUsername)"
@@ -552,7 +563,10 @@ private fun ChangeMasterPasswordDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = if (isAr)
                         "حصري لحساب المدير الأعلى الرئيسي. أدخل كلمة المرور الحالية ثم الجديدة وسيتم حفظها مشفرة فقط."

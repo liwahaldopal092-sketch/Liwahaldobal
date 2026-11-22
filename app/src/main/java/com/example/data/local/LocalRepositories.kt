@@ -187,43 +187,53 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
     }
 
     override suspend fun setLanguage(language: AppLanguage) {
-        context.dataStore.edit { it[keyLang] = language.code }
+        withContext(Dispatchers.IO) {
+            context.dataStore.edit { it[keyLang] = language.code }
+        }
     }
 
     override suspend fun updateControlSettings(settings: ControlSettings) {
-        context.dataStore.edit { prefs ->
-            prefs[keyJoySens] = settings.joystickSensitivity.coerceIn(0.5f, 2.0f)
-            prefs[keyAimSens] = settings.aimSensitivity.coerceIn(0.5f, 2.0f)
-            prefs[keyBtnScale] = settings.buttonScale.coerceIn(0.75f, 1.35f)
-            prefs[keyBtnOpacity] = settings.buttonOpacity.coerceIn(0.35f, 1.0f)
-            prefs[keyLeftHanded] = settings.leftHandedLayout
-            prefs[keyVibration] = settings.vibrationEnabled
-            prefs[keyLeftOffX] = settings.leftClusterOffsetX.coerceIn(-48f, 48f)
-            prefs[keyLeftOffY] = settings.leftClusterOffsetY.coerceIn(-48f, 48f)
-            prefs[keyRightOffX] = settings.rightClusterOffsetX.coerceIn(-48f, 48f)
-            prefs[keyRightOffY] = settings.rightClusterOffsetY.coerceIn(-48f, 48f)
+        withContext(Dispatchers.IO) {
+            context.dataStore.edit { prefs ->
+                prefs[keyJoySens] = settings.joystickSensitivity.coerceIn(0.5f, 2.0f)
+                prefs[keyAimSens] = settings.aimSensitivity.coerceIn(0.5f, 2.0f)
+                prefs[keyBtnScale] = settings.buttonScale.coerceIn(0.75f, 1.35f)
+                prefs[keyBtnOpacity] = settings.buttonOpacity.coerceIn(0.35f, 1.0f)
+                prefs[keyLeftHanded] = settings.leftHandedLayout
+                prefs[keyVibration] = settings.vibrationEnabled
+                prefs[keyLeftOffX] = settings.leftClusterOffsetX.coerceIn(-48f, 48f)
+                prefs[keyLeftOffY] = settings.leftClusterOffsetY.coerceIn(-48f, 48f)
+                prefs[keyRightOffX] = settings.rightClusterOffsetX.coerceIn(-48f, 48f)
+                prefs[keyRightOffY] = settings.rightClusterOffsetY.coerceIn(-48f, 48f)
+            }
         }
     }
 
     override suspend fun setGraphicsQuality(quality: GraphicsQuality) {
-        context.dataStore.edit { it[keyGraphics] = quality.name }
-    }
-
-    override suspend fun setDarkThemeEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[keyDarkTheme] = enabled }
-    }
-
-    override suspend fun updateAudioSettings(settings: AudioSettings) {
-        context.dataStore.edit { prefs ->
-            prefs[keyAudioMaster] = settings.masterVolume.coerceIn(0f, 1f)
-            prefs[keyAudioMusic] = settings.musicVolume.coerceIn(0f, 1f)
-            prefs[keyAudioSfx] = settings.sfxVolume.coerceIn(0f, 1f)
-            prefs[keyAudioMute] = settings.muteAll
-            prefs[keyAudioMusicOn] = settings.musicEnabled
+        withContext(Dispatchers.IO) {
+            context.dataStore.edit { it[keyGraphics] = quality.name }
         }
     }
 
-    override suspend fun consumeDailyAttempt(gameId: GameId): Boolean {
+    override suspend fun setDarkThemeEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            context.dataStore.edit { it[keyDarkTheme] = enabled }
+        }
+    }
+
+    override suspend fun updateAudioSettings(settings: AudioSettings) {
+        withContext(Dispatchers.IO) {
+            context.dataStore.edit { prefs ->
+                prefs[keyAudioMaster] = settings.masterVolume.coerceIn(0f, 1f)
+                prefs[keyAudioMusic] = settings.musicVolume.coerceIn(0f, 1f)
+                prefs[keyAudioSfx] = settings.sfxVolume.coerceIn(0f, 1f)
+                prefs[keyAudioMute] = settings.muteAll
+                prefs[keyAudioMusicOn] = settings.musicEnabled
+            }
+        }
+    }
+
+    override suspend fun consumeDailyAttempt(gameId: GameId): Boolean = withContext(Dispatchers.IO) {
         var allowed = false
         context.dataStore.edit { prefs ->
             val key = when (gameId) {
@@ -238,10 +248,10 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
                 allowed = true
             }
         }
-        return allowed
+        allowed
     }
 
-    override suspend fun claimDailyLogin(): Boolean {
+    override suspend fun claimDailyLogin(): Boolean = withContext(Dispatchers.IO) {
         var success = false
         context.dataStore.edit { prefs ->
             val already = prefs[keyDailyLogin] ?: false
@@ -250,7 +260,7 @@ class LocalSettingsRepository(private val context: Context) : SettingsRepository
                 success = true
             }
         }
-        return success
+        success
     }
 }
 

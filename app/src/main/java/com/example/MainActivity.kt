@@ -91,6 +91,8 @@ private data class NavTab(
 )
 
 class MainActivity : ComponentActivity() {
+    private var adminPortalIntentTick by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -109,9 +111,18 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     viewModel = viewModel,
                     openAdminPortalOnLaunch = openAdminPortalOnLaunch,
+                    adminPortalIntentTick = adminPortalIntentTick,
                     isFirebaseAvailable = app.container.isFirebaseAvailable
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isAdminPortalIntent(intent)) {
+            adminPortalIntentTick++
         }
     }
 
@@ -126,6 +137,7 @@ fun OneVOneClubRoot(
     state: ClubUiState,
     viewModel: MainViewModel,
     openAdminPortalOnLaunch: Boolean = false,
+    adminPortalIntentTick: Int = 0,
     isFirebaseAvailable: Boolean = false
 ) {
     val context = LocalContext.current
@@ -258,8 +270,8 @@ fun OneVOneClubRoot(
 
     var matchmakingGame by remember { mutableStateOf<GameCatalogItem?>(null) }
 
-    LaunchedEffect(openAdminPortalOnLaunch) {
-        if (openAdminPortalOnLaunch) {
+    LaunchedEffect(openAdminPortalOnLaunch, adminPortalIntentTick) {
+        if (openAdminPortalOnLaunch || adminPortalIntentTick > 0) {
             pendingAdminRoute = true
         }
     }

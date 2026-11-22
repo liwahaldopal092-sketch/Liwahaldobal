@@ -157,6 +157,9 @@ class UiRedesignAndFeaturesTest {
 
         // Exit Admin Role -> Administration tab IMMEDIATELY disappears
         composeRule.onNodeWithTag("admin_logout_btn").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("nav_tab_admin_dashboard").fetchSemanticsNodes().isEmpty()
+        }
         composeRule.waitForIdle()
         composeRule.onAllNodesWithTag("nav_tab_admin_dashboard").assertCountEquals(0)
         runBlocking {

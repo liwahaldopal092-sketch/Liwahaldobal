@@ -328,7 +328,7 @@ class SuperAdminSecurityTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w412dp-h915dp")
 class SuperAdminUiRobolectricTest {
 
     private fun createAdminPortalIntent(): Intent =
@@ -370,16 +370,17 @@ class SuperAdminUiRobolectricTest {
 
         composeRule.onNodeWithTag("admin_dashboard_screen").assertIsDisplayed()
         // Open Security module (tab 14) and verify exclusive Master Super Admin controls & Change Master Password button
-        composeRule.onNodeWithTag("admin_tab_14").performScrollTo().performClick()
+        composeRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_14"))
+        composeRule.onNodeWithTag("admin_tab_14").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("super_admin_protection_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("toggle_create_admin_btn").assertIsDisplayed()
-        composeRule.onNodeWithTag("change_master_pw_btn").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("super_admin_protection_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("toggle_create_admin_btn").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("change_master_pw_btn").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("change_master_current_pw_input").assertIsDisplayed()
         composeRule.onNodeWithTag("change_master_new_pw_input").assertIsDisplayed()
         composeRule.onNodeWithTag("change_master_confirm_pw_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("confirm_change_master_pw_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_change_master_pw_btn").performScrollTo().assertIsDisplayed()
 
         // Close dialog cleanly by pressing back before logging out
         composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -406,8 +407,10 @@ class SuperAdminUiRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("admin_dashboard_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("admin_tab_11").performScrollTo().assertIsDisplayed() // CMS
-        composeRule.onNodeWithTag("admin_tab_9").performScrollTo().assertIsDisplayed()  // Promos
+        composeRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_11"))
+        composeRule.onNodeWithTag("admin_tab_11").assertIsDisplayed() // CMS
+        composeRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_9"))
+        composeRule.onNodeWithTag("admin_tab_9").assertIsDisplayed()  // Promos
         composeRule.onNodeWithTag("admin_tab_14").assertDoesNotExist()                  // Security blocked
         composeRule.onNodeWithTag("super_admin_protection_banner").assertDoesNotExist()
         composeRule.onNodeWithTag("change_master_pw_btn").assertDoesNotExist()

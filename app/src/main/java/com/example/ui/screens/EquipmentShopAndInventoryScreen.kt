@@ -292,7 +292,7 @@ private fun ArsenalEquipmentCard(
     val meetsLevel = playerLevel >= item.requiredLevel
     val nextCost = item.costForNextLevel()
     val canBuy = !item.owned && item.available && meetsLevel && availablePoints >= item.pricePoints
-    val canTierUp = item.owned && item.available && item.currentLevel < item.maxLevel && nextCost != null && availablePoints >= nextCost
+    val canTierUp = item.owned && item.available && item.currentLevel < item.maxLevel && nextCost > 0 && availablePoints >= nextCost
     val accent = when {
         isSelectedForPreview -> ElectricCyan
         item.equipped -> EmeraldWin
