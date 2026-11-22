@@ -425,10 +425,12 @@ private fun EditAdminPermissionsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 520.dp),
         title = { Text(if (isAr) "صلاحيات ${target.username}" else "Permissions: ${target.username}") },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -477,10 +479,12 @@ private fun ResetAdminPasswordDialog(
             newPw = ""; confirmPw = ""
             onDismiss()
         },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 520.dp),
         title = { Text(if (isAr) "تعيين كلمة مرور جديدة: ${target.username}" else "Set New Password: ${target.username}") },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
@@ -623,10 +627,13 @@ private fun ChangeMasterPasswordDialog(
             ) { Text(if (isAr) "تحديث كلمة المرور" else "Update Password") }
         },
         dismissButton = {
-            TextButton(onClick = {
-                currentPw = ""; newPw = ""; confirmPw = ""
-                onDismiss()
-            }) { Text(if (isAr) "إلغاء" else "Cancel") }
+            TextButton(
+                onClick = {
+                    currentPw = ""; newPw = ""; confirmPw = ""
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("cancel_change_master_pw_btn")
+            ) { Text(if (isAr) "إلغاء" else "Cancel") }
         }
     )
 }

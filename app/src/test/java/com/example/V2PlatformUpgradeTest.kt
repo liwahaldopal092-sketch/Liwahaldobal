@@ -312,20 +312,10 @@ class V2PlatformUpgradeTest {
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, composeRule.activity.requestedOrientation)
 
         // Verify separated Admin Dashboard renders all 20 modules (including SYP Migration & Platform Settings)
-        val adminPortalIntent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("1v1club://admin-portal"),
-            composeRule.activity,
-            MainActivity::class.java
-        )
-        composeRule.activity.startActivity(adminPortalIntent)
-        val startedAdminIntent = org.robolectric.Shadows.shadowOf(composeRule.activity).nextStartedActivity
-        assertNotNull(startedAdminIntent)
-        assertEquals("1v1club://admin-portal", startedAdminIntent.dataString)
-        composeRule.runOnUiThread {
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-                .callActivityOnNewIntent(composeRule.activity, startedAdminIntent)
-        }
+        composeRule.onNodeWithTag("header_settings_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_admin_portal_btn"))
+        composeRule.onNodeWithTag("settings_admin_portal_btn").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("admin_identifier_input").fetchSemanticsNodes().isNotEmpty()
         }
@@ -342,5 +332,9 @@ class V2PlatformUpgradeTest {
         composeRule.onNodeWithTag("admin_tab_18").assertExists()
         composeRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_19"))
         composeRule.onNodeWithTag("admin_tab_19").assertExists()
+        composeRule.onNodeWithTag("admin_logout_btn").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("admin_dashboard_screen").fetchSemanticsNodes().isEmpty()
+        }
     }
 }

@@ -380,10 +380,10 @@ class SuperAdminUiRobolectricTest {
         composeRule.onNodeWithTag("change_master_current_pw_input").assertIsDisplayed()
         composeRule.onNodeWithTag("change_master_new_pw_input").assertIsDisplayed()
         composeRule.onNodeWithTag("change_master_confirm_pw_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("confirm_change_master_pw_btn").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_change_master_pw_btn").assertIsDisplayed()
 
-        // Close dialog cleanly by pressing back before logging out
-        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        // Close dialog cleanly before logging out
+        composeRule.onNodeWithTag("cancel_change_master_pw_btn").performClick()
         composeRule.waitForIdle()
 
         // Log out of Admin Dashboard returns safely to normal player flow without exposing Admin screen
