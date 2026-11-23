@@ -193,6 +193,7 @@ fun ProductionAuthGateScreen(
                             ProductionAuthManager.onGoogleSignInClicked(
                                 context = context,
                                 scope = scope,
+                                language = language,
                                 onAuthSuccess = {
                                     busy = false
                                     onSignedIn()

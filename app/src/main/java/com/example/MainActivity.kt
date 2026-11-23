@@ -143,8 +143,11 @@ fun OneVOneClubRoot(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    val initialFirebaseUser = remember(isFirebaseAvailable) {
+        if (isFirebaseAvailable) ProductionAuthManager.currentUserOrNull() else null
+    }
     val firebaseUser by if (isFirebaseAvailable) {
-        remember { ProductionAuthManager.authStateFlow() }.collectAsStateWithLifecycle(initialValue = null)
+        remember { ProductionAuthManager.authStateFlow() }.collectAsStateWithLifecycle(initialValue = initialFirebaseUser)
     } else {
         remember { mutableStateOf(null) }
     }
