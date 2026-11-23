@@ -444,7 +444,7 @@ fun MatchSettlementCard(
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.matchSummary, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
-    val lang = if (s.navHome == "الرئيسية") AppLanguage.AR else AppLanguage.EN
+                val lang = if (s.navHome == "الرئيسية") AppLanguage.AR else AppLanguage.EN
                 if (record.mode == GameMode.PRACTICE || record.entryFeePerPlayer == 0) {
                     Text(
                         text = "${s.modePractice} • ${SypCurrencyFormatter.formatSyp(0, lang)}",
