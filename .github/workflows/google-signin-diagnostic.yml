@@ -15,7 +15,7 @@ jobs:
 
     env:
       ARTIFACT_NAME: 1V1-CLUB-release-apk
-      SOURCE_REPOSITORY: liwahaldopal092-sketch/Liwahaldopal
+      SOURCE_REPOSITORY: liwahaldopal092-sketch/Liwahaldobal
       SOURCE_RUN_ID: "45164185536"
 
     steps:
