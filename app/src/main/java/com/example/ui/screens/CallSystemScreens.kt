@@ -95,6 +95,8 @@ fun CallScreen(
 
     var rtcEngine by remember { mutableStateOf<WebRtcAudioCallEngine?>(null) }
     val processedIceIds = remember(activeCallId) { mutableSetOf<String>() }
+    var turnRelayCandidateSeen by remember(activeCallId) { mutableStateOf(false) }
+    var iceDisconnectedSince by remember(activeCallId) { mutableStateOf<Long?>(null) }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasMicPermission = granted
@@ -157,22 +159,36 @@ fun CallScreen(
                     when (iceState) {
                         PeerConnection.IceConnectionState.CONNECTED,
                         PeerConnection.IceConnectionState.COMPLETED -> {
+                            iceDisconnectedSince = null
                             callStatus = CallStatus.CONNECTED
                             callError = null
                         }
-                        PeerConnection.IceConnectionState.FAILED -> {
-                            callError = if (isAr) {
-                                "فشل اتصال الصوت عبر الشبكة (قد تتطلب الشبكة خادم TURN)."
+                        PeerConnection.IceConnectionState.DISCONNECTED -> {
+                            if (callStatus == CallStatus.CONNECTED || callStatus == CallStatus.CONNECTING) {
+                                if (iceDisconnectedSince == null) {
+                                    iceDisconnectedSince = System.currentTimeMillis()
+                                }
+                                callStatus = CallStatus.CONNECTING
+                            }
+                        }
+                        PeerConnection.IceConnectionState.FAILED,
+                        PeerConnection.IceConnectionState.CLOSED -> {
+                            iceDisconnectedSince = null
+                            callError = if (CallSignalingConfig.hasTurnRelay()) {
+                                if (isAr) "تعذر استمرار اتصال الصوت عبر الشبكة." else "Peer audio ICE connection failed."
                             } else {
-                                "Peer audio ICE connection failed (strict NAT may require TURN relay)."
+                                if (isAr) {
+                                    "فشل اتصال الصوت عبر الشبكة (قد تتطلب الشبكة إعداد TURN كامل)."
+                                } else {
+                                    "Peer audio ICE connection failed (strict NAT may require complete TURN relay credentials)."
+                                }
                             }
                             callStatus = CallStatus.ENDED
-                        }
-                        PeerConnection.IceConnectionState.DISCONNECTED,
-                        PeerConnection.IceConnectionState.CLOSED -> {
-                            if (callStatus == CallStatus.CONNECTED) {
-                                callStatus = CallStatus.ENDED
+                            if (!loggedOutcome) {
+                                loggedOutcome = true
+                                onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, callError.orEmpty())
                             }
+                            onUpdateCallStatus(activeCallId, "ENDED", "ICE $iceState")
                         }
                         else -> Unit
                     }
@@ -181,6 +197,11 @@ fun CallScreen(
             onError = { err ->
                 mainHandler.post {
                     callError = err
+                }
+            },
+            onRelayCandidateDiscovered = { detected ->
+                if (detected) {
+                    mainHandler.post { turnRelayCandidateSeen = true }
                 }
             }
         )
@@ -245,6 +266,42 @@ fun CallScreen(
     }
     LaunchedEffect(isSpeaker, rtcEngine) {
         rtcEngine?.setSpeakerphone(isSpeaker)
+    }
+
+    // 45s timeout for unanswered outgoing RINGING call
+    LaunchedEffect(activeCallId, direction, callStatus, firestoreSignalingReady) {
+        if (firestoreSignalingReady && direction == CallDirection.OUTGOING && callStatus == CallStatus.RINGING) {
+            delay(45_000L)
+            if (callStatus == CallStatus.RINGING) {
+                callStatus = CallStatus.MISSED
+                if (!loggedOutcome) {
+                    loggedOutcome = true
+                    onLogCallRecord(peerId, peerName, direction, CallStatus.MISSED, "No answer")
+                }
+                onUpdateCallStatus(activeCallId, "MISSED", "No answer timeout")
+                rtcEngine?.dispose()
+                rtcEngine = null
+            }
+        }
+    }
+
+    // 12s recovery grace window after transient ICE DISCONNECTED
+    LaunchedEffect(iceDisconnectedSince, activeCallId) {
+        val since = iceDisconnectedSince ?: return@LaunchedEffect
+        delay(12_000L)
+        if (iceDisconnectedSince == since && callStatus == CallStatus.CONNECTING) {
+            callError = if (isAr) "انقطع اتصال الصوت ولم تعد الشبكة خلال 12 ثانية." else "Audio connection interrupted and could not recover."
+            callStatus = CallStatus.ENDED
+            if (!loggedOutcome) {
+                loggedOutcome = true
+                onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, callError.orEmpty())
+            }
+            if (firestoreSignalingReady) {
+                onUpdateCallStatus(activeCallId, "ENDED", "ICE disconnect timeout")
+            }
+            rtcEngine?.dispose()
+            rtcEngine = null
+        }
     }
 
     // Live call duration timer
@@ -327,12 +384,43 @@ fun CallScreen(
                     }
                 )
 
-                if (firestoreSignalingReady && !CallSignalingConfig.hasTurnRelay()) {
-                    StatusBadge(
-                        text = if (isAr) "WebRTC عبر Firestore + Google STUN" else "WebRTC P2P • Firestore Signaling + STUN",
-                        color = ElectricCyan,
-                        modifier = Modifier.testTag("call_stun_p2p_badge")
-                    )
+                if (firestoreSignalingReady) {
+                    when {
+                        CallSignalingConfig.hasTurnRelay() -> {
+                            StatusBadge(
+                                text = when {
+                                    turnRelayCandidateSeen && isAr -> "WebRTC • مرحّل Metered TURN نشط"
+                                    turnRelayCandidateSeen -> "WebRTC • Metered TURN Relay Active"
+                                    isAr -> "WebRTC عبر Firestore + Metered TURN"
+                                    else -> "WebRTC • Firestore + Metered TURN (UDP/TCP/TLS)"
+                                },
+                                color = if (turnRelayCandidateSeen) EmeraldWin else ElectricCyan,
+                                modifier = Modifier.testTag("call_turn_relay_badge")
+                            )
+                        }
+                        CallSignalingConfig.isTurnPartiallyConfigured() -> {
+                            StatusBadge(
+                                text = if (isAr) {
+                                    "إعدادات TURN غير مكتملة — تحقق من URL والبيانات"
+                                } else {
+                                    "TURN Incomplete • Set URL, Username & Password"
+                                },
+                                color = AmberGold,
+                                modifier = Modifier.testTag("call_stun_p2p_badge")
+                            )
+                        }
+                        else -> {
+                            StatusBadge(
+                                text = if (isAr) {
+                                    "WebRTC P2P عبر Firestore + STUN (TURN غير مهيأ)"
+                                } else {
+                                    "WebRTC P2P • Firestore + STUN (TURN not configured)"
+                                },
+                                color = ElectricCyan,
+                                modifier = Modifier.testTag("call_stun_p2p_badge")
+                            )
+                        }
+                    }
                 }
 
                 if (!callError.isNullOrBlank()) {

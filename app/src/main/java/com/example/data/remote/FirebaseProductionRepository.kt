@@ -144,7 +144,7 @@ class FirebaseProductionRepository(
     fun observeOnlineLeaderboard(): Flow<List<UserPublicProfileDoc>> {
         if (auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
         return db.collection("users_public")
-            .limit(250)
+            .limit(1000)
             .snapshots()
             .map { snap ->
                 snap.toObjects(UserPublicProfileDoc::class.java, ServerTimestampBehavior.ESTIMATE)
@@ -219,8 +219,14 @@ class FirebaseProductionRepository(
             .limit(20)
             .snapshots()
             .map { snap ->
+                val nowMs = System.currentTimeMillis()
                 snap.toObjects(CallSessionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
-                    .filter { it.calleeId == uid && it.status == "RINGING" }
+                    .filter { doc ->
+                        val createdMs = doc.createdAt?.toDate()?.time
+                        doc.calleeId == uid &&
+                            doc.status == "RINGING" &&
+                            (createdMs == null || (nowMs - createdMs) in 0L..120_000L)
+                    }
                     .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
             }
     }

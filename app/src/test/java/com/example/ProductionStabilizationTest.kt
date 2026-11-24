@@ -203,4 +203,40 @@ class ProductionStabilizationTest {
         assertTrue(CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable = true, cloudAuthUid = "firebase_uid_123"))
         assertFalse(CallSignalingConfig.hasTurnRelay())
     }
+
+    @Test
+    fun `metered turn config rejects incomplete credentials and expands UDP TCP TLS fallback endpoints`() {
+        // Default UNCONFIGURED state must report neither active nor partial TURN
+        assertFalse(CallSignalingConfig.hasTurnRelay("UNCONFIGURED", "UNCONFIGURED", "UNCONFIGURED"))
+        assertFalse(CallSignalingConfig.isTurnPartiallyConfigured("UNCONFIGURED", "UNCONFIGURED", "UNCONFIGURED"))
+
+        // URL without credentials must fail completeness check instead of silently pretending TURN is ready
+        assertFalse(CallSignalingConfig.hasTurnRelay("turn:global.relay.metered.ca:80", "", ""))
+        assertTrue(CallSignalingConfig.isTurnPartiallyConfigured("turn:global.relay.metered.ca:80", "", ""))
+
+        // Invalid URL scheme rejected even when credentials exist
+        assertFalse(CallSignalingConfig.hasTurnRelay("https://1v1club.metered.live", "user1", "pass1"))
+        assertTrue(CallSignalingConfig.isTurnPartiallyConfigured("https://1v1club.metered.live", "user1", "pass1"))
+
+        // Multi-URL list + Metered relay expands to UDP, TCP, port 443, and TURNS TLS
+        val rawMulti = "turn:global.relay.metered.ca:80, turn:global.relay.metered.ca:443"
+        assertTrue(CallSignalingConfig.hasTurnRelay(rawMulti, "metered_user", "metered_pass"))
+        assertFalse(CallSignalingConfig.isTurnPartiallyConfigured(rawMulti, "metered_user", "metered_pass"))
+
+        val expanded = CallSignalingConfig.resolvedMeteredTurnUrls("turn:global.relay.metered.ca:80")
+        assertEquals(
+            listOf(
+                "turn:global.relay.metered.ca:80",
+                "turn:global.relay.metered.ca:80?transport=tcp",
+                "turn:global.relay.metered.ca:443",
+                "turns:global.relay.metered.ca:443?transport=tcp"
+            ),
+            expanded
+        )
+
+        val specs = CallSignalingConfig.buildIceServerSpecs("turn:global.relay.metered.ca:80", "u_test", "p_test")
+        assertTrue(specs.any { it.urls.contains("stun:stun.relay.metered.ca:80") && it.username.isEmpty() })
+        assertTrue(specs.any { it.urls.contains("stun:stun.l.google.com:19302") && it.username.isEmpty() })
+        assertTrue(specs.any { it.urls.contains("turns:global.relay.metered.ca:443?transport=tcp") && it.username == "u_test" && it.password == "p_test" })
+    }
 }

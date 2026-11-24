@@ -317,27 +317,114 @@ data class AudioSettings(
     val musicEnabled: Boolean = false
 )
 
+data class IceServerSpec(
+    val urls: List<String>,
+    val username: String = "",
+    val password: String = ""
+)
+
 object CallSignalingConfig {
     // Legacy external WebRTC WSS URL (unused when Firestore WebRTC signaling is active)
     const val SIGNALING_WSS_URL: String = ""
     const val TURN_SERVER_URL: String = ""
+
+    private val meteredFallbackTurnUrls = listOf(
+        "turn:global.relay.metered.ca:80",
+        "turn:global.relay.metered.ca:80?transport=tcp",
+        "turn:global.relay.metered.ca:443",
+        "turns:global.relay.metered.ca:443?transport=tcp"
+    )
+
+    private val defaultStunUrls = listOf(
+        "stun:stun.relay.metered.ca:80",
+        "stun:stun.l.google.com:19302",
+        "stun:stun1.l.google.com:19302"
+    )
 
     private fun sanitizeSecret(raw: String): String {
         val trimmed = raw.trim()
         return if (trimmed.equals("UNCONFIGURED", ignoreCase = true)) "" else trimmed
     }
 
-    fun configuredTurnUrl(): String = sanitizeSecret(com.example.BuildConfig.TURN_SERVER_URL)
-    fun configuredTurnUsername(): String = sanitizeSecret(com.example.BuildConfig.TURN_USERNAME)
-    fun configuredTurnPassword(): String = sanitizeSecret(com.example.BuildConfig.TURN_PASSWORD)
+    fun configuredTurnUrls(rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL): List<String> =
+        rawUrl.split(',', ';', '\n', '\r', ' ', '\t')
+            .map { sanitizeSecret(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
 
-    fun hasTurnRelay(): Boolean = configuredTurnUrl().isNotBlank()
+    fun configuredTurnUrl(rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL): String =
+        configuredTurnUrls(rawUrl).firstOrNull().orEmpty()
+
+    fun configuredTurnUsername(rawUsername: String = com.example.BuildConfig.TURN_USERNAME): String =
+        sanitizeSecret(rawUsername)
+
+    fun configuredTurnPassword(rawPassword: String = com.example.BuildConfig.TURN_PASSWORD): String =
+        sanitizeSecret(rawPassword)
+
+    private fun isValidTurnScheme(url: String): Boolean =
+        url.startsWith("turn:", ignoreCase = true) || url.startsWith("turns:", ignoreCase = true)
+
+    fun hasTurnRelay(
+        rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL,
+        rawUsername: String = com.example.BuildConfig.TURN_USERNAME,
+        rawPassword: String = com.example.BuildConfig.TURN_PASSWORD
+    ): Boolean {
+        val validUrls = configuredTurnUrls(rawUrl).filter(::isValidTurnScheme)
+        return validUrls.isNotEmpty() &&
+            configuredTurnUsername(rawUsername).isNotBlank() &&
+            configuredTurnPassword(rawPassword).isNotBlank()
+    }
+
+    fun isTurnPartiallyConfigured(
+        rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL,
+        rawUsername: String = com.example.BuildConfig.TURN_USERNAME,
+        rawPassword: String = com.example.BuildConfig.TURN_PASSWORD
+    ): Boolean {
+        val hasAnyField = configuredTurnUrls(rawUrl).isNotEmpty() ||
+            configuredTurnUsername(rawUsername).isNotBlank() ||
+            configuredTurnPassword(rawPassword).isNotBlank()
+        return hasAnyField && !hasTurnRelay(rawUrl, rawUsername, rawPassword)
+    }
+
+    fun resolvedMeteredTurnUrls(rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL): List<String> {
+        val explicit = configuredTurnUrls(rawUrl).filter(::isValidTurnScheme)
+        if (explicit.isEmpty()) return emptyList()
+        val usesMeteredRelay = explicit.any { it.contains("global.relay.metered.ca", ignoreCase = true) }
+        return if (usesMeteredRelay) {
+            (explicit + meteredFallbackTurnUrls).distinct()
+        } else {
+            explicit
+        }
+    }
+
+    fun buildIceServerSpecs(
+        rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL,
+        rawUsername: String = com.example.BuildConfig.TURN_USERNAME,
+        rawPassword: String = com.example.BuildConfig.TURN_PASSWORD
+    ): List<IceServerSpec> = buildList {
+        defaultStunUrls.forEach { stunUrl ->
+            add(IceServerSpec(urls = listOf(stunUrl)))
+        }
+        if (hasTurnRelay(rawUrl, rawUsername, rawPassword)) {
+            val user = configuredTurnUsername(rawUsername)
+            val pass = configuredTurnPassword(rawPassword)
+            resolvedMeteredTurnUrls(rawUrl).forEach { turnUrl ->
+                add(
+                    IceServerSpec(
+                        urls = listOf(turnUrl),
+                        username = user,
+                        password = pass
+                    )
+                )
+            }
+        }
+    }
 
     fun isFirestoreSignalingReady(isFirebaseAvailable: Boolean, cloudAuthUid: String?): Boolean =
         isFirebaseAvailable && !cloudAuthUid.isNullOrBlank()
 
     fun isConfigured(): Boolean =
-        SIGNALING_WSS_URL.isNotBlank() && configuredTurnUrl().isNotBlank()
+        SIGNALING_WSS_URL.isNotBlank() && hasTurnRelay()
 }
 
 

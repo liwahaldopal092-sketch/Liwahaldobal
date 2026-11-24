@@ -26,7 +26,8 @@ class WebRtcAudioCallEngine(
     private val onLocalSdpCreated: (type: SessionDescription.Type, sdp: String) -> Unit,
     private val onLocalIceCandidate: (sdpMid: String, sdpMLineIndex: Int, candidate: String) -> Unit,
     private val onConnectionStateChanged: (PeerConnection.IceConnectionState) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onRelayCandidateDiscovered: (Boolean) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -35,6 +36,7 @@ class WebRtcAudioCallEngine(
     private var peerConnection: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
+    private val iceLock = Any()
     private var remoteDescriptionApplied = false
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
     private var previousAudioMode: Int? = null
@@ -48,19 +50,17 @@ class WebRtcAudioCallEngine(
             ensureFactoryInitialized()
             val rtcFactory = factory ?: return
 
-            val iceServers = buildList {
-                add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
-                add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer())
-                val turnUrl = CallSignalingConfig.configuredTurnUrl()
-                if (turnUrl.isNotBlank()) {
-                    val builder = PeerConnection.IceServer.builder(turnUrl)
-                    val user = CallSignalingConfig.configuredTurnUsername()
-                    val pass = CallSignalingConfig.configuredTurnPassword()
-                    if (user.isNotBlank()) builder.setUsername(user)
-                    if (pass.isNotBlank()) builder.setPassword(pass)
-                    add(builder.createIceServer())
-                }
+            val specs = CallSignalingConfig.buildIceServerSpecs()
+            val iceServers = specs.map { spec ->
+                val builder = PeerConnection.IceServer.builder(spec.urls)
+                if (spec.username.isNotBlank()) builder.setUsername(spec.username)
+                if (spec.password.isNotBlank()) builder.setPassword(spec.password)
+                builder.createIceServer()
             }
+            Log.i(
+                TAG,
+                "Starting WebRTC PeerConnection with ${iceServers.size} ICE entries (turnRelay=${CallSignalingConfig.hasTurnRelay()}, turnIncomplete=${CallSignalingConfig.isTurnPartiallyConfigured()})"
+            )
 
             val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -80,6 +80,9 @@ class WebRtcAudioCallEngine(
                 override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState?) = Unit
                 override fun onIceCandidate(candidate: IceCandidate?) {
                     if (candidate != null && !disposed) {
+                        if (candidate.sdp.contains("typ relay", ignoreCase = true)) {
+                            onRelayCandidateDiscovered(true)
+                        }
                         onLocalIceCandidate(
                             candidate.sdpMid ?: "audio",
                             candidate.sdpMLineIndex,
@@ -149,12 +152,13 @@ class WebRtcAudioCallEngine(
 
     fun applyRemoteOfferAndCreateAnswer(offerSdp: String) {
         val pc = peerConnection ?: return
-        if (remoteDescriptionApplied || disposed || offerSdp.isBlank()) return
+        synchronized(iceLock) {
+            if (remoteDescriptionApplied || disposed || offerSdp.isBlank()) return
+        }
         val remoteOffer = SessionDescription(SessionDescription.Type.OFFER, offerSdp)
         pc.setRemoteDescription(object : SimpleSdpObserver("setRemoteOffer") {
             override fun onSetSuccess() {
                 if (disposed) return
-                remoteDescriptionApplied = true
                 flushPendingIce()
                 val answerConstraints = MediaConstraints().apply {
                     mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
@@ -186,12 +190,13 @@ class WebRtcAudioCallEngine(
 
     fun applyRemoteAnswer(answerSdp: String) {
         val pc = peerConnection ?: return
-        if (remoteDescriptionApplied || disposed || answerSdp.isBlank()) return
+        synchronized(iceLock) {
+            if (remoteDescriptionApplied || disposed || answerSdp.isBlank()) return
+        }
         val remoteAnswer = SessionDescription(SessionDescription.Type.ANSWER, answerSdp)
         pc.setRemoteDescription(object : SimpleSdpObserver("setRemoteAnswer") {
             override fun onSetSuccess() {
                 if (disposed) return
-                remoteDescriptionApplied = true
                 flushPendingIce()
             }
 
@@ -204,19 +209,29 @@ class WebRtcAudioCallEngine(
     fun addRemoteIceCandidate(doc: IceCandidateDoc) {
         if (disposed || doc.candidate.isBlank()) return
         val ice = IceCandidate(doc.sdpMid.ifBlank { "audio" }, doc.sdpMLineIndex.toInt(), doc.candidate)
-        val pc = peerConnection
-        if (pc != null && remoteDescriptionApplied) {
-            pc.addIceCandidate(ice)
-        } else {
-            pendingRemoteIce.add(ice)
+        val pc = synchronized(iceLock) {
+            val currentPc = peerConnection
+            if (currentPc != null && remoteDescriptionApplied) {
+                currentPc
+            } else {
+                pendingRemoteIce.add(ice)
+                null
+            }
         }
+        pc?.addIceCandidate(ice)
     }
 
     private fun flushPendingIce() {
-        val pc = peerConnection ?: return
-        if (pendingRemoteIce.isEmpty()) return
-        pendingRemoteIce.forEach { pc.addIceCandidate(it) }
-        pendingRemoteIce.clear()
+        val toFlush: List<IceCandidate>
+        val pc: PeerConnection?
+        synchronized(iceLock) {
+            remoteDescriptionApplied = true
+            pc = peerConnection
+            if (pc == null || pendingRemoteIce.isEmpty()) return
+            toFlush = pendingRemoteIce.toList()
+            pendingRemoteIce.clear()
+        }
+        toFlush.forEach { pc?.addIceCandidate(it) }
     }
 
     fun setMuted(muted: Boolean) {
@@ -252,11 +267,14 @@ class WebRtcAudioCallEngine(
         } catch (_: Throwable) {
         }
         restoreAudioRouting()
+        synchronized(iceLock) {
+            remoteDescriptionApplied = false
+            pendingRemoteIce.clear()
+        }
         localAudioTrack = null
         audioSource = null
         peerConnection = null
         factory = null
-        pendingRemoteIce.clear()
     }
 
     private fun ensureFactoryInitialized() {

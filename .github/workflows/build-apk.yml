@@ -14,35 +14,97 @@ jobs:
 
       - name: Verify or restore Firebase configuration file
         env:
-          GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           GS_JSON_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           set -euo pipefail
+          set +x
 
-          if [ ! -f app/google-services.json ]; then
-            if [ -n "$GS_JSON_B64" ]; then
-              printf '%s' "$GS_JSON_B64" | tr -d '[:space:]' | base64 -d > app/google-services.json
-              echo "Restored Firebase configuration from Base64 secret."
-            elif [ -n "$GS_JSON_RAW" ]; then
+          if [ ! -s app/google-services.json ]; then
+            if [ -n "$(printf '%s' "$GS_JSON_RAW" | tr -d '[:space:]')" ]; then
               printf '%s' "$GS_JSON_RAW" > app/google-services.json
-              echo "Restored Firebase configuration from raw secret."
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON."
+            elif [ -n "$(printf '%s' "$GS_JSON_B64" | tr -d '[:space:]')" ]; then
+              printf '%s' "$GS_JSON_B64" | tr -d '[:space:]' | base64 -d > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64."
             else
-              echo "::error::Missing Firebase configuration (app/google-services.json is excluded on push). In GitHub -> Settings -> Secrets and variables -> Actions, add either GOOGLE_SERVICES_JSON (raw contents of app/google-services.json) or GOOGLE_SERVICES_JSON_BASE64 (base64 -w 0 app/google-services.json)."
+              echo "::error::Missing Firebase configuration: app/google-services.json was not found or is empty. Set GitHub Actions secret GOOGLE_SERVICES_JSON (raw JSON) or GOOGLE_SERVICES_JSON_BASE64 (base64 -w 0 app/google-services.json)."
               exit 1
             fi
+          else
+            echo "Using existing non-empty app/google-services.json from repository."
           fi
 
           python3 -c '
-          import json, sys
-          with open("app/google-services.json", "r", encoding="utf-8") as f:
-              data = json.load(f)
-          project_id = data.get("project_info", {}).get("project_id")
-          clients = data.get("client", [])
-          pkgs = [c.get("client_info", {}).get("android_client_info", {}).get("package_name") for c in clients]
-          if project_id != "gen-lang-client-0599204369" or "com.aistudio.onevoneclub.xkr7mv" not in pkgs:
-              print("::error::Invalid app/google-services.json: expected project_id=gen-lang-client-0599204369 and package_name=com.aistudio.onevoneclub.xkr7mv", file=sys.stderr)
+          import json, os, sys
+          path = "app/google-services.json"
+          if not os.path.isfile(path) or os.path.getsize(path) == 0:
+              print("::error::app/google-services.json is missing or empty.", file=sys.stderr)
               sys.exit(1)
-          print(f"Verified app/google-services.json (project={project_id}).")
+          try:
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          except Exception as exc:
+              print(f"::error::app/google-services.json is not valid JSON ({exc.__class__.__name__}).", file=sys.stderr)
+              sys.exit(1)
+
+          pinfo = data.get("project_info") or {}
+          project_id = pinfo.get("project_id")
+          project_number = str(pinfo.get("project_number") or "")
+          clients = data.get("client") or []
+          matched_client = None
+          for c in clients:
+              cinfo = c.get("client_info") or {}
+              pkg = (cinfo.get("android_client_info") or {}).get("package_name")
+              if pkg == "com.aistudio.onevoneclub.xkr7mv":
+                  matched_client = c
+                  break
+
+          if project_id != "gen-lang-client-0599204369" or project_number != "483534031213" or matched_client is None:
+              print("::error::Invalid app/google-services.json: expected project_id=gen-lang-client-0599204369, project_number=483534031213, package_name=com.aistudio.onevoneclub.xkr7mv", file=sys.stderr)
+              sys.exit(1)
+
+          app_id = (matched_client.get("client_info") or {}).get("mobilesdk_app_id")
+          oauth_clients = matched_client.get("oauth_client") or []
+          if app_id != "1:483534031213:android:c97e6eb762fd0acf4fb264" or len(oauth_clients) == 0:
+              print("::error::Invalid app/google-services.json: missing expected mobilesdk_app_id or oauth_client entries.", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Verified app/google-services.json (project_id={project_id}, package=com.aistudio.onevoneclub.xkr7mv, oauth_clients={len(oauth_clients)}).")
+          '
+
+      - name: Configure optional Metered TURN secrets
+        env:
+          TURN_SERVER_URL: ${{ secrets.TURN_SERVER_URL }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_PASSWORD: ${{ secrets.TURN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          python3 -c '
+          import os
+          def clean(k):
+              v = (os.environ.get(k) or "").strip()
+              return "" if v.upper() == "UNCONFIGURED" else v
+
+          url = clean("TURN_SERVER_URL")
+          user = clean("TURN_USERNAME")
+          pwd = clean("TURN_PASSWORD")
+
+          def esc(v):
+              return v.replace("\\", "\\\\").replace("\r", "").replace("\n", "\\n")
+
+          if url and user and pwd:
+              with open(".env", "w", encoding="utf-8") as f:
+                  f.write(f"TURN_SERVER_URL={esc(url)}\n")
+                  f.write(f"TURN_USERNAME={esc(user)}\n")
+                  f.write(f"TURN_PASSWORD={esc(pwd)}\n")
+              print("Metered TURN secrets detected; wrote BuildConfig .env properties (values hidden).")
+          elif url or user or pwd:
+              print("::warning::Partial TURN secrets found in GitHub Actions; all of TURN_SERVER_URL, TURN_USERNAME, TURN_PASSWORD must be set. Falling back to STUN-only.", flush=True)
+          else:
+              print("No TURN secrets configured in GitHub Actions; building with STUN fallback.")
           '
 
       - name: Set up JDK 21
