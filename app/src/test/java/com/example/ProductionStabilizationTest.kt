@@ -1,0 +1,206 @@
+package com.example
+
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.WalletStateEntity
+import com.example.data.remote.PlayerWalletDoc
+import com.example.data.remote.UserPublicProfileDoc
+import com.example.domain.model.*
+import com.example.domain.repository.SendMessageRequest
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Date
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ProductionStabilizationTest {
+
+    private lateinit var app: OneVOneApplication
+    private lateinit var container: AppContainer
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        container = app.container
+        runBlocking {
+            TestFixtures.ensureTestAdmins(container)
+        }
+    }
+
+    @Test
+    fun `fourth and fifth registered human players remain visible in directory, leaderboard, and search without cap`() = runBlocking {
+        val accounts = (1..5).map { idx ->
+            container.authRepository.registerPlayerAccount(
+                username = "ArenaStar$idx",
+                email = "arenastar$idx@1v1club.local",
+                phone = "",
+                password = "Password123!",
+                referralCodeInput = null
+            ).getOrThrow().account
+        }
+
+        val leaderboard = container.rankingRepository.leaderboard.first()
+            .filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID && it.adminRole == AdminRole.NONE }
+        val directory = container.userRepository.allPlayers.first()
+            .filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID && it.adminRole == AdminRole.NONE }
+        val searchResults = container.messagingRepository.searchPlayers("", accounts.first().id)
+
+        accounts.forEach { player ->
+            assertTrue("Leaderboard missing ${player.username}", leaderboard.any { it.id == player.id })
+            assertTrue("Directory missing ${player.username}", directory.any { it.id == player.id })
+        }
+        // Account #1 should discover accounts #2, #3, #4, #5 cleanly without pagination drop
+        accounts.drop(1).forEach { peer ->
+            assertTrue("Player search missing ${peer.username}", searchResults.any { it.id == peer.id })
+        }
+    }
+
+    @Test
+    fun `wallet normalization preserves 2500 SYP legacy or split balances and prevents false insufficient balance`() = runBlocking {
+        // 1. Remote Firestore PlayerWalletDoc where currentPoints=2500 but availablePoints=0 (pre-migration legacy doc)
+        val remoteLegacy = PlayerWalletDoc(
+            id = "uid_legacy_2500",
+            userId = "uid_legacy_2500",
+            currentPoints = 2500L,
+            availablePoints = 0L,
+            reservedPoints = 0L
+        )
+        assertEquals(2500L, remoteLegacy.effectiveAvailablePoints())
+        assertEquals(2500L, remoteLegacy.normalized().availablePoints)
+        assertEquals(2500L, remoteLegacy.normalized().currentPoints)
+
+        // 2. When reservedPoints > 0 (active escrow), availablePoints stays exact rather than inflating
+        val escrowed = PlayerWalletDoc(
+            id = "uid_escrow",
+            userId = "uid_escrow",
+            currentPoints = 2500L,
+            availablePoints = 0L,
+            reservedPoints = 2500L
+        )
+        assertEquals(0L, escrowed.effectiveAvailablePoints())
+
+        // 3. Room WalletStateEntity normalization matches identically
+        val roomEntity = WalletStateEntity(
+            id = "uid_room_2500",
+            userId = "uid_room_2500",
+            currentPoints = 2500,
+            availablePoints = 0,
+            reservedPoints = 0,
+            totalEarned = 2500,
+            totalSpent = 0,
+            platformCommissionPool = 0
+        )
+        val snapshot = roomEntity.toDomain()
+        assertEquals(2500, snapshot.availablePoints)
+        assertEquals(2500, snapshot.currentPoints)
+
+        // 4. Registered player credited 2500 SYP via admin adjustment updates both current and available cleanly
+        val player = container.authRepository.registerPlayerAccount(
+            username = "WalletHero",
+            email = "wallet.hero@1v1club.local",
+            phone = "",
+            password = "Password123!",
+            referralCodeInput = null
+        ).getOrThrow().account
+
+        val beforeBalance = container.database.walletDao().getWalletByUserIdOnce(player.id)?.toDomain()?.currentPoints ?: 0
+        val adminSession = container.authRepository.authenticateAdminPortal("superadmin@1v1club.local", "1v1@SuperAdmin", AdminRole.SUPER_ADMIN).getOrThrow()
+        container.walletRepository.adminAdjustBalance(
+            adminToken = adminSession.token,
+            playerId = player.id,
+            category = PointCategory.PURCHASED,
+            delta = 2500,
+            reasonAr = "شحن تجريبي 2500",
+            reasonEn = "Credit 2500 SYP"
+        ).getOrThrow()
+
+        val persistedWallet = container.database.walletDao().getWalletByUserIdOnce(player.id)
+        assertNotNull(persistedWallet)
+        assertEquals(beforeBalance + 2500, persistedWallet!!.toDomain().currentPoints)
+        assertEquals(beforeBalance + 2500, persistedWallet.toDomain().availablePoints)
+    }
+
+    @Test
+    fun `two accounts exchange direct messages and challenge invites with read state and Room persistence`() = runBlocking {
+        val p1 = container.authRepository.registerPlayerAccount(
+            username = "MsgSenderOne",
+            email = "msgsend1@1v1club.local",
+            phone = "",
+            password = "Password123!",
+            referralCodeInput = null
+        ).getOrThrow().account
+        val p2 = container.authRepository.registerPlayerAccount(
+            username = "MsgReceiverTwo",
+            email = "msgrecv2@1v1club.local",
+            phone = "",
+            password = "Password123!",
+            referralCodeInput = null
+        ).getOrThrow().account
+
+        val conv = container.messagingRepository.getOrCreateDirectConversation(p1.id, p2.id).getOrThrow()
+        assertEquals(ConversationType.DIRECT, conv.type)
+
+        val textMsg = container.messagingRepository.sendMessage(
+            SendMessageRequest(conv.id, p1.id, MessageType.TEXT, bodyText = "Ready for Ranked Brain Duel?")
+        ).getOrThrow()
+        val inviteMsg = container.messagingRepository.sendMessage(
+            SendMessageRequest(conv.id, p1.id, MessageType.CHALLENGE_INVITE, bodyText = "Join room", gameId = GameId.BRAIN_DUEL, roomCode = "BRN-771")
+        ).getOrThrow()
+
+        container.messagingRepository.markConversationRead(conv.id, p2.id)
+        container.messagingRepository.toggleReaction(textMsg.id, p2.id, "🏆").getOrThrow()
+
+        val msgs = container.messagingRepository.observeMessages(conv.id).first()
+        assertEquals(2, msgs.size)
+        val reloadedText = msgs.first { it.id == textMsg.id }
+        val reloadedInvite = msgs.first { it.id == inviteMsg.id }
+        assertEquals(MessageDeliveryStatus.READ, reloadedText.deliveryStatus)
+        assertEquals("🏆", reloadedText.reactions[p2.id])
+        assertEquals("BRN-771", reloadedInvite.roomCode)
+        assertEquals(GameId.BRAIN_DUEL, reloadedInvite.gameId)
+    }
+
+    @Test
+    fun `presence heartbeat expires stale connections after 75 seconds while honoring explicit offline`() {
+        val now = 1_750_000_000_000L
+        val freshOnline = UserPublicProfileDoc(
+            id = "u_fresh",
+            userId = "u_fresh",
+            online = true,
+            lastSeenAt = Timestamp(Date(now - 25_000L))
+        )
+        assertTrue(freshOnline.isEffectivelyOnline(now))
+
+        val staleOnline = UserPublicProfileDoc(
+            id = "u_stale",
+            userId = "u_stale",
+            online = true,
+            lastSeenAt = Timestamp(Date(now - UserPublicProfileDoc.PRESENCE_STALE_TIMEOUT_MS - 1_000L))
+        )
+        assertFalse(staleOnline.isEffectivelyOnline(now))
+
+        val explicitOffline = UserPublicProfileDoc(
+            id = "u_offline",
+            userId = "u_offline",
+            online = false,
+            lastSeenAt = Timestamp(Date(now - 2_000L))
+        )
+        assertFalse(explicitOffline.isEffectivelyOnline(now))
+    }
+
+    @Test
+    fun `webrtc signaling config keeps legacy external WSS flag off while enabling Firestore signaling when authenticated`() {
+        // Preserves Robolectric UiRedesignAndFeaturesTest expectation when Firebase is inactive
+        assertFalse(CallSignalingConfig.isConfigured())
+        assertFalse(CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable = false, cloudAuthUid = null))
+        assertFalse(CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable = true, cloudAuthUid = ""))
+        assertTrue(CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable = true, cloudAuthUid = "firebase_uid_123"))
+        assertFalse(CallSignalingConfig.hasTurnRelay())
+    }
+}

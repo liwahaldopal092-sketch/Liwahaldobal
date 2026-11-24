@@ -7,6 +7,7 @@ import com.example.domain.repository.SendMessageRequest
 import com.example.i18n.AppLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 class ChatViewModelActions(
@@ -19,6 +20,17 @@ class ChatViewModelActions(
     private fun uid(): String = stateProvider().currentUser?.id.orEmpty()
     private fun adminToken(): String = stateProvider().activeAdminSession?.token.orEmpty()
     private fun isAr(): Boolean = stateProvider().language == AppLanguage.AR
+
+    private suspend fun resolveCloudPeerUid(conversationId: String, myUid: String): String? {
+        if (!container.isFirebaseAvailable || stateProvider().cloudAuthUid.isNullOrBlank()) return null
+        if (conversationId.isBlank() || conversationId.startsWith("conv_support_")) return null
+        val conv = container.database.messagingDao().getConversationById(conversationId)?.toDomain()
+            ?: stateProvider().conversations.firstOrNull { it.id == conversationId }
+            ?: return null
+        val peer = conv.otherParticipantId(myUid)
+        if (peer.isBlank() || peer == OFFICIAL_SUPPORT_USER_ID || peer == myUid) return null
+        return peer
+    }
 
     private fun feedback(res: Result<*>, okAr: String? = null, okEn: String? = null) {
         res.onSuccess {
@@ -40,7 +52,12 @@ class ChatViewModelActions(
         if (me.isBlank()) return
         scope.launch {
             repo.getOrCreateDirectConversation(me, targetUserId)
-                .onSuccess { onOpened(it.id) }
+                .onSuccess { conv ->
+                    if (container.isFirebaseAvailable && !stateProvider().cloudAuthUid.isNullOrBlank() && targetUserId != OFFICIAL_SUPPORT_USER_ID) {
+                        container.productionRepository.getOrCreateCloudDirectChat(targetUserId)
+                    }
+                    onOpened(conv.id)
+                }
                 .onFailure { statusBanner.value = it.message }
         }
     }
@@ -68,6 +85,13 @@ class ChatViewModelActions(
                     replyToMessageId = replyToId
                 )
             )
+            res.getOrNull()?.let { msg ->
+                val peer = resolveCloudPeerUid(conversationId, me)
+                if (peer != null) {
+                    container.productionRepository.sendCloudDirectMessage(conversationId, peer, msg)
+                        .onFailure { statusBanner.value = it.localizedMessage }
+                }
+            }
             feedback(res)
         }
     }
@@ -86,6 +110,12 @@ class ChatViewModelActions(
                     replyToMessageId = replyToId
                 )
             )
+            res.getOrNull()?.let { msg ->
+                val peer = resolveCloudPeerUid(conversationId, me)
+                if (peer != null) {
+                    container.productionRepository.sendCloudDirectMessage(conversationId, peer, msg)
+                }
+            }
             feedback(res)
         }
     }
@@ -116,6 +146,12 @@ class ChatViewModelActions(
                     replyToMessageId = replyToId
                 )
             )
+            res.getOrNull()?.let { msg ->
+                val peer = resolveCloudPeerUid(conversationId, me)
+                if (peer != null) {
+                    container.productionRepository.sendCloudDirectMessage(conversationId, peer, msg)
+                }
+            }
             feedback(res)
         }
     }
@@ -133,6 +169,12 @@ class ChatViewModelActions(
                     sharedProfileUserId = profileUserId
                 )
             )
+            res.getOrNull()?.let { msg ->
+                val peer = resolveCloudPeerUid(conversationId, me)
+                if (peer != null) {
+                    container.productionRepository.sendCloudDirectMessage(conversationId, peer, msg)
+                }
+            }
             feedback(res)
         }
     }
@@ -154,6 +196,12 @@ class ChatViewModelActions(
                     roomCode = roomCode
                 )
             )
+            res.getOrNull()?.let { msg ->
+                val peer = resolveCloudPeerUid(conversationId, me)
+                if (peer != null) {
+                    container.productionRepository.sendCloudDirectMessage(conversationId, peer, msg)
+                }
+            }
             feedback(res, "تم إرسال تحدي 1v1", "1v1 Challenge sent!")
             if (res.isSuccess) com.example.ui.audio.ClubAudioEngine.playSfx(com.example.ui.audio.SfxCue.CHALLENGE)
         }
@@ -176,6 +224,12 @@ class ChatViewModelActions(
                     roomCode = code
                 )
             )
+            res.getOrNull()?.let { msg ->
+                val peer = resolveCloudPeerUid(conversationId, me)
+                if (peer != null) {
+                    container.productionRepository.sendCloudDirectMessage(conversationId, peer, msg)
+                }
+            }
             feedback(res, "تمت مشاركة رابط الغرفة", "Game room invite shared!")
         }
     }
@@ -183,27 +237,56 @@ class ChatViewModelActions(
     fun toggleReaction(messageId: String, emoji: String) {
         val me = uid()
         if (me.isBlank()) return
-        scope.launch { repo.toggleReaction(messageId, me, emoji) }
+        scope.launch {
+            val convId = container.database.messagingDao().getMessageById(messageId)?.conversationId.orEmpty()
+            repo.toggleReaction(messageId, me, emoji)
+            if (convId.isNotBlank() && resolveCloudPeerUid(convId, me) != null) {
+                container.productionRepository.toggleCloudMessageReaction(convId, messageId, emoji)
+            }
+        }
     }
 
     fun deleteMessage(messageId: String, forEveryone: Boolean) {
         val me = uid()
         if (me.isBlank()) return
         scope.launch {
-            feedback(repo.deleteMessage(messageId, me, forEveryone), "تم حذف الرسالة", "Message deleted")
+            val convId = container.database.messagingDao().getMessageById(messageId)?.conversationId.orEmpty()
+            val res = repo.deleteMessage(messageId, me, forEveryone)
+            if (res.isSuccess && forEveryone && convId.isNotBlank() && resolveCloudPeerUid(convId, me) != null) {
+                container.productionRepository.deleteCloudMessage(convId, messageId)
+            }
+            feedback(res, "تم حذف الرسالة", "Message deleted")
         }
     }
 
     fun markConversationRead(conversationId: String) {
         val me = uid()
         if (me.isBlank()) return
-        scope.launch { repo.markConversationRead(conversationId, me) }
+        scope.launch {
+            val unreadIds = if (container.isFirebaseAvailable && !stateProvider().cloudAuthUid.isNullOrBlank()) {
+                container.database.messagingDao().observeMessagesForConversation(conversationId)
+                    .firstOrNull()
+                    ?.map { it.toDomain() }
+                    ?.filter { it.senderId != me && it.deliveryStatus != MessageDeliveryStatus.READ }
+                    ?.map { it.id }
+                    .orEmpty()
+            } else emptyList()
+            repo.markConversationRead(conversationId, me)
+            if (resolveCloudPeerUid(conversationId, me) != null) {
+                container.productionRepository.markCloudChatRead(conversationId, unreadIds)
+            }
+        }
     }
 
     fun setTyping(conversationId: String, isTyping: Boolean) {
         val me = uid()
         if (me.isBlank()) return
-        scope.launch { repo.setTypingState(conversationId, me, isTyping) }
+        scope.launch {
+            repo.setTypingState(conversationId, me, isTyping)
+            if (resolveCloudPeerUid(conversationId, me) != null) {
+                container.productionRepository.setCloudTypingState(conversationId, isTyping)
+            }
+        }
     }
 
     fun togglePinConversation(conversationId: String) {

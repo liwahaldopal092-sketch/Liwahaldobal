@@ -1,10 +1,15 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.example.data.local.*
 import com.example.data.remote.FirebaseProductionRepository
 import com.example.domain.repository.*
 import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class AppContainer(
     private val application: Application,
@@ -48,6 +53,13 @@ class AppContainer(
         FirebaseProductionRepository(application, database)
     }
 
+    private val _isAppInForeground = MutableStateFlow(true)
+    val isAppInForeground: StateFlow<Boolean> = _isAppInForeground.asStateFlow()
+
+    internal fun setForegroundState(inForeground: Boolean) {
+        _isAppInForeground.value = inForeground
+    }
+
     private val initializer = LocalDatabaseInitializer(database, revokeStaleAdminSessions)
 
     init {
@@ -57,12 +69,42 @@ class AppContainer(
     suspend fun awaitInitialized() = initializer.awaitSeeded()
 }
 
-class OneVOneApplication : Application() {
+class OneVOneApplication : Application(), Application.ActivityLifecycleCallbacks {
     lateinit var container: AppContainer
         private set
+
+    private var startedActivityCount: Int = 0
 
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this, revokeStaleAdminSessions = true)
+        container.setForegroundState(false)
+        registerActivityLifecycleCallbacks(this)
     }
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+    override fun onActivityStarted(activity: Activity) {
+        startedActivityCount += 1
+        container.setForegroundState(true)
+    }
+
+    override fun onActivityResumed(activity: Activity) {
+        if (!container.isAppInForeground.value) {
+            container.setForegroundState(true)
+        }
+    }
+
+    override fun onActivityPaused(activity: Activity) = Unit
+
+    override fun onActivityStopped(activity: Activity) {
+        startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+        if (startedActivityCount == 0 && !activity.isChangingConfigurations) {
+            container.setForegroundState(false)
+        }
+    }
+
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+    override fun onActivityDestroyed(activity: Activity) = Unit
 }

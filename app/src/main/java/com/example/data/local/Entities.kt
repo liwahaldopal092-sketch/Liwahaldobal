@@ -240,18 +240,25 @@ data class WalletStateEntity(
     val promoPoints: Int = 0,
     val competitionPoints: Int = currentPoints
 ) {
-    fun toDomain() = WalletSnapshot(
-        currentPoints = currentPoints,
-        availablePoints = availablePoints,
-        reservedPoints = reservedPoints,
-        totalEarned = totalEarned,
-        totalSpent = totalSpent,
-        platformCommissionPool = platformCommissionPool,
-        userId = userId,
-        purchasedPoints = purchasedPoints,
-        promoPoints = promoPoints,
-        competitionPoints = competitionPoints
-    )
+    fun toDomain(): WalletSnapshot {
+        val effectiveAvailable = if (availablePoints == 0 && reservedPoints == 0 && currentPoints > 0) {
+            currentPoints.coerceAtLeast(0)
+        } else {
+            availablePoints.coerceAtLeast(0)
+        }
+        return WalletSnapshot(
+            currentPoints = currentPoints.coerceAtLeast(0),
+            availablePoints = effectiveAvailable,
+            reservedPoints = reservedPoints.coerceAtLeast(0),
+            totalEarned = totalEarned,
+            totalSpent = totalSpent,
+            platformCommissionPool = platformCommissionPool,
+            userId = userId,
+            purchasedPoints = purchasedPoints,
+            promoPoints = promoPoints,
+            competitionPoints = competitionPoints
+        )
+    }
 }
 
 @Entity(tableName = "wallet_transactions")

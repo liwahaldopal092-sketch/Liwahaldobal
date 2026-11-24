@@ -318,11 +318,26 @@ data class AudioSettings(
 )
 
 object CallSignalingConfig {
-    // External WebRTC signaling + TURN/STUN infrastructure URLs (not provisioned locally)
+    // Legacy external WebRTC WSS URL (unused when Firestore WebRTC signaling is active)
     const val SIGNALING_WSS_URL: String = ""
     const val TURN_SERVER_URL: String = ""
 
+    private fun sanitizeSecret(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.equals("UNCONFIGURED", ignoreCase = true)) "" else trimmed
+    }
+
+    fun configuredTurnUrl(): String = sanitizeSecret(com.example.BuildConfig.TURN_SERVER_URL)
+    fun configuredTurnUsername(): String = sanitizeSecret(com.example.BuildConfig.TURN_USERNAME)
+    fun configuredTurnPassword(): String = sanitizeSecret(com.example.BuildConfig.TURN_PASSWORD)
+
+    fun hasTurnRelay(): Boolean = configuredTurnUrl().isNotBlank()
+
+    fun isFirestoreSignalingReady(isFirebaseAvailable: Boolean, cloudAuthUid: String?): Boolean =
+        isFirebaseAvailable && !cloudAuthUid.isNullOrBlank()
+
     fun isConfigured(): Boolean =
-        SIGNALING_WSS_URL.isNotBlank() && TURN_SERVER_URL.isNotBlank()
+        SIGNALING_WSS_URL.isNotBlank() && configuredTurnUrl().isNotBlank()
 }
+
 

@@ -22,14 +22,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.call.WebRtcAudioCallEngine
+import com.example.data.remote.CallSessionDoc
+import com.example.data.remote.IceCandidateDoc
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.ui.ClubUiState
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import org.webrtc.PeerConnection
+import org.webrtc.SessionDescription
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -39,12 +49,22 @@ fun CallScreen(
     peerName: String,
     direction: CallDirection,
     state: ClubUiState,
+    callIdArg: String = "",
+    isFirebaseAvailable: Boolean = false,
+    observeCallSession: (String) -> Flow<CallSessionDoc?> = { flowOf(null) },
+    observeCallIceCandidates: (String) -> Flow<List<IceCandidateDoc>> = { flowOf(emptyList()) },
+    onCreateCallSession: (callId: String, calleeId: String, callerName: String, calleeName: String, sdpOffer: String?) -> Unit = { _, _, _, _, _ -> },
+    onUpdateCallOffer: (callId: String, sdpOffer: String) -> Unit = { _, _ -> },
+    onAnswerCallSession: (callId: String, sdpAnswer: String) -> Unit = { _, _ -> },
+    onSendIceCandidate: (callId: String, participantUids: List<String>, sdpMid: String, sdpMLineIndex: Int, candidate: String) -> Unit = { _, _, _, _, _ -> },
+    onUpdateCallStatus: (callId: String, status: String, endReason: String?) -> Unit = { _, _, _ -> },
     onLogCallRecord: (peerId: String, peerName: String, direction: CallDirection, status: CallStatus, error: String) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val isAr = state.language == AppLanguage.AR
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -53,14 +73,42 @@ fun CallScreen(
     }
     var isMuted by remember { mutableStateOf(false) }
     var isSpeaker by remember { mutableStateOf(false) }
-    val signalingReady = remember { CallSignalingConfig.isConfigured() }
-    var callStatus by remember { mutableStateOf(if (direction == CallDirection.INCOMING) CallStatus.RINGING else CallStatus.CONNECTING) }
+    val legacySignalingReady = remember { CallSignalingConfig.isConfigured() }
+    val firestoreSignalingReady = remember(isFirebaseAvailable, state.cloudAuthUid) {
+        CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable, state.cloudAuthUid)
+    }
+    val signalingReady = firestoreSignalingReady || legacySignalingReady
+    var acceptedIncoming by remember(direction) { mutableStateOf(direction == CallDirection.OUTGOING) }
+    var callStatus by remember(direction) {
+        mutableStateOf(if (direction == CallDirection.INCOMING) CallStatus.RINGING else CallStatus.CONNECTING)
+    }
     var loggedOutcome by remember { mutableStateOf(false) }
+    var callError by remember { mutableStateOf<String?>(null) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
+    var sessionCreated by remember { mutableStateOf(false) }
+
+    val activeCallId = remember(callIdArg, peerId) {
+        callIdArg.ifBlank { "call_${System.currentTimeMillis()}_${(100..999).random()}" }
+    }
+    val myUid = state.cloudAuthUid ?: state.currentUser?.id.orEmpty()
+    val myName = state.remotePublicProfile?.username ?: state.currentUser?.username ?: "Player"
+
+    var rtcEngine by remember { mutableStateOf<WebRtcAudioCallEngine?>(null) }
+    val processedIceIds = remember(activeCallId) { mutableSetOf<String>() }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasMicPermission = granted
     }
 
+    val remoteSession by remember(activeCallId, firestoreSignalingReady) {
+        if (firestoreSignalingReady) observeCallSession(activeCallId) else flowOf(null)
+    }.collectAsState(initial = null)
+
+    val remoteIceCandidates by remember(activeCallId, firestoreSignalingReady) {
+        if (firestoreSignalingReady) observeCallIceCandidates(activeCallId) else flowOf(emptyList())
+    }.collectAsState(initial = emptyList())
+
+    // Honest missing-signaling fallback (used when offline/Robolectric without signaling)
     LaunchedEffect(peerId, direction, hasMicPermission, signalingReady) {
         if (direction == CallDirection.OUTGOING && hasMicPermission && !signalingReady && !loggedOutcome) {
             callStatus = CallStatus.FAILED_NO_SIGNALING
@@ -72,6 +120,150 @@ fun CallScreen(
                 CallStatus.FAILED_NO_SIGNALING,
                 "Missing WebRTC Signaling WSS URL and TURN Server credentials."
             )
+        }
+    }
+
+    // Start Firestore call_sessions + WebRTC audio engine when ready
+    LaunchedEffect(activeCallId, hasMicPermission, acceptedIncoming, firestoreSignalingReady) {
+        if (!firestoreSignalingReady || !hasMicPermission || !acceptedIncoming) return@LaunchedEffect
+        if (rtcEngine != null) return@LaunchedEffect
+
+        if (direction == CallDirection.OUTGOING && !sessionCreated) {
+            sessionCreated = true
+            callStatus = CallStatus.RINGING
+            onCreateCallSession(activeCallId, peerId, myName, peerName, null)
+        } else if (direction == CallDirection.INCOMING) {
+            callStatus = CallStatus.CONNECTING
+        }
+
+        val engine = WebRtcAudioCallEngine(
+            context = context,
+            onLocalSdpCreated = { type, sdp ->
+                mainHandler.post {
+                    when (type) {
+                        SessionDescription.Type.OFFER -> onUpdateCallOffer(activeCallId, sdp)
+                        SessionDescription.Type.ANSWER -> onAnswerCallSession(activeCallId, sdp)
+                        else -> Unit
+                    }
+                }
+            },
+            onLocalIceCandidate = { sdpMid, sdpMLineIndex, candidate ->
+                mainHandler.post {
+                    onSendIceCandidate(activeCallId, listOf(myUid, peerId), sdpMid, sdpMLineIndex, candidate)
+                }
+            },
+            onConnectionStateChanged = { iceState ->
+                mainHandler.post {
+                    when (iceState) {
+                        PeerConnection.IceConnectionState.CONNECTED,
+                        PeerConnection.IceConnectionState.COMPLETED -> {
+                            callStatus = CallStatus.CONNECTED
+                            callError = null
+                        }
+                        PeerConnection.IceConnectionState.FAILED -> {
+                            callError = if (isAr) {
+                                "فشل اتصال الصوت عبر الشبكة (قد تتطلب الشبكة خادم TURN)."
+                            } else {
+                                "Peer audio ICE connection failed (strict NAT may require TURN relay)."
+                            }
+                            callStatus = CallStatus.ENDED
+                        }
+                        PeerConnection.IceConnectionState.DISCONNECTED,
+                        PeerConnection.IceConnectionState.CLOSED -> {
+                            if (callStatus == CallStatus.CONNECTED) {
+                                callStatus = CallStatus.ENDED
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            },
+            onError = { err ->
+                mainHandler.post {
+                    callError = err
+                }
+            }
+        )
+        rtcEngine = engine
+        engine.start(isCaller = (direction == CallDirection.OUTGOING))
+    }
+
+    // Apply remote SDP Offer/Answer and remote hangup status
+    LaunchedEffect(
+        remoteSession?.sdpOffer,
+        remoteSession?.sdpAnswer,
+        remoteSession?.status,
+        rtcEngine,
+        acceptedIncoming
+    ) {
+        val sess = remoteSession ?: return@LaunchedEffect
+        val engine = rtcEngine
+        if (direction == CallDirection.OUTGOING && !sess.sdpAnswer.isNullOrBlank() && engine != null) {
+            engine.applyRemoteAnswer(sess.sdpAnswer)
+        }
+        if (direction == CallDirection.INCOMING && acceptedIncoming && !sess.sdpOffer.isNullOrBlank() && engine != null) {
+            engine.applyRemoteOfferAndCreateAnswer(sess.sdpOffer)
+        }
+        when (sess.status) {
+            "ANSWERED" -> if (callStatus == CallStatus.RINGING) callStatus = CallStatus.CONNECTING
+            "REJECTED" -> {
+                callStatus = CallStatus.REJECTED
+                if (!loggedOutcome) {
+                    loggedOutcome = true
+                    onLogCallRecord(peerId, peerName, direction, CallStatus.REJECTED, sess.endReason.orEmpty())
+                }
+                rtcEngine?.dispose()
+                rtcEngine = null
+            }
+            "ENDED", "MISSED" -> {
+                val finalStatus = if (sess.status == "MISSED") CallStatus.MISSED else CallStatus.ENDED
+                callStatus = finalStatus
+                if (!loggedOutcome) {
+                    loggedOutcome = true
+                    onLogCallRecord(peerId, peerName, direction, finalStatus, sess.endReason.orEmpty())
+                }
+                rtcEngine?.dispose()
+                rtcEngine = null
+            }
+        }
+    }
+
+    // Apply remote trickle ICE candidates
+    LaunchedEffect(remoteIceCandidates, rtcEngine) {
+        val engine = rtcEngine ?: return@LaunchedEffect
+        remoteIceCandidates.forEach { doc ->
+            val key = doc.id.ifBlank { "${doc.senderId}_${doc.candidate.hashCode()}" }
+            if (doc.senderId != myUid && processedIceIds.add(key)) {
+                engine.addRemoteIceCandidate(doc)
+            }
+        }
+    }
+
+    // Sync mute / speaker toggle with active engine
+    LaunchedEffect(isMuted, rtcEngine) {
+        rtcEngine?.setMuted(isMuted)
+    }
+    LaunchedEffect(isSpeaker, rtcEngine) {
+        rtcEngine?.setSpeakerphone(isSpeaker)
+    }
+
+    // Live call duration timer
+    LaunchedEffect(callStatus) {
+        if (callStatus == CallStatus.CONNECTED) {
+            while (callStatus == CallStatus.CONNECTED) {
+                delay(1_000L)
+                elapsedSec += 1
+            }
+        }
+    }
+
+    DisposableEffect(activeCallId) {
+        onDispose {
+            rtcEngine?.dispose()
+            rtcEngine = null
+            if (firestoreSignalingReady && !loggedOutcome && (sessionCreated || acceptedIncoming)) {
+                onUpdateCallStatus(activeCallId, "ENDED", "Hangup")
+            }
         }
     }
 
@@ -88,7 +280,17 @@ fun CallScreen(
         ) {
             SubScreenTopBar(
                 title = if (isAr) "نظام الاتصال الصوتي" else "Voice Call",
-                onBack = onBack
+                onBack = {
+                    if (firestoreSignalingReady && !loggedOutcome) {
+                        val endStatus = if (direction == CallDirection.INCOMING && !acceptedIncoming) "REJECTED" else "ENDED"
+                        onUpdateCallStatus(activeCallId, endStatus, "Hangup")
+                        loggedOutcome = true
+                        onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, "")
+                    }
+                    rtcEngine?.dispose()
+                    rtcEngine = null
+                    onBack()
+                }
             )
 
             Column(
@@ -111,13 +313,35 @@ fun CallScreen(
                 }
                 Text(peerName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
                 StatusBadge(
-                    text = if (isAr) callStatus.titleAr else callStatus.titleEn,
+                    text = if (callStatus == CallStatus.CONNECTED) {
+                        val mm = elapsedSec / 60
+                        val ss = elapsedSec % 60
+                        "${if (isAr) callStatus.titleAr else callStatus.titleEn} • %02d:%02d".format(Locale.US, mm, ss)
+                    } else {
+                        if (isAr) callStatus.titleAr else callStatus.titleEn
+                    },
                     color = when (callStatus) {
                         CallStatus.CONNECTED -> EmeraldWin
                         CallStatus.FAILED_NO_SIGNALING, CallStatus.REJECTED, CallStatus.MISSED -> CrimsonAlert
                         else -> AmberGold
                     }
                 )
+
+                if (firestoreSignalingReady && !CallSignalingConfig.hasTurnRelay()) {
+                    StatusBadge(
+                        text = if (isAr) "WebRTC عبر Firestore + Google STUN" else "WebRTC P2P • Firestore Signaling + STUN",
+                        color = ElectricCyan,
+                        modifier = Modifier.testTag("call_stun_p2p_badge")
+                    )
+                }
+
+                if (!callError.isNullOrBlank()) {
+                    Text(
+                        text = callError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CrimsonAlert
+                    )
+                }
 
                 if (!hasMicPermission) {
                     GlassCard(accentColor = AmberGold) {
@@ -187,7 +411,7 @@ fun CallScreen(
                     }
                 }
 
-                if (direction == CallDirection.INCOMING && callStatus == CallStatus.RINGING) {
+                if (direction == CallDirection.INCOMING && callStatus == CallStatus.RINGING && !acceptedIncoming) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(
                             onClick = {
@@ -196,6 +420,9 @@ fun CallScreen(
                                 } else if (!signalingReady) {
                                     callStatus = CallStatus.FAILED_NO_SIGNALING
                                     onLogCallRecord(peerId, peerName, direction, CallStatus.FAILED_NO_SIGNALING, "Missing WebRTC Signaling WSS")
+                                } else {
+                                    acceptedIncoming = true
+                                    callStatus = CallStatus.CONNECTING
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = PureWhite),
@@ -208,6 +435,10 @@ fun CallScreen(
                         Button(
                             onClick = {
                                 callStatus = CallStatus.REJECTED
+                                if (firestoreSignalingReady) {
+                                    onUpdateCallStatus(activeCallId, "REJECTED", "Declined")
+                                }
+                                loggedOutcome = true
                                 onLogCallRecord(peerId, peerName, direction, CallStatus.REJECTED, "")
                                 onBack()
                             },
@@ -222,9 +453,15 @@ fun CallScreen(
                 } else {
                     Button(
                         onClick = {
-                            if (!loggedOutcome) {
-                                onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, "")
+                            if (firestoreSignalingReady) {
+                                onUpdateCallStatus(activeCallId, "ENDED", "Hangup")
                             }
+                            if (!loggedOutcome) {
+                                loggedOutcome = true
+                                onLogCallRecord(peerId, peerName, direction, if (callStatus == CallStatus.CONNECTED) CallStatus.ENDED else callStatus, callError.orEmpty())
+                            }
+                            rtcEngine?.dispose()
+                            rtcEngine = null
                             onBack()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = CrimsonAlert, contentColor = PureWhite),

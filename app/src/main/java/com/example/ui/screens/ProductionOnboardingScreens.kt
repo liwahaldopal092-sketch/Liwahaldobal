@@ -607,7 +607,7 @@ fun RealMatchmakingScreen(
     val myUid = state.cloudAuthUid ?: state.currentUser?.id.orEmpty()
     val myUsername = state.remotePublicProfile?.username ?: state.currentUser?.username.orEmpty()
     val myLevel = (state.remotePublicProfile?.level?.toInt() ?: state.currentUser?.level ?: 1)
-    val myAvailableSyp = (state.remoteWallet?.availablePoints?.toInt() ?: state.wallet.availablePoints)
+    val myAvailableSyp = (state.remoteWallet?.effectiveAvailablePoints()?.toInt() ?: state.wallet.availablePoints)
 
     var selectedKind by remember {
         mutableStateOf(if (game.supportsRanked) MatchmakingKind.RANKED_MATCH else MatchmakingKind.PRACTICE_MATCH)

@@ -317,10 +317,26 @@ fun HomeScreen(
                         SectionHeader(title = secTitle.ifBlank { s.leaderboardPreview }, actionLabel = s.viewAll, onAction = onNavigateToRanked)
                         Spacer(Modifier.height(8.dp))
                         GlassCard {
-                            if (state.allPlayers.isEmpty()) {
+                            val rankedPlayers = state.allPlayers
+                                .filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID }
+                                .sortedByDescending { it.eloRating }
+                            if (rankedPlayers.isEmpty()) {
                                 EmptyStateBox(Icons.Default.EmojiEvents, if (lang == AppLanguage.AR) "لا يوجد لاعبون مصنفون بعد" else "No ranked players yet")
                             } else {
-                                val top = state.allPlayers.sortedByDescending { it.eloRating }.take(3)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (lang == AppLanguage.AR) "إجمالي المصنفين: ${rankedPlayers.size}" else "Total Ranked: ${rankedPlayers.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OneVOneTheme.colors.mutedText
+                                    )
+                                }
+                                val top = rankedPlayers.take(3)
+                                val myId = user?.id.orEmpty()
+                                val myRankIndex = rankedPlayers.indexOfFirst { it.id == myId }
                                 top.forEachIndexed { idx, p ->
                                     val div = CompetitionEconomy.resolveDivision(p.eloRating, state.economyConfig.divisionThresholds)
                                     Row(
@@ -344,6 +360,31 @@ fun HomeScreen(
                                         Text("${p.eloRating} Elo", style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.cyan)
                                     }
                                     if (idx < top.lastIndex) HorizontalDivider(color = OneVOneTheme.colors.subtleDivider)
+                                }
+                                if (myRankIndex >= 3) {
+                                    val meRanked = rankedPlayers[myRankIndex]
+                                    val myDiv = CompetitionEconomy.resolveDivision(meRanked.eloRating, state.economyConfig.divisionThresholds)
+                                    HorizontalDivider(color = OneVOneTheme.colors.purple.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 4.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenPlayerProfile(meRanked.id) }
+                                            .padding(vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("#${myRankIndex + 1}", style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.purple)
+                                            Column {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(meRanked.username, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                                                    StatusBadge(if (lang == AppLanguage.AR) "أنت" else "YOU", OneVOneTheme.colors.purple)
+                                                }
+                                                Text(if (lang == AppLanguage.AR) myDiv.titleAr else myDiv.titleEn, style = MaterialTheme.typography.bodySmall, color = divisionColor(myDiv))
+                                            }
+                                        }
+                                        Text("${meRanked.eloRating} Elo", style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.cyan)
+                                    }
                                 }
                             }
                         }

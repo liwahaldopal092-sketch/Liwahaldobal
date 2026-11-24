@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import com.example.R
 import com.example.data.local.*
 import com.example.domain.economy.CompetitionEconomy
@@ -62,6 +63,14 @@ class FirebaseProductionRepository(
         auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Google Sign-In required before accessing Firestore.")
 
+    private fun sanitizeDocId(raw: String): String =
+        raw.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "id" }.take(120)
+
+    fun directChatIdFor(uidA: String, uidB: String): String {
+        val sorted = listOf(sanitizeDocId(uidA), sanitizeDocId(uidB)).sorted()
+        return "conv_${sorted[0]}__${sorted[1]}".take(120)
+    }
+
     // ==================== REAL-TIME OBSERVERS ====================
 
     fun observePlatformInit(): Flow<Pair<Boolean, PlatformInitDoc?>> {
@@ -116,7 +125,7 @@ class FirebaseProductionRepository(
             .snapshots()
             .map { snap ->
                 if (snap.exists()) {
-                    snap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    snap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
                 } else null
             }
     }
@@ -135,11 +144,11 @@ class FirebaseProductionRepository(
     fun observeOnlineLeaderboard(): Flow<List<UserPublicProfileDoc>> {
         if (auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
         return db.collection("users_public")
-            .orderBy("eloRating", Query.Direction.DESCENDING)
-            .limit(100)
+            .limit(250)
             .snapshots()
             .map { snap ->
                 snap.toObjects(UserPublicProfileDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.eloRating }
             }
     }
 
@@ -166,14 +175,110 @@ class FirebaseProductionRepository(
     }
 
     fun observeMatchEvents(matchId: String): Flow<List<MatchEventDoc>> {
-        if (matchId.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        val uid = auth.currentUser?.uid
+        if (matchId.isBlank() || uid.isNullOrBlank()) return flowOf(emptyList())
         return db.collection("match_sessions").document(matchId).collection("events")
-            .orderBy("seq", Query.Direction.ASCENDING)
+            .whereArrayContains("participantUids", uid)
             .limit(200)
             .snapshots()
             .map { snap ->
                 snap.toObjects(MatchEventDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.seq }
             }
+    }
+
+    fun observeDirectChats(uid: String): Flow<List<DirectChatThreadDoc>> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("direct_chats")
+            .whereArrayContains("participantUids", uid)
+            .limit(100)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(DirectChatThreadDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+            }
+    }
+
+    fun observeDirectMessages(chatId: String): Flow<List<DirectChatMessageDoc>> {
+        val uid = auth.currentUser?.uid
+        if (chatId.isBlank() || uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("direct_chats").document(chatId).collection("messages")
+            .whereArrayContains("participantUids", uid)
+            .limit(200)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(DirectChatMessageDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+            }
+    }
+
+    fun observeIncomingCalls(uid: String): Flow<List<CallSessionDoc>> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("call_sessions")
+            .whereArrayContains("participantUids", uid)
+            .limit(20)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(CallSessionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .filter { it.calleeId == uid && it.status == "RINGING" }
+                    .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            }
+    }
+
+    fun observeCallSession(callId: String): Flow<CallSessionDoc?> {
+        if (callId.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return flowOf(null)
+        return db.collection("call_sessions").document(callId)
+            .snapshots()
+            .map { snap ->
+                if (snap.exists()) {
+                    snap.toObject(CallSessionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                } else null
+            }
+    }
+
+    fun observeCallIceCandidates(callId: String): Flow<List<IceCandidateDoc>> {
+        val uid = auth.currentUser?.uid
+        if (callId.isBlank() || uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("call_sessions").document(callId).collection("candidates")
+            .whereArrayContains("participantUids", uid)
+            .limit(200)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(IceCandidateDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+            }
+    }
+
+    // ==================== PRESENCE HEARTBEAT ====================
+
+    suspend fun setPresenceOnline(online: Boolean): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
+        val path = "users_public/$uid"
+        return try {
+            val pubSnap = db.document(path).get().await()
+            if (pubSnap.exists()) {
+                db.document(path).update(
+                    mapOf(
+                        "online" to online,
+                        "lastSeenAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            val nowMs = System.currentTimeMillis()
+            val prevChatProfile = roomDb.messagingDao().getChatProfile(uid)?.toDomain() ?: UserChatProfile(userId = uid)
+            roomDb.messagingDao().upsertChatProfile(
+                UserChatProfileEntity.fromDomain(
+                    prevChatProfile.copy(isOnline = online, lastSeenAt = nowMs)
+                )
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
     }
 
     // ==================== ADMIN & PLAYER INITIALIZATION ====================
@@ -294,24 +399,10 @@ class FirebaseProductionRepository(
                 return Result.failure(IllegalStateException("Username already exists"))
             }
 
-            val pubDoc = UserPublicProfileDoc(
-                userId = uid,
-                username = cleanUsername,
-                displayName = cleanDisplay,
-                avatarTag = cleanUsername.take(2).uppercase().ifBlank { "1V" },
-                photoUrl = avatarPhotoUrl?.takeIf { it.length <= 500 },
-                favoriteGame = favoriteGame.code
-            )
-            val privDoc = UserPrivateProfileDoc(
-                userId = uid,
-                email = email,
-                phone = cleanPhone,
-                referralCode = ReferralCodeGenerator.generate(cleanUsername),
-                referredByCode = refInput
-            )
-            val walletDoc = PlayerWalletDoc(userId = uid)
-
             docPath = "users_public/$uid"
+            val pubSnap = db.collection("users_public").document(uid).get().await()
+            val privSnap = db.collection("users_private").document(uid).get().await()
+            val walletSnap = db.collection("wallets").document(uid).get().await()
             val existingAdmin = try {
                 db.collection("admins").document(uid).get().await()
                     .toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
@@ -319,10 +410,69 @@ class FirebaseProductionRepository(
                 null
             }
 
+            val existingPub = if (pubSnap.exists()) {
+                pubSnap.toObject(UserPublicProfileDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            } else null
+            val existingPriv = if (privSnap.exists()) {
+                privSnap.toObject(UserPrivateProfileDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            } else null
+            val existingWallet = if (walletSnap.exists()) {
+                walletSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+            } else null
+
+            val pubDoc = existingPub?.copy(
+                username = cleanUsername,
+                displayName = cleanDisplay,
+                avatarTag = cleanUsername.take(2).uppercase().ifBlank { existingPub.avatarTag },
+                photoUrl = avatarPhotoUrl?.takeIf { it.length <= 500 } ?: existingPub.photoUrl,
+                favoriteGame = favoriteGame.code,
+                online = true
+            ) ?: UserPublicProfileDoc(
+                userId = uid,
+                username = cleanUsername,
+                displayName = cleanDisplay,
+                avatarTag = cleanUsername.take(2).uppercase().ifBlank { "1V" },
+                photoUrl = avatarPhotoUrl?.takeIf { it.length <= 500 },
+                favoriteGame = favoriteGame.code
+            )
+            val privDoc = existingPriv ?: UserPrivateProfileDoc(
+                userId = uid,
+                email = email,
+                phone = cleanPhone,
+                referralCode = ReferralCodeGenerator.generate(cleanUsername),
+                referredByCode = refInput
+            )
+            val walletDoc = existingWallet ?: PlayerWalletDoc(userId = uid)
+
             val batch = db.batch()
-            batch.set(db.collection("users_public").document(uid), pubDoc.toCreateMap())
-            batch.set(db.collection("users_private").document(uid), privDoc.toCreateMap())
-            batch.set(db.collection("wallets").document(uid), walletDoc.toZeroCreateMap(uid))
+            if (existingPub == null) {
+                batch.set(db.collection("users_public").document(uid), pubDoc.toCreateMap())
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "username" to cleanUsername,
+                    "displayName" to cleanDisplay,
+                    "avatarTag" to pubDoc.avatarTag,
+                    "favoriteGame" to favoriteGame.code,
+                    "online" to true,
+                    "lastSeenAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!pubDoc.photoUrl.isNullOrBlank()) updates["photoUrl"] = pubDoc.photoUrl
+                batch.update(db.collection("users_public").document(uid), updates)
+            }
+            if (existingPriv == null) {
+                batch.set(db.collection("users_private").document(uid), privDoc.toCreateMap())
+            } else if (!cleanPhone.isNullOrBlank() || !refInput.isNullOrBlank()) {
+                val privUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+                if (!cleanPhone.isNullOrBlank()) privUpdates["phone"] = cleanPhone
+                if (!refInput.isNullOrBlank() && existingPriv.referredByCode.isNullOrBlank()) {
+                    privUpdates["referredByCode"] = refInput
+                }
+                batch.update(db.collection("users_private").document(uid), privUpdates)
+            }
+            if (existingWallet == null) {
+                batch.set(db.collection("wallets").document(uid), walletDoc.toZeroCreateMap(uid))
+            }
             batch.commit().await()
 
             syncCloudAccountToRoom(
@@ -382,6 +532,125 @@ class FirebaseProductionRepository(
         }
     }
 
+    // ==================== ADMIN WALLET ADJUSTMENT ====================
+
+    suspend fun adminAdjustPlayerWallet(
+        playerId: String,
+        category: PointCategory,
+        delta: Int,
+        reasonEn: String
+    ): Result<Unit> {
+        val cleanId = playerId.trim()
+        val path = "wallets/$cleanId"
+        return try {
+            requireUserId()
+            require(cleanId.isNotBlank()) { "Player ID is required" }
+            val walletRef = db.collection("wallets").document(cleanId)
+            val txId = "adm_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+            val txRef = walletRef.collection("transactions").document(txId)
+
+            val updatedWallet = db.runTransaction { tx ->
+                val snap = tx.get(walletRef)
+                val existing = if (snap.exists()) {
+                    snap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                } else null
+                val curPts = existing?.currentPoints ?: 0L
+                val resPts = existing?.reservedPoints ?: 0L
+                val nextCur = (curPts + delta.toLong()).coerceAtLeast(resPts).coerceAtLeast(0L)
+                val nextAvail = (nextCur - resPts).coerceAtLeast(0L)
+                val earned = (existing?.totalEarned ?: 0L) + if (delta > 0) delta.toLong() else 0L
+                val spent = (existing?.totalSpent ?: 0L) + if (delta < 0) (-delta).toLong() else 0L
+                val purchased = ((existing?.purchasedPoints ?: 0L) + if (category == PointCategory.PURCHASED) delta.toLong() else 0L).coerceAtLeast(0L)
+                val promo = ((existing?.promoPoints ?: 0L) + if (category == PointCategory.PROMO) delta.toLong() else 0L).coerceAtLeast(0L)
+                val comp = ((existing?.competitionPoints ?: 0L) + if (category == PointCategory.COMPETITION) delta.toLong() else 0L).coerceAtLeast(0L)
+
+                if (!snap.exists()) {
+                    tx.set(
+                        walletRef,
+                        mapOf(
+                            "userId" to cleanId,
+                            "currentPoints" to nextCur,
+                            "availablePoints" to nextAvail,
+                            "reservedPoints" to resPts,
+                            "totalEarned" to earned,
+                            "totalSpent" to spent,
+                            "purchasedPoints" to purchased,
+                            "promoPoints" to promo,
+                            "competitionPoints" to comp,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                } else {
+                    tx.update(
+                        walletRef,
+                        mapOf(
+                            "currentPoints" to nextCur,
+                            "availablePoints" to nextAvail,
+                            "reservedPoints" to resPts,
+                            "totalEarned" to earned,
+                            "totalSpent" to spent,
+                            "purchasedPoints" to purchased,
+                            "promoPoints" to promo,
+                            "competitionPoints" to comp,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                val txDoc = WalletTransactionDoc(
+                    userId = cleanId,
+                    txRef = "TX-ADM-${txId.takeLast(8).uppercase()}",
+                    typeName = TxType.ADMIN_ADJUSTMENT.name,
+                    amount = delta.toLong(),
+                    balanceBefore = curPts,
+                    balanceAfter = nextCur,
+                    feeAmount = 0L,
+                    pointCategory = category.name,
+                    description = reasonEn.trim().ifBlank { "Admin adjustment" }.take(240),
+                    status = TxStatus.COMPLETED.name
+                )
+                tx.set(txRef, txDoc.toCreateMap())
+                PlayerWalletDoc(
+                    id = cleanId,
+                    userId = cleanId,
+                    currentPoints = nextCur,
+                    availablePoints = nextAvail,
+                    reservedPoints = resPts,
+                    totalEarned = earned,
+                    totalSpent = spent,
+                    purchasedPoints = purchased,
+                    promoPoints = promo,
+                    competitionPoints = comp
+                )
+            }.await()
+
+            if (cleanId == auth.currentUser?.uid) {
+                roomDb.walletDao().upsertWallet(
+                    WalletStateEntity(
+                        id = cleanId,
+                        userId = cleanId,
+                        currentPoints = updatedWallet.currentPoints.toInt(),
+                        availablePoints = updatedWallet.availablePoints.toInt(),
+                        reservedPoints = updatedWallet.reservedPoints.toInt(),
+                        totalEarned = updatedWallet.totalEarned.toInt(),
+                        totalSpent = updatedWallet.totalSpent.toInt(),
+                        platformCommissionPool = 0,
+                        purchasedPoints = updatedWallet.purchasedPoints.toInt(),
+                        promoPoints = updatedWallet.promoPoints.toInt(),
+                        competitionPoints = updatedWallet.competitionPoints.toInt()
+                    )
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     // ==================== REAL ONLINE MATCHMAKING ====================
 
     suspend fun joinMatchmakingQueue(
@@ -401,10 +670,19 @@ class FirebaseProductionRepository(
                 )
             }
             val entryFee = if (mode == GameMode.PRACTICE) 0L else game.entryFeeDemo.toLong().coerceAtLeast(0L)
+            val myTicketId = "${game.id.code}_$uid"
+            val myTicketRef = db.collection(queueColPath).document(myTicketId)
+            val myWalletRef = db.collection("wallets").document(uid)
+
+            // Clean any stale previous ticket for this game & refund its reservation first
+            if (myTicketRef.get().await().exists()) {
+                cancelMatchmaking(game.id, isTimeout = false)
+            }
+
             if (entryFee > 0L) {
-                val walletSnap = db.collection("wallets").document(uid).get().await()
-                val wallet = walletSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)
-                val available = wallet?.availablePoints ?: 0L
+                val walletSnap = myWalletRef.get().await()
+                val wallet = walletSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                val available = wallet?.effectiveAvailablePoints() ?: 0L
                 if (available < entryFee) {
                     return Result.failure(
                         IllegalStateException("Insufficient balance ($available SYP available, $entryFee SYP required)")
@@ -412,21 +690,18 @@ class FirebaseProductionRepository(
                 }
             }
 
-            // Look for another real player waiting in SEARCHING state for same game + mode
+            // Look for real waiting candidates for same game + mode + fee
             val candidatesSnap = db.collection(queueColPath)
                 .whereEqualTo("gameId", game.id.code)
                 .whereEqualTo("mode", mode.name)
                 .whereEqualTo("status", "SEARCHING")
-                .limit(10)
+                .limit(15)
                 .get()
                 .await()
-            val candidate = candidatesSnap.toObjects(MatchmakingTicketDoc::class.java, ServerTimestampBehavior.ESTIMATE)
-                .firstOrNull { it.userId.isNotBlank() && it.userId != uid && it.entryFee == entryFee }
+            val candidates = candidatesSnap.toObjects(MatchmakingTicketDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                .filter { it.userId.isNotBlank() && it.userId != uid && it.entryFee == entryFee }
 
-            val myTicketId = "${game.id.code}_$uid"
-            val myTicketRef = db.collection(queueColPath).document(myTicketId)
-
-            if (candidate != null) {
+            for (candidate in candidates) {
                 val matchId = "m_${System.currentTimeMillis()}_${uid.take(6)}"
                 val totalPool = entryFee * 2L
                 val platformFee = (totalPool * 25L) / 100L
@@ -445,55 +720,237 @@ class FirebaseProductionRepository(
                     platformFee = platformFee,
                     winnerReward = winnerReward
                 )
-                val batch = db.batch()
-                batch.set(db.collection("match_sessions").document(matchId), session.toCreatePreparingMap())
-                batch.update(
-                    db.collection(queueColPath).document("${game.id.code}_${candidate.userId}"),
-                    mapOf(
-                        "status" to "MATCHED",
-                        "matchSessionId" to matchId,
-                        "opponentUid" to uid,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                val candidateRef = db.collection(queueColPath).document("${game.id.code}_${candidate.userId}")
+                val matchRef = db.collection("match_sessions").document(matchId)
+                val reserveTxRef = myWalletRef.collection("transactions").document("res_$matchId")
+
+                val claimed = db.runTransaction { tx ->
+                    val freshCand = tx.get(candidateRef)
+                    if (!freshCand.exists() || freshCand.getString("status") != "SEARCHING") {
+                        return@runTransaction false
+                    }
+                    if (entryFee > 0L) {
+                        val wSnap = tx.get(myWalletRef)
+                        val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                            ?: throw IllegalStateException("Wallet not found")
+                        val avail = wallet.effectiveAvailablePoints()
+                        if (avail < entryFee) {
+                            throw IllegalStateException("Insufficient balance ($avail SYP available, $entryFee SYP required)")
+                        }
+                        val nextRes = wallet.reservedPoints + entryFee
+                        val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
+                        tx.update(
+                            myWalletRef,
+                            mapOf(
+                                "availablePoints" to nextAvail,
+                                "reservedPoints" to nextRes,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        val resTx = WalletTransactionDoc(
+                            userId = uid,
+                            txRef = "res_$matchId",
+                            typeName = TxType.MATCH_ENTRY_RESERVE.name,
+                            amount = 0L,
+                            balanceBefore = wallet.currentPoints,
+                            balanceAfter = wallet.currentPoints,
+                            feeAmount = 0L,
+                            pointCategory = PointCategory.COMPETITION.name,
+                            description = "Reserved $entryFee SYP for ${game.titleEn} match",
+                            status = TxStatus.PENDING_REVIEW.name
+                        )
+                        tx.set(reserveTxRef, resTx.toCreateMap())
+                    }
+                    tx.set(matchRef, session.toCreatePreparingMap())
+                    tx.update(
+                        candidateRef,
+                        mapOf(
+                            "status" to "MATCHED",
+                            "matchSessionId" to matchId,
+                            "opponentUid" to uid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
-                val myExisting = myTicketRef.get().await()
-                if (myExisting.exists()) {
-                    batch.delete(myTicketRef)
-                }
-                batch.commit().await()
-                Result.success(
-                    JoinQueueOutcome.Matched(
-                        matchSessionId = matchId,
-                        opponentUid = candidate.userId,
-                        opponentUsername = candidate.username,
-                        opponentRating = candidate.eloRating.toInt(),
-                        isHost = false
+                    true
+                }.await()
+
+                if (claimed) {
+                    return Result.success(
+                        JoinQueueOutcome.Matched(
+                            matchSessionId = matchId,
+                            opponentUid = candidate.userId,
+                            opponentUsername = candidate.username,
+                            opponentRating = candidate.eloRating.toInt(),
+                            isHost = false
+                        )
                     )
-                )
-            } else {
-                // Remove stale previous queue ticket for this game if one exists so create rule is evaluated cleanly
-                val existing = myTicketRef.get().await()
-                if (existing.exists()) {
-                    myTicketRef.delete().await()
                 }
-                val ticket = MatchmakingTicketDoc(
-                    userId = uid,
-                    username = pub.username,
-                    photoUrl = pub.photoUrl,
-                    gameId = game.id.code,
-                    mode = mode.name,
-                    playStyle = playStyle.name,
-                    eloRating = pub.eloRating,
-                    entryFee = entryFee,
-                    status = "SEARCHING"
-                )
-                myTicketRef.set(ticket.toCreateSearchingMap()).await()
-                Result.success(JoinQueueOutcome.Searching(myTicketId))
             }
+
+            // No claimable candidate: create deterministic SEARCHING ticket & reserve fee transactionally
+            val ticket = MatchmakingTicketDoc(
+                userId = uid,
+                username = pub.username,
+                photoUrl = pub.photoUrl,
+                gameId = game.id.code,
+                mode = mode.name,
+                playStyle = playStyle.name,
+                eloRating = pub.eloRating,
+                entryFee = entryFee,
+                status = "SEARCHING"
+            )
+            val qResId = "qres_${sanitizeDocId(game.id.code)}_${System.currentTimeMillis()}"
+            val qResTxRef = myWalletRef.collection("transactions").document(qResId)
+            db.runTransaction { tx ->
+                if (entryFee > 0L) {
+                    val wSnap = tx.get(myWalletRef)
+                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                        ?: throw IllegalStateException("Wallet not found")
+                    val avail = wallet.effectiveAvailablePoints()
+                    if (avail < entryFee) {
+                        throw IllegalStateException("Insufficient balance ($avail SYP available, $entryFee SYP required)")
+                    }
+                    val nextRes = wallet.reservedPoints + entryFee
+                    val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
+                    tx.update(
+                        myWalletRef,
+                        mapOf(
+                            "availablePoints" to nextAvail,
+                            "reservedPoints" to nextRes,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    val resTx = WalletTransactionDoc(
+                        userId = uid,
+                        txRef = qResId,
+                        typeName = TxType.MATCH_ENTRY_RESERVE.name,
+                        amount = 0L,
+                        balanceBefore = wallet.currentPoints,
+                        balanceAfter = wallet.currentPoints,
+                        feeAmount = 0L,
+                        pointCategory = PointCategory.COMPETITION.name,
+                        description = "Queued $entryFee SYP for ${game.titleEn}",
+                        status = TxStatus.PENDING_REVIEW.name
+                    )
+                    tx.set(qResTxRef, resTx.toCreateMap())
+                }
+                tx.set(myTicketRef, ticket.toCreateSearchingMap())
+                null
+            }.await()
+
+            Result.success(JoinQueueOutcome.Searching(myTicketId))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, queueColPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createOrJoinChallengeMatch(
+        roomCode: String,
+        game: GameCatalogItem,
+        mode: GameMode,
+        playStyle: PlayStyle,
+        opponentUid: String,
+        opponentUsername: String
+    ): Result<JoinQueueOutcome.Matched> {
+        val matchId = "chal_${sanitizeDocId(roomCode).take(64)}"
+        val path = "match_sessions/$matchId"
+        return try {
+            val uid = requireUserId()
+            require(opponentUid.isNotBlank() && opponentUid != uid) { "Valid opponent required" }
+            val pubSnap = db.collection("users_public").document(uid).get().await()
+            val pub = pubSnap.toObject(UserPublicProfileDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                ?: return Result.failure(IllegalStateException("Complete your player profile first"))
+
+            val entryFee = if (mode == GameMode.PRACTICE) 0L else game.entryFeeDemo.toLong().coerceAtLeast(0L)
+            val totalPool = entryFee * 2L
+            val platformFee = (totalPool * 25L) / 100L
+            val winnerReward = totalPool - platformFee
+            val matchRef = db.collection("match_sessions").document(matchId)
+            val myWalletRef = db.collection("wallets").document(uid)
+            val resTxRef = myWalletRef.collection("transactions").document("res_$matchId")
+
+            val outcome = db.runTransaction { tx ->
+                val snap = tx.get(matchRef)
+                val resTxSnap = tx.get(resTxRef)
+                val wSnap = tx.get(myWalletRef)
+                val existingSession = if (snap.exists()) {
+                    snap.toObject(MatchSessionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                } else null
+
+                if (existingSession != null && (existingSession.status == "COMPLETED" || existingSession.status == "CANCELLED")) {
+                    throw IllegalStateException("This challenge room has already ended")
+                }
+
+                val isHost = existingSession == null || existingSession.hostUid == uid
+                val effectiveFee = existingSession?.entryFeePerPlayer ?: entryFee
+                if (effectiveFee > 0L && !resTxSnap.exists()) {
+                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                        ?: throw IllegalStateException("Wallet not found")
+                    val avail = wallet.effectiveAvailablePoints()
+                    if (avail < effectiveFee) {
+                        throw IllegalStateException("Insufficient balance ($avail SYP available, $effectiveFee SYP required)")
+                    }
+                    val nextRes = wallet.reservedPoints + effectiveFee
+                    val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
+                    tx.update(
+                        myWalletRef,
+                        mapOf(
+                            "availablePoints" to nextAvail,
+                            "reservedPoints" to nextRes,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    tx.set(
+                        resTxRef,
+                        WalletTransactionDoc(
+                            userId = uid,
+                            txRef = "res_$matchId",
+                            typeName = TxType.MATCH_ENTRY_RESERVE.name,
+                            amount = 0L,
+                            balanceBefore = wallet.currentPoints,
+                            balanceAfter = wallet.currentPoints,
+                            feeAmount = 0L,
+                            pointCategory = PointCategory.COMPETITION.name,
+                            description = "Challenge reserve $effectiveFee SYP (${game.titleEn})",
+                            status = TxStatus.PENDING_REVIEW.name
+                        ).toCreateMap()
+                    )
+                }
+
+                if (existingSession == null) {
+                    val session = MatchSessionDoc(
+                        hostUid = uid,
+                        guestUid = opponentUid,
+                        hostUsername = pub.username,
+                        guestUsername = opponentUsername.take(40).ifBlank { "Challenger" },
+                        participantUids = listOf(uid, opponentUid),
+                        gameId = game.id.code,
+                        mode = mode.name,
+                        playStyle = playStyle.name,
+                        entryFeePerPlayer = entryFee,
+                        totalPool = totalPool,
+                        platformFee = platformFee,
+                        winnerReward = winnerReward
+                    )
+                    tx.set(matchRef, session.toCreatePreparingMap())
+                }
+                JoinQueueOutcome.Matched(
+                    matchSessionId = matchId,
+                    opponentUid = if (isHost) (existingSession?.guestUid ?: opponentUid) else (existingSession?.hostUid ?: opponentUid),
+                    opponentUsername = if (isHost) (existingSession?.guestUsername ?: opponentUsername) else (existingSession?.hostUsername ?: opponentUsername),
+                    opponentRating = 1200,
+                    isHost = isHost
+                )
+            }.await()
+
+            Result.success(outcome)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -503,19 +960,49 @@ class FirebaseProductionRepository(
         val ticketPath = "matchmaking_queue/${gameId.code}_$uid"
         return try {
             val docRef = db.document(ticketPath)
-            val snap = docRef.get().await()
-            if (snap.exists()) {
+            val walletRef = db.collection("wallets").document(uid)
+            val refundId = "qref_${sanitizeDocId(gameId.code)}_${System.currentTimeMillis()}"
+            val refundTxRef = walletRef.collection("transactions").document(refundId)
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) return@runTransaction null
                 val status = snap.getString("status")
-                if (status == "SEARCHING") {
-                    docRef.update(
-                        mapOf(
-                            "status" to if (isTimeout) "TIMED_OUT" else "CANCELLED",
-                            "updatedAt" to FieldValue.serverTimestamp()
+                val entryFee = snap.getLong("entryFee") ?: 0L
+                if (status == "SEARCHING" && entryFee > 0L) {
+                    val wSnap = tx.get(walletRef)
+                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                    if (wallet != null && wallet.reservedPoints > 0L) {
+                        val release = minOf(wallet.reservedPoints, entryFee)
+                        val nextRes = (wallet.reservedPoints - release).coerceAtLeast(0L)
+                        val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
+                        tx.update(
+                            walletRef,
+                            mapOf(
+                                "availablePoints" to nextAvail,
+                                "reservedPoints" to nextRes,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
+                        tx.set(
+                            refundTxRef,
+                            WalletTransactionDoc(
+                                userId = uid,
+                                txRef = refundId,
+                                typeName = TxType.REFUND.name,
+                                amount = 0L,
+                                balanceBefore = wallet.currentPoints,
+                                balanceAfter = wallet.currentPoints,
+                                feeAmount = 0L,
+                                pointCategory = PointCategory.COMPETITION.name,
+                                description = if (isTimeout) "Queue timeout release ($release SYP)" else "Queue cancelled release ($release SYP)",
+                                status = TxStatus.COMPLETED.name
+                            ).toCreateMap()
+                        )
+                    }
                 }
-                docRef.delete().await()
-            }
+                tx.delete(docRef)
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -573,20 +1060,120 @@ class FirebaseProductionRepository(
     suspend fun cancelPreparingMatch(matchId: String): Result<Unit> {
         val path = "match_sessions/$matchId"
         return try {
-            requireUserId()
-            db.collection("match_sessions").document(matchId)
-                .update(
-                    mapOf(
-                        "status" to "CANCELLED",
-                        "updatedAt" to FieldValue.serverTimestamp()
+            val uid = requireUserId()
+            val matchRef = db.collection("match_sessions").document(matchId)
+            val walletRef = db.collection("wallets").document(uid)
+            val refundRef = walletRef.collection("transactions").document("refund_$matchId")
+            val payoutRef = walletRef.collection("transactions").document("payout_$matchId")
+            db.runTransaction { tx ->
+                val snap = tx.get(matchRef)
+                if (!snap.exists()) return@runTransaction null
+                val status = snap.getString("status") ?: "PREPARING"
+                if (status == "COMPLETED") return@runTransaction null
+                val entryFee = snap.getLong("entryFeePerPlayer") ?: 0L
+                val mode = snap.getString("mode") ?: GameMode.PRACTICE.name
+                val refundAlready = tx.get(refundRef).exists()
+                val payoutAlready = tx.get(payoutRef).exists()
+                val wSnap = tx.get(walletRef)
+
+                if (status != "CANCELLED") {
+                    tx.update(
+                        matchRef,
+                        mapOf(
+                            "status" to "CANCELLED",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                }
+
+                if (mode != GameMode.PRACTICE.name && entryFee > 0L && !refundAlready && !payoutAlready) {
+                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                    if (wallet != null && wallet.reservedPoints > 0L) {
+                        val release = minOf(wallet.reservedPoints, entryFee)
+                        val nextRes = (wallet.reservedPoints - release).coerceAtLeast(0L)
+                        val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
+                        tx.update(
+                            walletRef,
+                            mapOf(
+                                "availablePoints" to nextAvail,
+                                "reservedPoints" to nextRes,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        tx.set(
+                            refundRef,
+                            WalletTransactionDoc(
+                                userId = uid,
+                                txRef = "refund_$matchId",
+                                typeName = TxType.REFUND.name,
+                                amount = 0L,
+                                balanceBefore = wallet.currentPoints,
+                                balanceAfter = wallet.currentPoints,
+                                feeAmount = 0L,
+                                pointCategory = PointCategory.COMPETITION.name,
+                                description = "Cancelled match release ($release SYP)",
+                                status = TxStatus.COMPLETED.name
+                            ).toCreateMap()
+                        )
+                    }
+                }
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun refundCancelledMatchIfNeeded(matchId: String) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        try {
+            val matchRef = db.collection("match_sessions").document(matchId)
+            val walletRef = db.collection("wallets").document(uid)
+            val refundRef = walletRef.collection("transactions").document("refund_$matchId")
+            val payoutRef = walletRef.collection("transactions").document("payout_$matchId")
+            db.runTransaction { tx ->
+                val snap = tx.get(matchRef)
+                if (!snap.exists() || snap.getString("status") != "CANCELLED") return@runTransaction null
+                if (tx.get(refundRef).exists() || tx.get(payoutRef).exists()) return@runTransaction null
+                val entryFee = snap.getLong("entryFeePerPlayer") ?: 0L
+                val mode = snap.getString("mode") ?: GameMode.PRACTICE.name
+                if (mode == GameMode.PRACTICE.name || entryFee <= 0L) return@runTransaction null
+                val wallet = tx.get(walletRef).toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                    ?: return@runTransaction null
+                if (wallet.reservedPoints <= 0L) return@runTransaction null
+                val release = minOf(wallet.reservedPoints, entryFee)
+                val nextRes = (wallet.reservedPoints - release).coerceAtLeast(0L)
+                val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "availablePoints" to nextAvail,
+                        "reservedPoints" to nextRes,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    refundRef,
+                    WalletTransactionDoc(
+                        userId = uid,
+                        txRef = "refund_$matchId",
+                        typeName = TxType.REFUND.name,
+                        amount = 0L,
+                        balanceBefore = wallet.currentPoints,
+                        balanceAfter = wallet.currentPoints,
+                        feeAmount = 0L,
+                        pointCategory = PointCategory.COMPETITION.name,
+                        description = "Cancelled match release ($release SYP)",
+                        status = TxStatus.COMPLETED.name
+                    ).toCreateMap()
+                )
+                null
+            }.await()
+        } catch (_: Exception) {
         }
     }
 
@@ -676,6 +1263,11 @@ class FirebaseProductionRepository(
             val session = snap.toObject(MatchSessionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
                 ?: return Result.failure(IllegalStateException("Match session not found"))
 
+            if (session.status == "CANCELLED") {
+                refundCancelledMatchIfNeeded(matchId)
+                return Result.success(Unit)
+            }
+
             val hostScoreFinal = if (isHost) myFinalScore.toLong().coerceAtLeast(0L) else opponentFinalScore.toLong().coerceAtLeast(0L)
             val guestScoreFinal = if (!isHost) myFinalScore.toLong().coerceAtLeast(0L) else opponentFinalScore.toLong().coerceAtLeast(0L)
             val winnerUidFinal = when {
@@ -684,7 +1276,7 @@ class FirebaseProductionRepository(
                 else -> ""
             }
 
-            if (session.status != "COMPLETED" && session.status != "CANCELLED") {
+            if (session.status != "COMPLETED") {
                 db.runTransaction { tx ->
                     val fresh = tx.get(ref)
                     val curStatus = fresh.getString("status") ?: "PREPARING"
@@ -708,7 +1300,6 @@ class FirebaseProductionRepository(
                 }.await()
             }
 
-            // Personal wallet + ELO update guarded by deterministic payout_{matchId} doc
             val won = winnerUidFinal == uid
             val draw = winnerUidFinal.isBlank()
             val entryFee = session.entryFeePerPlayer.toInt().coerceAtLeast(0)
@@ -723,23 +1314,26 @@ class FirebaseProductionRepository(
                 val walletRef = db.collection("wallets").document(uid)
                 val pubRef = db.collection("users_public").document(uid)
                 db.runTransaction { tx ->
+                    if (tx.get(txRef).exists()) return@runTransaction null
                     val wSnap = tx.get(walletRef)
                     val pSnap = tx.get(pubRef)
-                    val curPts = (wSnap.getLong("currentPoints") ?: 0L).toInt()
-                    val availPts = (wSnap.getLong("availablePoints") ?: 0L).toInt()
-                    val resPts = (wSnap.getLong("reservedPoints") ?: 0L).toInt()
-                    val earnedTotal = (wSnap.getLong("totalEarned") ?: 0L).toInt()
-                    val spentTotal = (wSnap.getLong("totalSpent") ?: 0L).toInt()
-                    val compPts = (wSnap.getLong("competitionPoints") ?: 0L).toInt()
+                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                    val curPts = (wallet?.currentPoints ?: 0L).toInt()
+                    val resPts = (wallet?.reservedPoints ?: 0L).toInt()
+                    val earnedTotal = (wallet?.totalEarned ?: 0L).toInt()
+                    val spentTotal = (wallet?.totalSpent ?: 0L).toInt()
+                    val compPts = (wallet?.competitionPoints ?: 0L).toInt()
 
                     val isPaid = session.mode != GameMode.PRACTICE.name && entryFee > 0
+                    val releasedFee = if (isPaid) minOf(resPts, entryFee) else 0
+                    val nextRes = (resPts - releasedFee).coerceAtLeast(0)
                     val netDelta = if (!isPaid) 0 else when {
                         won -> winnerReward - entryFee
                         draw -> 0
                         else -> -entryFee
                     }
-                    val nextCur = (curPts + netDelta).coerceAtLeast(0)
-                    val nextAvail = (nextCur - resPts).coerceAtLeast(0)
+                    val nextCur = (curPts + netDelta).coerceAtLeast(nextRes).coerceAtLeast(0)
+                    val nextAvail = (nextCur - nextRes).coerceAtLeast(0)
                     val nextEarned = earnedTotal + if (isPaid && won) winnerReward else 0
                     val nextSpent = spentTotal + if (isPaid) entryFee else 0
                     val nextComp = (compPts + netDelta).coerceAtLeast(0)
@@ -750,7 +1344,7 @@ class FirebaseProductionRepository(
                             mapOf(
                                 "currentPoints" to nextCur.toLong(),
                                 "availablePoints" to nextAvail.toLong(),
-                                "reservedPoints" to resPts.toLong(),
+                                "reservedPoints" to nextRes.toLong(),
                                 "totalEarned" to nextEarned.toLong(),
                                 "totalSpent" to nextSpent.toLong(),
                                 "competitionPoints" to nextComp.toLong(),
@@ -819,6 +1413,344 @@ class FirebaseProductionRepository(
         }
     }
 
+    // ==================== CLOUD DIRECT MESSAGING ====================
+
+    suspend fun getOrCreateCloudDirectChat(peerUid: String): Result<String> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val chatId = directChatIdFor(uid, peerUid)
+        val path = "direct_chats/$chatId"
+        return try {
+            val ref = db.document(path)
+            val snap = ref.get().await()
+            if (!snap.exists()) {
+                val sorted = listOf(uid, peerUid).sorted()
+                ref.set(
+                    mapOf(
+                        "participantUids" to sorted,
+                        "lastMessagePreview" to "",
+                        "lastMessageType" to MessageType.TEXT.name,
+                        "lastSenderId" to uid,
+                        "unreadByUids" to emptyList<String>(),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(chatId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendCloudDirectMessage(
+        chatId: String,
+        peerUid: String,
+        message: ChatMessage
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val cleanChatId = sanitizeDocId(chatId)
+        val chatRef = db.collection("direct_chats").document(cleanChatId)
+        val msgId = sanitizeDocId(message.id)
+        val msgRef = chatRef.collection("messages").document(msgId)
+        val path = "direct_chats/$cleanChatId/messages/$msgId"
+        return try {
+            val participants = listOf(uid, peerUid).sorted()
+            val preview = when (message.type) {
+                MessageType.EMOJI_STICKER -> message.bodyText.ifBlank { "🎯 Sticker" }
+                MessageType.CHALLENGE_INVITE -> "⚔️ ${message.gameId?.name ?: "1V1"} Challenge"
+                MessageType.ROOM_LINK -> "🎮 Room ${message.roomCode}"
+                MessageType.PROFILE_SHARE -> "👤 ${message.sharedProfileSummary}"
+                else -> message.bodyText
+            }.take(500)
+            val bodySafe = message.bodyText.ifBlank { preview }.ifBlank { "..." }.take(2000)
+
+            val msgPayload = mutableMapOf<String, Any>(
+                "senderId" to uid,
+                "senderUsername" to message.senderUsername.take(40).ifBlank { "Player" },
+                "participantUids" to participants,
+                "messageType" to message.type.name.take(40),
+                "bodyText" to bodySafe,
+                "readByUids" to listOf(uid),
+                "reactions" to emptyMap<String, String>(),
+                "deletedBySender" to false,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            message.stickerCode.takeIf { it.isNotBlank() }?.let { msgPayload["stickerCode"] = it.take(64) }
+            message.gameId?.let { msgPayload["gameId"] = it.code.take(40) }
+            message.roomCode.takeIf { it.isNotBlank() }?.let { msgPayload["roomCode"] = it.take(64) }
+            message.sharedProfileUserId.takeIf { it.isNotBlank() }?.let { msgPayload["sharedProfileUserId"] = it.take(128) }
+            message.sharedProfileSummary.takeIf { it.isNotBlank() }?.let { msgPayload["sharedProfileSummary"] = it.take(240) }
+            message.replyToMessageId.takeIf { it.isNotBlank() }?.let { msgPayload["replyToMessageId"] = it.take(128) }
+            message.replyToPreview.takeIf { it.isNotBlank() }?.let { msgPayload["replyToPreview"] = it.take(240) }
+
+            val existingThread = chatRef.get().await()
+            val batch = db.batch()
+            if (!existingThread.exists()) {
+                batch.set(
+                    chatRef,
+                    mapOf(
+                        "participantUids" to participants,
+                        "lastMessagePreview" to preview,
+                        "lastMessageType" to message.type.name.take(40),
+                        "lastSenderId" to uid,
+                        "unreadByUids" to listOf(peerUid),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.update(
+                    chatRef,
+                    mapOf(
+                        "lastMessagePreview" to preview,
+                        "lastMessageType" to message.type.name.take(40),
+                        "lastSenderId" to uid,
+                        "unreadByUids" to listOf(peerUid),
+                        "typingUserId" to null,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.set(msgRef, msgPayload)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markCloudChatRead(chatId: String, unreadMessageIds: List<String>) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        val cleanChatId = sanitizeDocId(chatId)
+        try {
+            val chatRef = db.collection("direct_chats").document(cleanChatId)
+            val snap = chatRef.get().await()
+            if (snap.exists()) {
+                val unread = (snap.get("unreadByUids") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+                if (uid in unread) {
+                    chatRef.update(
+                        mapOf(
+                            "unreadByUids" to unread.filter { it != uid },
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+            unreadMessageIds.take(25).forEach { msgId ->
+                val msgRef = chatRef.collection("messages").document(sanitizeDocId(msgId))
+                msgRef.update("readByUids", FieldValue.arrayUnion(uid)).await()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun toggleCloudMessageReaction(chatId: String, messageId: String, emoji: String): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
+        val cleanChatId = sanitizeDocId(chatId)
+        val cleanMsgId = sanitizeDocId(messageId)
+        val msgRef = db.collection("direct_chats").document(cleanChatId).collection("messages").document(cleanMsgId)
+        return try {
+            db.runTransaction { tx ->
+                val snap = tx.get(msgRef)
+                if (!snap.exists()) return@runTransaction null
+                @Suppress("UNCHECKED_CAST")
+                val existing = (snap.get("reactions") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
+                if (existing[uid] == emoji) existing.remove(uid) else existing[uid] = emoji
+                tx.update(msgRef, "reactions", existing)
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCloudMessage(chatId: String, messageId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
+        val cleanChatId = sanitizeDocId(chatId)
+        val cleanMsgId = sanitizeDocId(messageId)
+        val msgRef = db.collection("direct_chats").document(cleanChatId).collection("messages").document(cleanMsgId)
+        return try {
+            val snap = msgRef.get().await()
+            if (snap.exists() && snap.getString("senderId") == uid) {
+                msgRef.update(
+                    mapOf(
+                        "deletedBySender" to true,
+                        "bodyText" to "[Message deleted]"
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setCloudTypingState(chatId: String, isTyping: Boolean) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        val cleanChatId = sanitizeDocId(chatId)
+        try {
+            val chatRef = db.collection("direct_chats").document(cleanChatId)
+            if (chatRef.get().await().exists()) {
+                chatRef.update(
+                    mapOf(
+                        "typingUserId" to if (isTyping) uid else null,
+                        "typingUpdatedAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    // ==================== WEBRTC SIGNALING ====================
+
+    suspend fun createCallSession(
+        callId: String,
+        calleeId: String,
+        callerName: String,
+        calleeName: String,
+        sdpOffer: String?
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val cleanCallId = sanitizeDocId(callId)
+        val path = "call_sessions/$cleanCallId"
+        return try {
+            val doc = CallSessionDoc(
+                callerId = uid,
+                calleeId = calleeId,
+                callerName = callerName,
+                calleeName = calleeName,
+                participantUids = listOf(uid, calleeId),
+                status = "RINGING",
+                sdpOffer = sdpOffer
+            )
+            db.document(path).set(doc.toCreateMap()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCallSessionOffer(callId: String, sdpOffer: String): Result<Unit> {
+        val cleanCallId = sanitizeDocId(callId)
+        val path = "call_sessions/$cleanCallId"
+        return try {
+            requireUserId()
+            db.document(path).update(
+                mapOf(
+                    "sdpOffer" to sdpOffer.take(16384),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun answerCallSession(callId: String, sdpAnswer: String): Result<Unit> {
+        val cleanCallId = sanitizeDocId(callId)
+        val path = "call_sessions/$cleanCallId"
+        return try {
+            requireUserId()
+            db.document(path).update(
+                mapOf(
+                    "sdpAnswer" to sdpAnswer.take(16384),
+                    "status" to "ANSWERED",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCallSessionStatus(
+        callId: String,
+        status: String,
+        endReason: String? = null
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return Result.success(Unit)
+        val cleanCallId = sanitizeDocId(callId)
+        val path = "call_sessions/$cleanCallId"
+        return try {
+            val snap = db.document(path).get().await()
+            if (!snap.exists()) return Result.success(Unit)
+            val current = snap.getString("status")
+            if (current in listOf("ENDED", "REJECTED", "MISSED")) return Result.success(Unit)
+            val updates = mutableMapOf<String, Any>(
+                "status" to status,
+                "endedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            endReason?.takeIf { it.isNotBlank() }?.let { updates["endReason"] = it.take(120) }
+            db.document(path).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendCallIceCandidate(
+        callId: String,
+        participantUids: List<String>,
+        sdpMid: String,
+        sdpMLineIndex: Int,
+        candidate: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val cleanCallId = sanitizeDocId(callId)
+        val candId = "ice_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        val path = "call_sessions/$cleanCallId/candidates/$candId"
+        return try {
+            val doc = IceCandidateDoc(
+                senderId = uid,
+                participantUids = participantUids,
+                sdpMid = sdpMid,
+                sdpMLineIndex = sdpMLineIndex.toLong(),
+                candidate = candidate
+            )
+            db.document(path).set(doc.toCreateMap()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     // ==================== ROOM SYNC HELPERS ====================
 
     suspend fun syncLeaderboardToRoom(
@@ -826,66 +1758,71 @@ class FirebaseProductionRepository(
         profiles: List<UserPublicProfileDoc>
     ) {
         try {
-            val existingPlayers = roomDb.playerDao().getAllOnce().associateBy { it.id }
-            val existingSupport = existingPlayers[OFFICIAL_SUPPORT_USER_ID]
-                ?: PlayerEntity.fromDomain(SeedData.officialSupportPlayer())
-            roomDb.playerDao().upsert(existingSupport)
+            val nowMs = System.currentTimeMillis()
+            roomDb.withTransaction {
+                val existingPlayers = roomDb.playerDao().getAllOnce().associateBy { it.id }
+                val existingSupport = existingPlayers[OFFICIAL_SUPPORT_USER_ID]
+                    ?: PlayerEntity.fromDomain(SeedData.officialSupportPlayer())
+                roomDb.playerDao().upsert(existingSupport)
 
-            profiles.forEach { doc ->
-                val targetId = doc.userId.ifBlank { doc.id }
-                if (targetId.isBlank() || targetId == OFFICIAL_SUPPORT_USER_ID) return@forEach
-                val prev = existingPlayers[targetId]
-                val merged = if (prev != null) {
-                    prev.copy(
-                        username = doc.username.ifBlank { prev.username },
-                        displayNameAr = doc.displayName.ifBlank { prev.displayNameAr },
-                        displayNameEn = doc.displayName.ifBlank { prev.displayNameEn },
-                        avatarTag = doc.avatarTag.ifBlank { prev.avatarTag },
-                        level = doc.level.toInt().coerceAtLeast(1),
-                        xp = doc.xp.toInt().coerceAtLeast(0),
-                        eloRating = doc.eloRating.toInt().coerceIn(100, 5000),
-                        wins = doc.wins.toInt().coerceAtLeast(0),
-                        losses = doc.losses.toInt().coerceAtLeast(0),
-                        winStreak = doc.winStreak.toInt().coerceAtLeast(0),
-                        favoriteGameCode = doc.favoriteGame,
-                        isCurrentUser = (targetId == activeUid)
-                    )
-                } else {
-                    PlayerEntity(
-                        id = targetId,
-                        username = doc.username,
-                        displayNameAr = doc.displayName,
-                        displayNameEn = doc.displayName,
-                        avatarTag = doc.avatarTag,
-                        level = doc.level.toInt().coerceAtLeast(1),
-                        xp = doc.xp.toInt().coerceAtLeast(0),
-                        eloRating = doc.eloRating.toInt().coerceIn(100, 5000),
-                        wins = doc.wins.toInt().coerceAtLeast(0),
-                        losses = doc.losses.toInt().coerceAtLeast(0),
-                        winStreak = doc.winStreak.toInt().coerceAtLeast(0),
-                        lossStreak = 0,
-                        isCurrentUser = (targetId == activeUid),
-                        isDemoAccount = false,
-                        isBot = false,
-                        isSuspended = false,
-                        adminRoleName = AdminRole.NONE.name,
-                        badgesJoined = "",
-                        favoriteGameCode = doc.favoriteGame,
-                        accountStatusName = AccountStatus.ACTIVE.name,
-                        createdAt = System.currentTimeMillis(),
-                        lastLoginAt = System.currentTimeMillis()
-                    )
-                }
-                roomDb.playerDao().upsert(merged)
-                roomDb.messagingDao().upsertChatProfile(
-                    UserChatProfileEntity.fromDomain(
-                        UserChatProfile(
-                            userId = targetId,
-                            isOnline = doc.online,
-                            lastSeenAt = doc.lastSeenAt?.toDate()?.time ?: System.currentTimeMillis()
+                profiles.forEach { doc ->
+                    val targetId = doc.userId.ifBlank { doc.id }
+                    if (targetId.isBlank() || targetId == OFFICIAL_SUPPORT_USER_ID) return@forEach
+                    val prev = existingPlayers[targetId]
+                    val merged = if (prev != null) {
+                        prev.copy(
+                            username = doc.username.ifBlank { prev.username },
+                            displayNameAr = doc.displayName.ifBlank { prev.displayNameAr },
+                            displayNameEn = doc.displayName.ifBlank { prev.displayNameEn },
+                            avatarTag = doc.avatarTag.ifBlank { prev.avatarTag },
+                            avatarMediaId = doc.photoUrl ?: prev.avatarMediaId,
+                            level = doc.level.toInt().coerceAtLeast(1),
+                            xp = doc.xp.toInt().coerceAtLeast(0),
+                            eloRating = doc.eloRating.toInt().coerceIn(100, 5000),
+                            wins = doc.wins.toInt().coerceAtLeast(0),
+                            losses = doc.losses.toInt().coerceAtLeast(0),
+                            winStreak = doc.winStreak.toInt().coerceAtLeast(0),
+                            favoriteGameCode = doc.favoriteGame.ifBlank { prev.favoriteGameCode },
+                            isCurrentUser = (targetId == activeUid)
+                        )
+                    } else {
+                        PlayerEntity(
+                            id = targetId,
+                            username = doc.username.ifBlank { "Player_${targetId.take(5)}" },
+                            displayNameAr = doc.displayName.ifBlank { doc.username },
+                            displayNameEn = doc.displayName.ifBlank { doc.username },
+                            avatarTag = doc.avatarTag.ifBlank { "1V" },
+                            level = doc.level.toInt().coerceAtLeast(1),
+                            xp = doc.xp.toInt().coerceAtLeast(0),
+                            eloRating = doc.eloRating.toInt().coerceIn(100, 5000),
+                            wins = doc.wins.toInt().coerceAtLeast(0),
+                            losses = doc.losses.toInt().coerceAtLeast(0),
+                            winStreak = doc.winStreak.toInt().coerceAtLeast(0),
+                            lossStreak = 0,
+                            isCurrentUser = (targetId == activeUid),
+                            isDemoAccount = false,
+                            isBot = false,
+                            isSuspended = false,
+                            adminRoleName = AdminRole.NONE.name,
+                            badgesJoined = "",
+                            favoriteGameCode = doc.favoriteGame.ifBlank { GameId.BRAIN_DUEL.code },
+                            avatarMediaId = doc.photoUrl.orEmpty(),
+                            accountStatusName = AccountStatus.ACTIVE.name,
+                            createdAt = doc.createdAt?.toDate()?.time ?: nowMs,
+                            lastLoginAt = doc.lastSeenAt?.toDate()?.time ?: nowMs
+                        )
+                    }
+                    roomDb.playerDao().upsert(merged)
+                    val prevChatProfile = roomDb.messagingDao().getChatProfile(targetId)?.toDomain()
+                    roomDb.messagingDao().upsertChatProfile(
+                        UserChatProfileEntity.fromDomain(
+                            (prevChatProfile ?: UserChatProfile(userId = targetId)).copy(
+                                isOnline = doc.isEffectivelyOnline(nowMs),
+                                lastSeenAt = doc.lastSeenAt?.toDate()?.time ?: prevChatProfile?.lastSeenAt ?: nowMs
+                            )
                         )
                     )
-                )
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -906,91 +1843,222 @@ class FirebaseProductionRepository(
     ) {
         if (uid.isBlank() || pub == null) return
         try {
-            val prev = roomDb.playerDao().getPlayerById(uid)
-            val role = AdminRole.entries.firstOrNull { it.name == adminOp?.role }
-                ?: if (prev != null) (AdminRole.entries.firstOrNull { it.name == prev.adminRoleName } ?: AdminRole.NONE) else AdminRole.NONE
-            val effectiveRole = if (adminOp != null && adminOp.active) role else AdminRole.NONE
-            val customPerms = adminOp?.permissions
-                ?.mapNotNull { name -> com.example.domain.security.AdminPermission.entries.firstOrNull { it.name == name } }
-                ?.toSet()
-            val status = AccountStatus.entries.firstOrNull { it.name == priv?.accountStatus } ?: AccountStatus.ACTIVE
+            val normalizedWallet = wallet?.normalized()
+            roomDb.withTransaction {
+                val prev = roomDb.playerDao().getPlayerById(uid)
+                val role = AdminRole.entries.firstOrNull { it.name == adminOp?.role }
+                    ?: if (prev != null) (AdminRole.entries.firstOrNull { it.name == prev.adminRoleName } ?: AdminRole.NONE) else AdminRole.NONE
+                val effectiveRole = if (adminOp != null && adminOp.active) role else AdminRole.NONE
+                val customPerms = adminOp?.permissions
+                    ?.mapNotNull { name -> com.example.domain.security.AdminPermission.entries.firstOrNull { it.name == name } }
+                    ?.toSet()
+                val status = AccountStatus.entries.firstOrNull { it.name == priv?.accountStatus } ?: AccountStatus.ACTIVE
 
-            val entity = PlayerEntity(
-                id = uid,
-                username = pub.username,
-                displayNameAr = pub.displayName,
-                displayNameEn = pub.displayName,
-                avatarTag = pub.avatarTag,
-                level = pub.level.toInt().coerceAtLeast(1),
-                xp = pub.xp.toInt().coerceAtLeast(0),
-                eloRating = pub.eloRating.toInt().coerceIn(100, 5000),
-                wins = pub.wins.toInt().coerceAtLeast(0),
-                losses = pub.losses.toInt().coerceAtLeast(0),
-                winStreak = pub.winStreak.toInt().coerceAtLeast(0),
-                lossStreak = prev?.lossStreak ?: 0,
-                isCurrentUser = true,
-                isDemoAccount = false,
-                isBot = false,
-                isSuspended = status != AccountStatus.ACTIVE,
-                adminRoleName = effectiveRole.name,
-                badgesJoined = prev?.badgesJoined.orEmpty(),
-                favoriteGameCode = pub.favoriteGame,
-                email = priv?.email ?: prev?.email.orEmpty(),
-                phone = priv?.phone ?: prev?.phone.orEmpty(),
-                accountStatusName = status.name,
-                referralCode = priv?.referralCode ?: prev?.referralCode.orEmpty(),
-                referredByCode = priv?.referredByCode ?: prev?.referredByCode.orEmpty(),
-                avatarMediaId = pub.photoUrl ?: prev?.avatarMediaId.orEmpty(),
-                passwordHash = optionalPasswordHash.ifBlank { prev?.passwordHash.orEmpty() },
-                passwordSalt = optionalPasswordSalt.ifBlank { prev?.passwordSalt.orEmpty() },
-                recoveryKeyHash = prev?.recoveryKeyHash.orEmpty(),
-                createdAt = pub.createdAt?.toDate()?.time ?: prev?.createdAt ?: System.currentTimeMillis(),
-                lastLoginAt = System.currentTimeMillis(),
-                isPrimarySuperAdmin = adminOp?.isPrimarySuperAdmin ?: prev?.isPrimarySuperAdmin ?: false,
-                customPermissionsCsv = AdminPermissionMatrix.serializePermissions(customPerms) ?: prev?.customPermissionsCsv
-            )
-            roomDb.playerDao().clearCurrentUserFlags()
-            roomDb.playerDao().upsert(entity)
-
-            if (wallet != null) {
-                roomDb.walletDao().upsertWallet(
-                    WalletStateEntity(
-                        id = uid,
-                        userId = uid,
-                        currentPoints = wallet.currentPoints.toInt(),
-                        availablePoints = wallet.availablePoints.toInt(),
-                        reservedPoints = wallet.reservedPoints.toInt(),
-                        totalEarned = wallet.totalEarned.toInt(),
-                        totalSpent = wallet.totalSpent.toInt(),
-                        platformCommissionPool = 0,
-                        purchasedPoints = wallet.purchasedPoints.toInt(),
-                        promoPoints = wallet.promoPoints.toInt(),
-                        competitionPoints = wallet.competitionPoints.toInt()
-                    )
+                val entity = PlayerEntity(
+                    id = uid,
+                    username = pub.username,
+                    displayNameAr = pub.displayName,
+                    displayNameEn = pub.displayName,
+                    avatarTag = pub.avatarTag,
+                    level = pub.level.toInt().coerceAtLeast(1),
+                    xp = pub.xp.toInt().coerceAtLeast(0),
+                    eloRating = pub.eloRating.toInt().coerceIn(100, 5000),
+                    wins = pub.wins.toInt().coerceAtLeast(0),
+                    losses = pub.losses.toInt().coerceAtLeast(0),
+                    winStreak = pub.winStreak.toInt().coerceAtLeast(0),
+                    lossStreak = prev?.lossStreak ?: 0,
+                    isCurrentUser = true,
+                    isDemoAccount = false,
+                    isBot = false,
+                    isSuspended = status != AccountStatus.ACTIVE,
+                    adminRoleName = effectiveRole.name,
+                    badgesJoined = prev?.badgesJoined.orEmpty(),
+                    favoriteGameCode = pub.favoriteGame,
+                    email = priv?.email ?: prev?.email.orEmpty(),
+                    phone = priv?.phone ?: prev?.phone.orEmpty(),
+                    accountStatusName = status.name,
+                    referralCode = priv?.referralCode ?: prev?.referralCode.orEmpty(),
+                    referredByCode = priv?.referredByCode ?: prev?.referredByCode.orEmpty(),
+                    avatarMediaId = pub.photoUrl ?: prev?.avatarMediaId.orEmpty(),
+                    passwordHash = optionalPasswordHash.ifBlank { prev?.passwordHash.orEmpty() },
+                    passwordSalt = optionalPasswordSalt.ifBlank { prev?.passwordSalt.orEmpty() },
+                    recoveryKeyHash = prev?.recoveryKeyHash.orEmpty(),
+                    createdAt = pub.createdAt?.toDate()?.time ?: prev?.createdAt ?: System.currentTimeMillis(),
+                    lastLoginAt = System.currentTimeMillis(),
+                    isPrimarySuperAdmin = adminOp?.isPrimarySuperAdmin ?: prev?.isPrimarySuperAdmin ?: false,
+                    customPermissionsCsv = AdminPermissionMatrix.serializePermissions(customPerms) ?: prev?.customPermissionsCsv
                 )
-            }
+                roomDb.playerDao().clearCurrentUserFlags()
+                roomDb.playerDao().upsert(entity)
 
-            if (grantAdminSession && effectiveRole != AdminRole.NONE) {
-                val now = System.currentTimeMillis()
-                roomDb.sessionDao().revokeAllAdminSessions()
-                roomDb.sessionDao().upsert(
-                    UserSessionEntity(
-                        id = "ses_adm_${uid.take(8)}",
-                        userId = uid,
-                        token = PasswordHasher.generateSessionToken(),
-                        isAdminSession = true,
-                        adminRoleName = effectiveRole.name,
-                        deviceLabel = "Verified Google Super Admin",
-                        createdAt = now,
-                        expiresAt = now + 8 * 3600_000L,
-                        revoked = false
+                if (normalizedWallet != null) {
+                    roomDb.walletDao().upsertWallet(
+                        WalletStateEntity(
+                            id = uid,
+                            userId = uid,
+                            currentPoints = normalizedWallet.currentPoints.toInt(),
+                            availablePoints = normalizedWallet.effectiveAvailablePoints().toInt(),
+                            reservedPoints = normalizedWallet.reservedPoints.toInt(),
+                            totalEarned = normalizedWallet.totalEarned.toInt(),
+                            totalSpent = normalizedWallet.totalSpent.toInt(),
+                            platformCommissionPool = 0,
+                            purchasedPoints = normalizedWallet.purchasedPoints.toInt(),
+                            promoPoints = normalizedWallet.promoPoints.toInt(),
+                            competitionPoints = normalizedWallet.competitionPoints.toInt()
+                        )
                     )
-                )
+                }
+
+                if (grantAdminSession && effectiveRole != AdminRole.NONE) {
+                    val now = System.currentTimeMillis()
+                    roomDb.sessionDao().revokeAllAdminSessions()
+                    roomDb.sessionDao().upsert(
+                        UserSessionEntity(
+                            id = "ses_adm_${uid.take(8)}",
+                            userId = uid,
+                            token = PasswordHasher.generateSessionToken(),
+                            isAdminSession = true,
+                            adminRoleName = effectiveRole.name,
+                            deviceLabel = "Verified Google Super Admin",
+                            createdAt = now,
+                            expiresAt = now + 8 * 3600_000L,
+                            revoked = false
+                        )
+                    )
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("FirebaseSync", "Account sync failed: ${e.message}")
+        }
+    }
+
+    suspend fun syncTransactionsToRoom(uid: String, docs: List<WalletTransactionDoc>) {
+        if (uid.isBlank() || docs.isEmpty()) return
+        try {
+            roomDb.withTransaction {
+                val entities = docs.map { doc ->
+                    val stableId = doc.id.ifBlank { doc.txRef }.ifBlank { UUID.randomUUID().toString() }
+                    val existing = roomDb.walletDao().findById(stableId) ?: roomDb.walletDao().findByTxRef(doc.txRef)
+                    WalletTxEntity(
+                        id = existing?.id ?: stableId,
+                        txRef = doc.txRef.ifBlank { stableId },
+                        typeName = doc.typeName.ifBlank { TxType.ADMIN_ADJUSTMENT.name },
+                        amount = doc.amount.toInt(),
+                        balanceAfter = doc.balanceAfter.toInt(),
+                        descriptionAr = existing?.descriptionAr?.takeIf { it.isNotBlank() } ?: doc.description,
+                        descriptionEn = doc.description.ifBlank { existing?.descriptionEn.orEmpty() },
+                        statusName = doc.status.ifBlank { TxStatus.COMPLETED.name },
+                        paymentMethod = existing?.paymentMethod?.ifBlank { "FIRESTORE_LEDGER" } ?: "FIRESTORE_LEDGER",
+                        evidenceNote = existing?.evidenceNote.orEmpty(),
+                        timestamp = doc.createdAt?.toDate()?.time ?: existing?.timestamp ?: System.currentTimeMillis(),
+                        userId = uid,
+                        pointCategoryName = doc.pointCategory.ifBlank { PointCategory.COMPETITION.name },
+                        balanceBefore = doc.balanceBefore.toInt(),
+                        feeAmount = doc.feeAmount.toInt(),
+                        metadata = existing?.metadata.orEmpty()
+                    )
+                }
+                roomDb.walletDao().insertAllTx(entities)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("FirebaseSync", "Transactions sync failed: ${e.message}")
+        }
+    }
+
+    suspend fun syncDirectChatsToRoom(activeUid: String, threads: List<DirectChatThreadDoc>) {
+        if (activeUid.isBlank() || threads.isEmpty()) return
+        try {
+            roomDb.withTransaction {
+                threads.forEach { doc ->
+                    if (doc.participantUids.size != 2) return@forEach
+                    val sorted = doc.participantUids.sorted()
+                    val convId = doc.id.ifBlank { directChatIdFor(sorted[0], sorted[1]) }
+                    val prev = roomDb.messagingDao().getConversationById(convId)?.toDomain()
+                    val msgType = MessageType.entries.firstOrNull { it.name == doc.lastMessageType }
+                        ?: prev?.lastMessageType ?: MessageType.TEXT
+                    val unreadA = if (sorted[0] in doc.unreadByUids) maxOf(1, prev?.unreadCountForA ?: 0) else 0
+                    val unreadB = if (sorted[1] in doc.unreadByUids) maxOf(1, prev?.unreadCountForB ?: 0) else 0
+                    val updated = Conversation(
+                        id = convId,
+                        type = ConversationType.DIRECT,
+                        participantA = sorted[0],
+                        participantB = sorted[1],
+                        titleAr = prev?.titleAr.orEmpty(),
+                        titleEn = prev?.titleEn.orEmpty(),
+                        lastMessagePreview = doc.lastMessagePreview.ifBlank { prev?.lastMessagePreview.orEmpty() },
+                        lastMessageType = msgType,
+                        lastMessageAt = doc.updatedAt?.toDate()?.time ?: prev?.lastMessageAt ?: System.currentTimeMillis(),
+                        lastSenderId = doc.lastSenderId.ifBlank { prev?.lastSenderId.orEmpty() },
+                        unreadCountForA = unreadA,
+                        unreadCountForB = unreadB,
+                        pinnedByA = prev?.pinnedByA ?: false,
+                        pinnedByB = prev?.pinnedByB ?: false,
+                        deletedByA = prev?.deletedByA ?: false,
+                        deletedByB = prev?.deletedByB ?: false,
+                        typingUserId = doc.typingUserId.orEmpty(),
+                        typingUpdatedAt = doc.typingUpdatedAt?.toDate()?.time ?: 0L,
+                        isOfficialVerified = false
+                    )
+                    roomDb.messagingDao().upsertConversation(ConversationEntity.fromDomain(updated))
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("FirebaseSync", "Direct chats sync failed: ${e.message}")
+        }
+    }
+
+    suspend fun syncDirectMessagesToRoom(chatId: String, activeUid: String, docs: List<DirectChatMessageDoc>) {
+        if (chatId.isBlank() || docs.isEmpty()) return
+        try {
+            roomDb.withTransaction {
+                val entities = docs.map { doc ->
+                    val stableId = doc.id.ifBlank { "msg_${doc.senderId.take(6)}_${doc.createdAt?.seconds ?: 0L}" }
+                    val existing = roomDb.messagingDao().getMessageById(stableId)?.toDomain()
+                    val status = when {
+                        doc.readByUids.any { it != doc.senderId } -> MessageDeliveryStatus.READ
+                        doc.senderId != activeUid -> MessageDeliveryStatus.DELIVERED
+                        else -> MessageDeliveryStatus.DELIVERED
+                    }
+                    val domain = ChatMessage(
+                        id = stableId,
+                        conversationId = chatId,
+                        senderId = doc.senderId,
+                        senderUsername = doc.senderUsername,
+                        type = MessageType.entries.firstOrNull { it.name == doc.messageType } ?: MessageType.TEXT,
+                        bodyText = doc.bodyText,
+                        attachmentPath = existing?.attachmentPath.orEmpty(),
+                        attachmentName = existing?.attachmentName.orEmpty(),
+                        attachmentSizeBytes = existing?.attachmentSizeBytes ?: 0L,
+                        voiceDurationSec = existing?.voiceDurationSec ?: 0,
+                        stickerCode = doc.stickerCode.orEmpty(),
+                        sharedProfileUserId = doc.sharedProfileUserId.orEmpty(),
+                        sharedProfileSummary = doc.sharedProfileSummary.orEmpty(),
+                        gameId = doc.gameId?.let { GameId.entries.firstOrNull { g -> g.code == it } },
+                        roomCode = doc.roomCode.orEmpty(),
+                        replyToMessageId = doc.replyToMessageId.orEmpty(),
+                        replyToPreview = doc.replyToPreview.orEmpty(),
+                        reactions = doc.reactions,
+                        deliveryStatus = status,
+                        deletedBySender = doc.deletedBySender,
+                        hiddenForUserIds = existing?.hiddenForUserIds ?: emptySet(),
+                        isReported = existing?.isReported ?: false,
+                        createdAt = doc.createdAt?.toDate()?.time ?: existing?.createdAt ?: System.currentTimeMillis(),
+                        expiresAt = existing?.expiresAt ?: 0L
+                    )
+                    ChatMessageEntity.fromDomain(domain)
+                }
+                roomDb.messagingDao().insertMessages(entities)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("FirebaseSync", "Direct messages sync failed: ${e.message}")
         }
     }
 

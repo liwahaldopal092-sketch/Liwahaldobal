@@ -459,3 +459,218 @@ test('Direct chats and platform_config enforce participant and admin isolation',
   await assertFails(p3Db.collection('direct_chats').doc('chat_1_2').get());
   await assertFails(p3Db.collection('direct_chats').get());
 });
+
+test('Four+ players registration, discovery, and presence heartbeats work for all accounts', async () => {
+  const uids = ['player_1', 'player_2', 'player_3', 'player_4'];
+  const created = tsPast(5000);
+  for (let i = 0; i < uids.length; i++) {
+    const uid = uids[i];
+    const db = dbFor(uid, { email: `${uid}@example.com`, email_verified: true });
+    await assertSucceeds(
+      db.collection('users_public').doc(uid).set({
+        userId: uid,
+        username: `gladiator_${i + 1}`,
+        displayName: `Gladiator ${i + 1}`,
+        avatarTag: `G${i + 1}`,
+        level: 1,
+        xp: 0,
+        eloRating: 1200,
+        wins: 0,
+        losses: 0,
+        winStreak: 0,
+        favoriteGame: 'tank_battle',
+        online: true,
+        lastSeenAt: created,
+        createdAt: created,
+        updatedAt: created,
+      })
+    );
+  }
+
+  const p4Db = dbFor('player_4', { email: 'player_4@example.com', email_verified: true });
+  const listSnap = await assertSucceeds(p4Db.collection('users_public').limit(250).get());
+  if (listSnap.size !== 4) {
+    throw new Error(`Expected 4 users_public docs, got ${listSnap.size}`);
+  }
+
+  // Presence toggle allowed for owner, rejected for other user
+  await assertSucceeds(
+    p4Db.collection('users_public').doc('player_4').update({
+      online: false,
+      lastSeenAt: tsPast(1000),
+      updatedAt: tsPast(1000),
+    })
+  );
+  await assertFails(
+    p4Db.collection('users_public').doc('player_1').update({
+      online: false,
+      lastSeenAt: tsPast(1000),
+      updatedAt: tsPast(1000),
+    })
+  );
+});
+
+test('Admin wallet credit (2500 SYP), owner fee reserve/refund, and cross-user isolation', async () => {
+  const adminDb = dbFor('admin_1', {
+    email: 'liwahaldopal092@gmail.com',
+    email_verified: true,
+  });
+  const p1Db = dbFor('player_1', { email: 'p1@example.com', email_verified: true });
+  const p2Db = dbFor('player_2', { email: 'p2@example.com', email_verified: true });
+  const created = tsPast(5000);
+
+  await assertSucceeds(
+    p1Db.collection('wallets').doc('player_1').set({
+      userId: 'player_1',
+      currentPoints: 0,
+      availablePoints: 0,
+      reservedPoints: 0,
+      totalEarned: 0,
+      totalSpent: 0,
+      purchasedPoints: 0,
+      promoPoints: 0,
+      competitionPoints: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Admin credits 2500 SYP and logs immutable tx
+  await assertSucceeds(
+    adminDb.collection('wallets').doc('player_1').update({
+      currentPoints: 2500,
+      availablePoints: 2500,
+      reservedPoints: 0,
+      totalEarned: 2500,
+      promoPoints: 2500,
+      updatedAt: tsPast(3000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection('wallets').doc('player_1').collection('transactions').doc('tx_adm_2500').set({
+      userId: 'player_1',
+      txRef: 'TX-ADM-2500',
+      typeName: 'ADMIN_ADJUSTMENT',
+      amount: 2500,
+      balanceBefore: 0,
+      balanceAfter: 2500,
+      feeAmount: 0,
+      pointCategory: 'PROMO',
+      description: 'Admin credit 2500 SYP',
+      status: 'COMPLETED',
+      createdAt: tsPast(3000),
+    })
+  );
+
+  // Owner reserves 100 SYP entry fee -> available 2400, reserved 100, current 2500
+  await assertSucceeds(
+    p1Db.collection('wallets').doc('player_1').update({
+      currentPoints: 2500,
+      availablePoints: 2400,
+      reservedPoints: 100,
+      updatedAt: tsPast(2000),
+    })
+  );
+
+  // Invalid wallet math (available + reserved != current) is rejected
+  await assertFails(
+    p1Db.collection('wallets').doc('player_1').update({
+      currentPoints: 2500,
+      availablePoints: 2500,
+      reservedPoints: 100,
+      updatedAt: tsPast(1500),
+    })
+  );
+
+  // Cross-user cannot read or adjust player_1 wallet
+  await assertFails(p2Db.collection('wallets').doc('player_1').get());
+  await assertFails(
+    p2Db.collection('wallets').doc('player_1').update({
+      currentPoints: 0,
+      availablePoints: 0,
+      reservedPoints: 0,
+      updatedAt: tsPast(1000),
+    })
+  );
+});
+
+test('Direct chat rich messages, read receipts, reactions, and WebRTC call_sessions isolation', async () => {
+  const p1Db = dbFor('player_1', { email: 'p1@example.com', email_verified: true });
+  const p2Db = dbFor('player_2', { email: 'p2@example.com', email_verified: true });
+  const p3Db = dbFor('player_3', { email: 'p3@example.com', email_verified: true });
+  const created = tsPast(4000);
+
+  await assertSucceeds(
+    p1Db.collection('direct_chats').doc('conv_player_1__player_2').set({
+      participantUids: ['player_1', 'player_2'],
+      lastMessagePreview: 'Challenge Duel!',
+      lastMessageType: 'CHALLENGE_INVITE',
+      lastSenderId: 'player_1',
+      unreadByUids: ['player_2'],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    p1Db.collection('direct_chats').doc('conv_player_1__player_2').collection('messages').doc('msg_1').set({
+      senderId: 'player_1',
+      senderUsername: 'gladiator_1',
+      participantUids: ['player_1', 'player_2'],
+      messageType: 'CHALLENGE_INVITE',
+      bodyText: 'Join Tank Battle?',
+      gameId: 'tank_battle',
+      roomCode: 'TNK-101',
+      readByUids: ['player_1'],
+      reactions: {},
+      deletedBySender: false,
+      createdAt: created,
+    })
+  );
+
+  // Recipient marks read & reacts; outsider cannot read or update
+  await assertSucceeds(
+    p2Db.collection('direct_chats').doc('conv_player_1__player_2').collection('messages').doc('msg_1').update({
+      readByUids: ['player_1', 'player_2'],
+      reactions: { player_2: '🔥' },
+    })
+  );
+  await assertFails(
+    p3Db.collection('direct_chats').doc('conv_player_1__player_2').collection('messages').doc('msg_1').get()
+  );
+
+  // WebRTC call_sessions & ICE candidates
+  await assertSucceeds(
+    p1Db.collection('call_sessions').doc('call_1_2').set({
+      callerId: 'player_1',
+      calleeId: 'player_2',
+      callerName: 'Gladiator 1',
+      calleeName: 'Gladiator 2',
+      participantUids: ['player_1', 'player_2'],
+      status: 'RINGING',
+      sdpOffer: 'v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\n',
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    p2Db.collection('call_sessions').doc('call_1_2').update({
+      sdpAnswer: 'v=0\r\no=- 456 2 IN IP4 127.0.0.1\r\n',
+      status: 'ANSWERED',
+      updatedAt: tsPast(2000),
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('call_sessions').doc('call_1_2').collection('candidates').doc('cand_1').set({
+      senderId: 'player_1',
+      participantUids: ['player_1', 'player_2'],
+      sdpMid: 'audio',
+      sdpMLineIndex: 0,
+      candidate: 'candidate:1 1 UDP 2122252543 192.0.2.1 54321 typ host',
+      createdAt: tsPast(1500),
+    })
+  );
+  await assertFails(p3Db.collection('call_sessions').doc('call_1_2').get());
+  await assertFails(p3Db.collection('call_sessions').doc('call_1_2').collection('candidates').doc('cand_1').get());
+});
+

@@ -142,12 +142,32 @@ class V2ViewModelActions(
 
     fun adjustBalance(playerId: String, category: PointCategory, delta: Int, reason: String) {
         scope.launch {
-            val res = container.walletRepository.adminAdjustBalance(
-                token(), playerId, category, delta,
-                "تعديل إداري (${category.titleAr}): $reason",
-                "Admin adjustment (${category.titleEn}): $reason"
-            )
-            handleResult(res, "تعديل رصيد $delta ل.س", "Adjusted balance by $delta SYP", playerId)
+            if (container.isFirebaseAvailable && !stateProvider().cloudAuthUid.isNullOrBlank()) {
+                val permCheck = runCatching {
+                    container.adminGuard.requirePermission(
+                        token(),
+                        com.example.domain.security.AdminPermission.MANAGE_WALLET_ECONOMY
+                    )
+                }
+                if (permCheck.isFailure) {
+                    handleResult(permCheck, "تعديل رصيد $delta ل.س", "Adjusted balance by $delta SYP", playerId)
+                    return@launch
+                }
+                val res = container.productionRepository.adminAdjustPlayerWallet(
+                    playerId = playerId,
+                    category = category,
+                    delta = delta,
+                    reasonEn = "Admin adjustment (${category.titleEn}): $reason"
+                )
+                handleResult(res, "تعديل رصيد $delta ل.س", "Adjusted balance by $delta SYP", playerId)
+            } else {
+                val res = container.walletRepository.adminAdjustBalance(
+                    token(), playerId, category, delta,
+                    "تعديل إداري (${category.titleAr}): $reason",
+                    "Admin adjustment (${category.titleEn}): $reason"
+                )
+                handleResult(res, "تعديل رصيد $delta ل.س", "Adjusted balance by $delta SYP", playerId)
+            }
         }
     }
 

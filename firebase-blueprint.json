@@ -194,7 +194,11 @@
       "properties": {
         "participantUids": { "type": "array" },
         "lastMessagePreview": { "type": "string" },
+        "lastMessageType": { "type": "string" },
         "lastSenderId": { "type": "string" },
+        "unreadByUids": { "type": "array" },
+        "typingUserId": { "type": "string" },
+        "typingUpdatedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -202,7 +206,7 @@
     },
     "DirectChatMessage": {
       "title": "DirectChatMessage",
-      "description": "Immutable direct message inside a chat thread.",
+      "description": "Direct message inside a chat thread supporting rich challenges, receipts, and reactions.",
       "type": "object",
       "properties": {
         "senderId": { "type": "string" },
@@ -210,9 +214,53 @@
         "participantUids": { "type": "array" },
         "messageType": { "type": "string" },
         "bodyText": { "type": "string" },
+        "stickerCode": { "type": "string" },
+        "gameId": { "type": "string" },
+        "roomCode": { "type": "string" },
+        "sharedProfileUserId": { "type": "string" },
+        "sharedProfileSummary": { "type": "string" },
+        "replyToMessageId": { "type": "string" },
+        "replyToPreview": { "type": "string" },
+        "readByUids": { "type": "array" },
+        "reactions": { "type": "object" },
+        "deletedBySender": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "senderUsername", "participantUids", "messageType", "bodyText", "createdAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "WebRTC peer-to-peer audio call signaling session between two participants.",
+      "type": "object",
+      "properties": {
+        "callerId": { "type": "string" },
+        "calleeId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "status": { "type": "string", "enum": ["RINGING", "ANSWERED", "CONNECTED", "ENDED", "REJECTED", "MISSED"] },
+        "sdpOffer": { "type": "string" },
+        "sdpAnswer": { "type": "string" },
+        "endedBy": { "type": "string" },
+        "endReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callerId", "calleeId", "callerName", "calleeName", "participantUids", "status", "createdAt", "updatedAt"]
+    },
+    "IceCandidateDoc": {
+      "title": "IceCandidateDoc",
+      "description": "WebRTC trickle ICE candidate scoped to call participants.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "candidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "participantUids", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
     }
   },
   "firestore": {
@@ -263,6 +311,14 @@
     "/direct_chats/{chatId}/messages/{msgId}": {
       "schema": { "$ref": "#/entities/DirectChatMessage" },
       "description": "Direct chat messages with denormalized participantUids."
+    },
+    "/call_sessions/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "WebRTC audio call signaling session between 2 participants."
+    },
+    "/call_sessions/{callId}/candidates/{candId}": {
+      "schema": { "$ref": "#/entities/IceCandidateDoc" },
+      "description": "WebRTC trickle ICE candidates scoped to call participants."
     }
   }
 }

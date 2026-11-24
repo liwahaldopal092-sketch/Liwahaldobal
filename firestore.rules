@@ -208,24 +208,74 @@ service cloud.firestore {
 
     function isValidDirectChat(data) {
       return data.keys().hasAll(['participantUids', 'lastMessagePreview', 'lastSenderId', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['participantUids', 'lastMessagePreview', 'lastSenderId', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['participantUids', 'lastMessagePreview', 'lastMessageType', 'lastSenderId', 'unreadByUids', 'typingUserId', 'typingUpdatedAt', 'createdAt', 'updatedAt']) &&
              data.participantUids is list && data.participantUids.size() == 2 &&
              request.auth.uid in data.participantUids &&
              data.lastMessagePreview is string && data.lastMessagePreview.size() <= 500 &&
+             (!('lastMessageType' in data) || data.lastMessageType == null || (data.lastMessageType is string && data.lastMessageType.size() <= 40)) &&
              data.lastSenderId is string && isValidId(data.lastSenderId) &&
+             (!('unreadByUids' in data) || (data.unreadByUids is list && data.unreadByUids.size() <= 2 && (data.unreadByUids.size() == 0 || data.unreadByUids[0] is string))) &&
+             (!('typingUserId' in data) || data.typingUserId == null || (data.typingUserId is string && isValidId(data.typingUserId))) &&
+             (!('typingUpdatedAt' in data) || data.typingUpdatedAt == null || (data.typingUpdatedAt is timestamp && data.typingUpdatedAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidDirectMessage(data) {
       return data.keys().hasAll(['senderId', 'senderUsername', 'participantUids', 'messageType', 'bodyText', 'createdAt']) &&
-             data.keys().hasOnly(['senderId', 'senderUsername', 'participantUids', 'messageType', 'bodyText', 'createdAt']) &&
-             data.senderId == request.auth.uid &&
+             data.keys().hasOnly([
+               'senderId', 'senderUsername', 'participantUids', 'messageType', 'bodyText',
+               'stickerCode', 'gameId', 'roomCode', 'sharedProfileUserId', 'sharedProfileSummary',
+               'replyToMessageId', 'replyToPreview', 'readByUids', 'reactions', 'deletedBySender',
+               'createdAt'
+             ]) &&
+             data.senderId is string && isValidId(data.senderId) &&
              data.senderUsername is string && data.senderUsername.size() >= 2 && data.senderUsername.size() <= 40 &&
              data.participantUids is list && data.participantUids.size() == 2 &&
              request.auth.uid in data.participantUids &&
              data.messageType is string && data.messageType.size() >= 2 && data.messageType.size() <= 40 &&
              data.bodyText is string && data.bodyText.size() >= 1 && data.bodyText.size() <= 2000 &&
+             (!('stickerCode' in data) || data.stickerCode == null || (data.stickerCode is string && data.stickerCode.size() <= 64)) &&
+             (!('gameId' in data) || data.gameId == null || (data.gameId is string && data.gameId.size() <= 40)) &&
+             (!('roomCode' in data) || data.roomCode == null || (data.roomCode is string && data.roomCode.size() <= 64)) &&
+             (!('sharedProfileUserId' in data) || data.sharedProfileUserId == null || (data.sharedProfileUserId is string && data.sharedProfileUserId.size() <= 128)) &&
+             (!('sharedProfileSummary' in data) || data.sharedProfileSummary == null || (data.sharedProfileSummary is string && data.sharedProfileSummary.size() <= 240)) &&
+             (!('replyToMessageId' in data) || data.replyToMessageId == null || (data.replyToMessageId is string && data.replyToMessageId.size() <= 128)) &&
+             (!('replyToPreview' in data) || data.replyToPreview == null || (data.replyToPreview is string && data.replyToPreview.size() <= 240)) &&
+             (!('readByUids' in data) || (data.readByUids is list && data.readByUids.size() <= 2 && (data.readByUids.size() == 0 || data.readByUids[0] is string))) &&
+             (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 10)) &&
+             (!('deletedBySender' in data) || data.deletedBySender is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCallSession(data) {
+      return data.keys().hasAll(['callerId', 'calleeId', 'callerName', 'calleeName', 'participantUids', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['callerId', 'calleeId', 'callerName', 'calleeName', 'participantUids', 'status', 'sdpOffer', 'sdpAnswer', 'endedBy', 'endReason', 'createdAt', 'updatedAt']) &&
+             data.callerId is string && isValidId(data.callerId) &&
+             data.calleeId is string && isValidId(data.calleeId) &&
+             data.callerId != data.calleeId &&
+             data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 60 &&
+             data.calleeName is string && data.calleeName.size() >= 1 && data.calleeName.size() <= 60 &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.callerId in data.participantUids && data.calleeId in data.participantUids &&
+             data.status in ['RINGING', 'ANSWERED', 'CONNECTED', 'ENDED', 'REJECTED', 'MISSED'] &&
+             (!('sdpOffer' in data) || data.sdpOffer == null || (data.sdpOffer is string && data.sdpOffer.size() <= 16384)) &&
+             (!('sdpAnswer' in data) || data.sdpAnswer == null || (data.sdpAnswer is string && data.sdpAnswer.size() <= 16384)) &&
+             (!('endedBy' in data) || data.endedBy == null || (data.endedBy is string && isValidId(data.endedBy))) &&
+             (!('endReason' in data) || data.endReason == null || (data.endReason is string && data.endReason.size() <= 120)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidIceCandidate(data) {
+      return data.keys().hasAll(['senderId', 'participantUids', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt']) &&
+             data.keys().hasOnly(['senderId', 'participantUids', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt']) &&
+             data.senderId is string && isValidId(data.senderId) &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             request.auth.uid in data.participantUids &&
+             data.sdpMid is string && data.sdpMid.size() <= 64 &&
+             data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 &&
+             data.candidate is string && data.candidate.size() >= 1 && data.candidate.size() <= 2048 &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -459,12 +509,85 @@ service cloud.firestore {
                        isValidDirectChat(incoming()) &&
                        incoming().participantUids == existing().participantUids &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastSenderId', 'updatedAt']);
+                       (
+                         isAdmin() ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'lastMessagePreview', 'lastMessageType', 'lastSenderId',
+                           'unreadByUids', 'typingUserId', 'typingUpdatedAt', 'updatedAt'
+                         ])
+                       );
       allow delete: if isAdmin() && isValidId(chatId);
 
       match /messages/{msgId} {
         allow get, list: if isSignedIn() && (request.auth.uid in resource.data.participantUids || isAdmin());
-        allow create: if isSignedIn() && isValidId(msgId) && isValidDirectMessage(incoming());
+        allow create: if isSignedIn() &&
+                         isValidId(msgId) &&
+                         isValidDirectMessage(incoming()) &&
+                         incoming().senderId == request.auth.uid;
+        allow update: if isSignedIn() &&
+                         isValidId(msgId) &&
+                         isValidDirectMessage(incoming()) &&
+                         request.auth.uid in existing().participantUids &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().senderUsername == existing().senderUsername &&
+                         incoming().participantUids == existing().participantUids &&
+                         incoming().messageType == existing().messageType &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           isAdmin() ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['reactions']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'reactions']) ||
+                           (
+                             request.auth.uid == existing().senderId &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['deletedBySender', 'bodyText'])
+                           )
+                         );
+        allow delete: if false;
+      }
+    }
+
+    // 10. Real-Time WebRTC Call Signaling Sessions & ICE Candidates (participants ONLY)
+    match /call_sessions/{callId} {
+      allow get: if isSignedIn() && isValidId(callId) && (request.auth.uid in resource.data.participantUids || isAdmin());
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantUids || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(callId) &&
+                       isValidCallSession(incoming()) &&
+                       incoming().callerId == request.auth.uid &&
+                       incoming().status == 'RINGING';
+      allow update: if isSignedIn() &&
+                       isValidId(callId) &&
+                       isValidCallSession(incoming()) &&
+                       incoming().callerId == existing().callerId &&
+                       incoming().calleeId == existing().calleeId &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           request.auth.uid in existing().participantUids &&
+                           !(existing().status in ['ENDED', 'REJECTED', 'MISSED']) &&
+                           (
+                             (request.auth.uid == existing().calleeId &&
+                              incoming().diff(existing()).affectedKeys().hasOnly(['sdpAnswer', 'status', 'updatedAt'])) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedBy', 'endReason', 'updatedAt']) ||
+                             (request.auth.uid == existing().callerId &&
+                              incoming().diff(existing()).affectedKeys().hasOnly(['sdpOffer', 'updatedAt']))
+                           )
+                         )
+                       );
+      allow delete: if isSuperAdmin() && isValidId(callId);
+
+      match /candidates/{candId} {
+        allow get, list: if isSignedIn() && (request.auth.uid in resource.data.participantUids || isAdmin());
+        allow create: if isSignedIn() &&
+                         isValidId(candId) &&
+                         isValidIceCandidate(incoming()) &&
+                         incoming().senderId == request.auth.uid &&
+                         exists(/databases/$(database)/documents/call_sessions/$(callId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/call_sessions/$(callId)).data.participantUids &&
+                         incoming().participantUids == get(/databases/$(database)/documents/call_sessions/$(callId)).data.participantUids;
         allow update, delete: if false;
       }
     }

@@ -198,7 +198,10 @@ fun RankedScreen(
                         }
                     }
 
-                    itemsIndexed(state.allPlayers.sortedByDescending { it.eloRating }) { idx, p ->
+                    val rankedList = state.allPlayers
+                        .filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID }
+                        .sortedByDescending { it.eloRating }
+                    itemsIndexed(rankedList) { idx, p ->
                         val div = CompetitionEconomy.resolveDivision(p.eloRating, state.economyConfig.divisionThresholds)
                         GlassCard(
                             accentColor = if (p.isCurrentUser) OneVOneTheme.colors.purple else OneVOneTheme.colors.glassBorder,
@@ -227,9 +230,11 @@ fun RankedScreen(
             }
             2 -> {
                 val skillGames = state.games.filter { !it.isChanceDemoOnly }
-                val sorted = state.allPlayers.sortedByDescending {
-                    if (it.favoriteGame == selectedGameFilter) it.eloRating + 120 else it.eloRating
-                }
+                val sorted = state.allPlayers
+                    .filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID }
+                    .sortedByDescending {
+                        if (it.favoriteGame == selectedGameFilter) it.eloRating + 120 else it.eloRating
+                    }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),

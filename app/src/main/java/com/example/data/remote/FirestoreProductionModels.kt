@@ -76,6 +76,12 @@ data class UserPublicProfileDoc(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun isEffectivelyOnline(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!online) return false
+        val seenMs = lastSeenAt?.toDate()?.time ?: return true
+        return (nowMs - seenMs) <= PRESENCE_STALE_TIMEOUT_MS
+    }
+
     @Suppress("UNCHECKED_CAST")
     fun toCreateMap(): Map<String, Any> = mapOf(
         "userId" to userId,
@@ -95,6 +101,10 @@ data class UserPublicProfileDoc(
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     ).filterValues { it != null } as Map<String, Any>
+
+    companion object {
+        const val PRESENCE_STALE_TIMEOUT_MS = 75_000L
+    }
 }
 
 @Keep
@@ -139,6 +149,20 @@ data class PlayerWalletDoc(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun effectiveAvailablePoints(): Long =
+        if (availablePoints == 0L && reservedPoints == 0L && currentPoints > 0L) {
+            currentPoints.coerceAtLeast(0L)
+        } else {
+            availablePoints.coerceAtLeast(0L)
+        }
+
+    fun normalized(): PlayerWalletDoc =
+        copy(
+            currentPoints = currentPoints.coerceAtLeast(0L),
+            availablePoints = effectiveAvailablePoints(),
+            reservedPoints = reservedPoints.coerceAtLeast(0L)
+        )
+
     fun toZeroCreateMap(uid: String): Map<String, Any> = mapOf(
         "userId" to uid,
         "currentPoints" to 0L,
@@ -316,7 +340,11 @@ data class DirectChatThreadDoc(
     @DocumentId val id: String = "",
     val participantUids: List<String> = emptyList(),
     val lastMessagePreview: String = "",
+    val lastMessageType: String? = null,
     val lastSenderId: String = "",
+    val unreadByUids: List<String> = emptyList(),
+    val typingUserId: String? = null,
+    @ServerTimestamp val typingUpdatedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -330,5 +358,67 @@ data class DirectChatMessageDoc(
     val participantUids: List<String> = emptyList(),
     val messageType: String = "TEXT",
     val bodyText: String = "",
+    val stickerCode: String? = null,
+    val gameId: String? = null,
+    val roomCode: String? = null,
+    val sharedProfileUserId: String? = null,
+    val sharedProfileSummary: String? = null,
+    val replyToMessageId: String? = null,
+    val replyToPreview: String? = null,
+    val readByUids: List<String> = emptyList(),
+    val reactions: Map<String, String> = emptyMap(),
+    val deletedBySender: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class CallSessionDoc(
+    @DocumentId val id: String = "",
+    val callerId: String = "",
+    val calleeId: String = "",
+    val callerName: String = "",
+    val calleeName: String = "",
+    val participantUids: List<String> = emptyList(),
+    val status: String = "RINGING",
+    val sdpOffer: String? = null,
+    val sdpAnswer: String? = null,
+    val endedBy: String? = null,
+    val endReason: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @Suppress("UNCHECKED_CAST")
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "callerId" to callerId,
+        "calleeId" to calleeId,
+        "callerName" to callerName.take(60).ifBlank { "Player" },
+        "calleeName" to calleeName.take(60).ifBlank { "Player" },
+        "participantUids" to participantUids,
+        "status" to "RINGING",
+        "sdpOffer" to sdpOffer?.take(16384),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null } as Map<String, Any>
+}
+
+@Keep
+@IgnoreExtraProperties
+data class IceCandidateDoc(
+    @DocumentId val id: String = "",
+    val senderId: String = "",
+    val participantUids: List<String> = emptyList(),
+    val sdpMid: String = "",
+    val sdpMLineIndex: Long = 0L,
+    val candidate: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "senderId" to senderId,
+        "participantUids" to participantUids,
+        "sdpMid" to sdpMid.take(64),
+        "sdpMLineIndex" to sdpMLineIndex.coerceAtLeast(0L),
+        "candidate" to candidate.take(2048),
+        "createdAt" to FieldValue.serverTimestamp()
+    )
+}

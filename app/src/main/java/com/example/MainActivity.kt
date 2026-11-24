@@ -6,9 +6,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -21,15 +24,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.data.remote.ProductionAuthManager
 import com.example.domain.model.AdminRole
 import com.example.domain.model.CallDirection
@@ -64,7 +70,7 @@ object Routes {
     const val PROFILE = "profile"
     const val SETTINGS = "settings"
     const val CALL_HISTORY = "call_history"
-    const val ACTIVE_CALL = "voice_call/{peerId}/{peerName}/{direction}"
+    const val ACTIVE_CALL = "voice_call/{peerId}/{peerName}/{direction}?callId={callId}"
     const val AUTH = "auth"
     const val ACCOUNT_SECURITY = "account_security"
     const val BRAIN_DUEL = "game_brain_duel"
@@ -211,7 +217,7 @@ fun OneVOneClubRoot(
                                 ProductionAuthManager.signOut(
                                     context = context,
                                     scope = coroutineScope,
-                                    beforeFirebaseSignOut = { viewModel.clearLocalOnSignOut() }
+                                    beforeFirebaseSignOut = { viewModel.prepareCloudSignOut() }
                                 )
                             }
                         )
@@ -250,7 +256,7 @@ fun OneVOneClubRoot(
                                 ProductionAuthManager.signOut(
                                     context = context,
                                     scope = coroutineScope,
-                                    beforeFirebaseSignOut = { viewModel.clearLocalOnSignOut() }
+                                    beforeFirebaseSignOut = { viewModel.prepareCloudSignOut() }
                                 )
                             }
                         )
@@ -402,7 +408,7 @@ fun OneVOneClubRoot(
 
     fun startVoiceCall(peerId: String, peerName: String) {
         viewModel.playSfx(SfxCue.CLICK)
-        navController.navigate("voice_call/${Uri.encode(peerId)}/${Uri.encode(peerName)}/OUTGOING")
+        navController.navigate("voice_call/${Uri.encode(peerId)}/${Uri.encode(peerName)}/OUTGOING?callId=")
     }
 
     val avatarPath = remember(state.currentUser?.avatarMediaId, state.mediaAssets) {
@@ -596,6 +602,82 @@ fun OneVOneClubRoot(
                                     }
                                 }
 
+                                val activeIncomingCall = state.incomingCall
+                                AnimatedVisibility(
+                                    visible = isFirebaseAvailable &&
+                                        activeIncomingCall != null &&
+                                        activeIncomingCall.id.isNotBlank() &&
+                                        currentRoute?.startsWith("voice_call") != true
+                                ) {
+                                    if (activeIncomingCall != null) {
+                                        Surface(
+                                            color = ObsidianGraphite.copy(alpha = 0.96f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.7f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                                .testTag("incoming_call_banner")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Call,
+                                                    contentDescription = null,
+                                                    tint = EmeraldWin
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (state.language == AppLanguage.AR) "مكالمة صوتية واردة" else "Incoming Voice Call",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = EmeraldWin,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = activeIncomingCall.callerName.ifBlank { "Player" },
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = PureWhite,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                FilledTonalButton(
+                                                    onClick = { viewModel.declineIncomingCall(activeIncomingCall.id) },
+                                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                                        containerColor = CrimsonAlert.copy(alpha = 0.25f),
+                                                        contentColor = CrimsonAlert
+                                                    ),
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("incoming_call_decline_btn")
+                                                ) {
+                                                    Icon(Icons.Filled.CallEnd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                }
+                                                Button(
+                                                    onClick = {
+                                                        val callerId = Uri.encode(activeIncomingCall.callerId)
+                                                        val callerName = Uri.encode(activeIncomingCall.callerName.ifBlank { "Player" })
+                                                        val cId = Uri.encode(activeIncomingCall.id)
+                                                        navController.navigate("voice_call/$callerId/$callerName/INCOMING?callId=$cId") {
+                                                            launchSingleTop = true
+                                                        }
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = ObsidianGraphite),
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("incoming_call_accept_btn")
+                                                ) {
+                                                    Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 if (isSignedOut && !isAdminRoute && !pendingAdminRoute) {
                                     AuthScreen(
                                         state = state,
@@ -716,17 +798,54 @@ fun OneVOneClubRoot(
                                                 messagesFlow = msgFlow,
                                                 chatActions = viewModel.chatActions,
                                                 onAcceptChallengeOrJoinRoom = { gId, roomCode ->
-                                                    viewModel.updateMatchSetup(
-                                                        com.example.ui.MatchSetup(
-                                                            gameId = gId,
-                                                            mode = com.example.domain.model.GameMode.PRACTICE,
-                                                            playStyle = com.example.domain.model.PlayStyle.REAL_TIME,
-                                                            matchmakingKind = com.example.domain.model.MatchmakingKind.PRIVATE_MATCH,
-                                                            bot = null,
-                                                            inviteCode = roomCode
+                                                    val conv = state.conversations.firstOrNull { it.id == convId }
+                                                    val opponentUid = conv?.otherParticipantId(myId).orEmpty()
+                                                    val opponentName = state.allPlayers.firstOrNull { it.id == opponentUid }?.username ?: "Challenger"
+                                                    val gameItem = state.games.firstOrNull { it.id == gId }
+                                                    if (isFirebaseAvailable &&
+                                                        !state.cloudAuthUid.isNullOrBlank() &&
+                                                        opponentUid.isNotBlank() &&
+                                                        opponentUid != com.example.domain.model.OFFICIAL_SUPPORT_USER_ID &&
+                                                        gameItem != null
+                                                    ) {
+                                                        viewModel.createOrJoinChallengeMatch(
+                                                            roomCode = roomCode,
+                                                            game = gameItem,
+                                                            opponentUid = opponentUid,
+                                                            opponentUsername = opponentName
+                                                        ) { res ->
+                                                            res.onSuccess { matched ->
+                                                                viewModel.updateMatchSetup(
+                                                                    com.example.ui.MatchSetup(
+                                                                        gameId = gId,
+                                                                        mode = if (gameItem.supportsRanked) com.example.domain.model.GameMode.RANKED else com.example.domain.model.GameMode.PRACTICE,
+                                                                        playStyle = if (gameItem.supportsRealTime) com.example.domain.model.PlayStyle.REAL_TIME else com.example.domain.model.PlayStyle.TURN_BASED,
+                                                                        matchmakingKind = com.example.domain.model.MatchmakingKind.PRIVATE_MATCH,
+                                                                        bot = null,
+                                                                        inviteCode = roomCode,
+                                                                        matchSessionId = matched.matchSessionId,
+                                                                        opponentUid = matched.opponentUid,
+                                                                        opponentName = matched.opponentUsername,
+                                                                        opponentRating = matched.opponentRating,
+                                                                        isHost = matched.isHost
+                                                                    )
+                                                                )
+                                                                launchGameRoute(gId)
+                                                            }
+                                                        }
+                                                    } else {
+                                                        viewModel.updateMatchSetup(
+                                                            com.example.ui.MatchSetup(
+                                                                gameId = gId,
+                                                                mode = com.example.domain.model.GameMode.PRACTICE,
+                                                                playStyle = com.example.domain.model.PlayStyle.REAL_TIME,
+                                                                matchmakingKind = com.example.domain.model.MatchmakingKind.PRIVATE_MATCH,
+                                                                bot = null,
+                                                                inviteCode = roomCode
+                                                            )
                                                         )
-                                                    )
-                                                    launchGameRoute(gId)
+                                                        launchGameRoute(gId)
+                                                    }
                                                 },
                                                 onOpenFriendOrProfile = { targetId ->
                                                     navController.navigate("player_profile/${Uri.encode(targetId)}")
@@ -771,16 +890,37 @@ fun OneVOneClubRoot(
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
-                                        composable(Routes.ACTIVE_CALL) { entry ->
+                                        composable(
+                                            route = Routes.ACTIVE_CALL,
+                                            arguments = listOf(
+                                                navArgument("callId") {
+                                                    type = NavType.StringType
+                                                    nullable = true
+                                                    defaultValue = ""
+                                                }
+                                            )
+                                        ) { entry ->
                                             val peerId = Uri.decode(entry.arguments?.getString("peerId").orEmpty())
                                             val peerName = Uri.decode(entry.arguments?.getString("peerName").orEmpty())
                                             val dirStr = entry.arguments?.getString("direction").orEmpty()
+                                            val callId = Uri.decode(entry.arguments?.getString("callId").orEmpty())
                                             val dir = CallDirection.entries.firstOrNull { it.name == dirStr } ?: CallDirection.OUTGOING
                                             CallScreen(
                                                 peerId = peerId,
                                                 peerName = peerName,
                                                 direction = dir,
                                                 state = state,
+                                                callIdArg = callId,
+                                                isFirebaseAvailable = isFirebaseAvailable,
+                                                observeCallSession = viewModel::observeCallSession,
+                                                observeCallIceCandidates = viewModel::observeCallIceCandidates,
+                                                onCreateCallSession = { id, cId, cName, ceName, sdp ->
+                                                    viewModel.createCallSession(id, cId, cName, ceName, sdp)
+                                                },
+                                                onUpdateCallOffer = viewModel::updateCallOffer,
+                                                onAnswerCallSession = viewModel::answerCallSession,
+                                                onSendIceCandidate = viewModel::sendCallIceCandidate,
+                                                onUpdateCallStatus = viewModel::updateCallSessionStatus,
                                                 onLogCallRecord = { pId, pName, d, st, err ->
                                                     viewModel.logCallRecord(pId, pName, d, st, 0, err)
                                                 },
@@ -823,13 +963,15 @@ fun OneVOneClubRoot(
                                                 onRegenerateRecoveryKey = { viewModel.regenerateRecoveryKey() },
                                                 onRevokeSession = { viewModel.revokeSession(it) },
                                                 onLogout = {
-                                                    viewModel.logoutPlayer()
                                                     if (isFirebaseAvailable) {
                                                         ProductionAuthManager.signOut(
                                                             context = context,
                                                             scope = coroutineScope,
-                                                            beforeFirebaseSignOut = { viewModel.clearLocalOnSignOut() }
+                                                            beforeFirebaseSignOut = { viewModel.prepareCloudSignOut() },
+                                                            onSignOutComplete = { viewModel.logoutPlayer() }
                                                         )
+                                                    } else {
+                                                        viewModel.logoutPlayer()
                                                     }
                                                 },
                                                 onBack = { navController.popBackStack() }

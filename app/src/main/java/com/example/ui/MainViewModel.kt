@@ -15,8 +15,11 @@ import com.example.ui.audio.SfxCue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 data class MatchSetup(
@@ -106,6 +109,7 @@ data class ClubUiState(
     val remotePrivateProfile: UserPrivateProfileDoc? = null,
     val remoteAdminOperator: AdminOperatorDoc? = null,
     val remoteWallet: PlayerWalletDoc? = null,
+    val incomingCall: CallSessionDoc? = null,
     val cloudError: String? = null
 )
 
@@ -119,6 +123,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _currencyPreviewRows = MutableStateFlow<List<CurrencyMigrationPreviewRow>>(emptyList())
     private val _cloudAuthUid = MutableStateFlow<String?>(null)
     private val _cloudError = MutableStateFlow<String?>(null)
+    private val _incomingCall = MutableStateFlow<CallSessionDoc?>(null)
+    private val _presenceNowTick = MutableStateFlow(System.currentTimeMillis())
     private val settledOnlineMatchIds = mutableSetOf<String>()
 
     private val baseDataFlow = combine(
@@ -276,7 +282,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         combine(
             messagingFlow,
             platformV2UpgradeFlow,
-            combine(remoteSessionFlow, _cloudError) { r, err -> r to err }
+            combine(remoteSessionFlow, _cloudError, _incomingCall, _presenceNowTick) { r, err, call, nowTick ->
+                Tuple4(r, err, call, nowTick)
+            }
         ) { m, p, c -> Triple(m, p, c) }
     ) { core, sys, sr, cl, tail ->
         val base = core.first
@@ -284,12 +292,38 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val meta = core.third
         val msg = tail.first
         val p2 = tail.second
-        val remote = tail.third.first
-        val cloudErr = tail.third.second
+        val remote = tail.third.a
+        val cloudErr = tail.third.b
+        val incomingCall = tail.third.c
+        val nowMs = tail.third.d
         val activeUserId = base.b?.id.orEmpty()
+        val normalizedRemoteWallet = remote.wallet?.normalized()
+        val effectiveWallet = if (remote.uid.isNotBlank() && normalizedRemoteWallet != null) {
+            econ.c.copy(
+                currentPoints = normalizedRemoteWallet.currentPoints.toInt(),
+                availablePoints = normalizedRemoteWallet.effectiveAvailablePoints().toInt(),
+                reservedPoints = normalizedRemoteWallet.reservedPoints.toInt(),
+                totalEarned = normalizedRemoteWallet.totalEarned.toInt(),
+                totalSpent = normalizedRemoteWallet.totalSpent.toInt(),
+                purchasedPoints = normalizedRemoteWallet.purchasedPoints.toInt(),
+                promoPoints = normalizedRemoteWallet.promoPoints.toInt(),
+                competitionPoints = normalizedRemoteWallet.competitionPoints.toInt()
+            )
+        } else {
+            econ.c
+        }
+        val effectiveChatProfiles = msg.c.map { profile ->
+            if (profile.userId == OFFICIAL_SUPPORT_USER_ID) {
+                profile
+            } else {
+                val isFreshOnline = profile.isOnline &&
+                    (profile.lastSeenAt <= 0L || (nowMs - profile.lastSeenAt) <= UserPublicProfileDoc.PRESENCE_STALE_TIMEOUT_MS)
+                if (isFreshOnline != profile.isOnline) profile.copy(isOnline = isFreshOnline) else profile
+            }
+        }
         ClubUiState(
             language = base.a, currentUser = base.b, allPlayers = base.c, aiBots = base.d, games = base.e,
-            upgrades = econ.a, questions = econ.b, wallet = econ.c, transactions = econ.d, packages = econ.e,
+            upgrades = econ.a, questions = econ.b, wallet = effectiveWallet, transactions = econ.d, packages = econ.e,
             matchHistory = meta.a, chanceHistory = meta.b, missions = meta.c, tournaments = meta.d, promoBanners = meta.e,
             auditLogs = sys.a, economyConfig = sys.b, activeAdminRole = sys.c, dailyLoginClaimed = sys.d,
             dailyScratchLeft = sys.e.a, dailySpinsLeft = sys.e.b, daily777Left = sys.e.c,
@@ -300,7 +334,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             luckAttempts = cl.e.a, securityEvents = cl.e.b,
             lastRecoveryKeyGenerated = cl.e.c, backupExportPreview = cl.e.d,
             controlSettings = cl.e.e.first, graphicsQuality = cl.e.e.second, darkThemeEnabled = cl.e.e.third,
-            chatPolicy = msg.a, conversations = msg.b, userChatProfiles = msg.c,
+            chatPolicy = msg.a, conversations = msg.b, userChatProfiles = effectiveChatProfiles,
             friendships = msg.d, blockedUsers = msg.e.a, socialNotifications = msg.e.b,
             messageReports = msg.e.c, totalMessagesCount = msg.e.d,
             themeConfig = p2.a, navItems = p2.b, cmsVersions = p2.c,
@@ -317,7 +351,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             remotePublicProfile = remote.publicProfile,
             remotePrivateProfile = remote.privateProfile,
             remoteAdminOperator = remote.adminOperator,
-            remoteWallet = remote.wallet,
+            remoteWallet = normalizedRemoteWallet,
+            incomingCall = incomingCall,
             cloudError = cloudErr
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClubUiState())
@@ -350,15 +385,110 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     container.productionRepository.observeOnlineLeaderboard()
                         .catch { e ->
                             if (e is CancellationException) throw e
-                            if (e is FirebaseFirestoreException) emit(emptyList())
-                            else throw e
+                            if (e is FirebaseFirestoreException) {
+                                handleFirestoreError(e, OperationType.LIST, "users_public")
+                                _cloudError.value = e.localizedMessage
+                                emit(emptyList())
+                            } else throw e
                         }
                         .map { uid to it }
                 }
             }.collect { (uid, profiles) ->
                 if (uid.isNotBlank() && container.isFirebaseAvailable && profiles.isNotEmpty()) {
+                    _presenceNowTick.value = System.currentTimeMillis()
                     container.productionRepository.syncLeaderboardToRoom(uid, profiles)
                 }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                _cloudAuthUid,
+                container.isAppInForeground,
+                remoteSessionFlow.map { it.publicProfile != null }.distinctUntilChanged()
+            ) { uid, fg, hasProfile -> Triple(uid, fg, hasProfile) }
+                .collectLatest { (uid, fg, hasProfile) ->
+                    if (!container.isFirebaseAvailable || uid.isNullOrBlank() || !hasProfile) return@collectLatest
+                    if (fg) {
+                        container.productionRepository.setPresenceOnline(true)
+                        _presenceNowTick.value = System.currentTimeMillis()
+                        while (true) {
+                            delay(25_000L)
+                            container.productionRepository.setPresenceOnline(true)
+                            _presenceNowTick.value = System.currentTimeMillis()
+                        }
+                    } else {
+                        withContext(NonCancellable) {
+                            container.productionRepository.setPresenceOnline(false)
+                        }
+                    }
+                }
+        }
+        if (container.isFirebaseAvailable) {
+            viewModelScope.launch {
+                while (true) {
+                    delay(15_000L)
+                    _presenceNowTick.value = System.currentTimeMillis()
+                }
+            }
+        }
+        viewModelScope.launch {
+            _cloudAuthUid.flatMapLatest { uid ->
+                if (uid.isNullOrBlank() || !container.isFirebaseAvailable) {
+                    flowOf<Pair<String, List<WalletTransactionDoc>>>("" to emptyList())
+                } else {
+                    container.productionRepository.observeTransactions(uid)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            if (e is FirebaseFirestoreException) {
+                                handleFirestoreError(e, OperationType.LIST, "wallets/$uid/transactions")
+                                emit(emptyList())
+                            } else throw e
+                        }
+                        .map { uid to it }
+                }
+            }.collect { (uid, txs) ->
+                if (uid.isNotBlank() && container.isFirebaseAvailable && txs.isNotEmpty()) {
+                    container.productionRepository.syncTransactionsToRoom(uid, txs)
+                }
+            }
+        }
+        viewModelScope.launch {
+            _cloudAuthUid.flatMapLatest { uid ->
+                if (uid.isNullOrBlank() || !container.isFirebaseAvailable) {
+                    flowOf<Pair<String, List<DirectChatThreadDoc>>>("" to emptyList())
+                } else {
+                    container.productionRepository.observeDirectChats(uid)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            if (e is FirebaseFirestoreException) {
+                                handleFirestoreError(e, OperationType.LIST, "direct_chats")
+                                emit(emptyList())
+                            } else throw e
+                        }
+                        .map { uid to it }
+                }
+            }.collect { (uid, threads) ->
+                if (uid.isNotBlank() && container.isFirebaseAvailable && threads.isNotEmpty()) {
+                    container.productionRepository.syncDirectChatsToRoom(uid, threads)
+                }
+            }
+        }
+        viewModelScope.launch {
+            _cloudAuthUid.flatMapLatest { uid ->
+                if (uid.isNullOrBlank() || !container.isFirebaseAvailable) {
+                    flowOf(emptyList())
+                } else {
+                    container.productionRepository.observeIncomingCalls(uid)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            if (e is FirebaseFirestoreException) {
+                                handleFirestoreError(e, OperationType.LIST, "call_sessions")
+                                emit(emptyList())
+                            } else throw e
+                        }
+                }
+            }.collect { calls ->
+                _incomingCall.value = calls.firstOrNull()
             }
         }
     }
@@ -366,8 +496,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val adminActions = V2ViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner, _backupPreview, _currencyPreviewRows)
     val chatActions = ChatViewModelActions(container, viewModelScope, { uiState.value }, _statusBanner)
 
-    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> =
-        container.messagingRepository.observeMessages(conversationId)
+    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> {
+        val localFlow = container.messagingRepository.observeMessages(conversationId)
+        val cloudUid = _cloudAuthUid.value
+        if (!container.isFirebaseAvailable || cloudUid.isNullOrBlank() ||
+            !conversationId.startsWith("conv_") || conversationId.startsWith("conv_support_")
+        ) {
+            return localFlow
+        }
+        val cloudSyncFlow = container.productionRepository.observeDirectMessages(conversationId)
+            .onEach { docs ->
+                if (docs.isNotEmpty()) {
+                    container.productionRepository.syncDirectMessagesToRoom(conversationId, cloudUid, docs)
+                }
+            }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                if (e is FirebaseFirestoreException) {
+                    handleFirestoreError(e, OperationType.LIST, "direct_chats/$conversationId/messages")
+                } else throw e
+            }
+            .map { emptyList<ChatMessage>() }
+        return combine(localFlow, cloudSyncFlow.onStart { emit(emptyList()) }) { local, _ -> local }
+    }
 
     fun clearBanner() { _statusBanner.value = null }
     fun clearRecoveryKey() { _lastRecoveryKey.value = null }
@@ -516,6 +667,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun createOrJoinChallengeMatch(
+        roomCode: String,
+        game: GameCatalogItem,
+        opponentUid: String,
+        opponentUsername: String,
+        onResult: (Result<JoinQueueOutcome.Matched>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val mode = if (game.supportsRanked) GameMode.RANKED else GameMode.PRACTICE
+            val style = if (game.supportsRealTime) PlayStyle.REAL_TIME else PlayStyle.TURN_BASED
+            val res = container.productionRepository.createOrJoinChallengeMatch(
+                roomCode = roomCode,
+                game = game,
+                mode = mode,
+                playStyle = style,
+                opponentUid = opponentUid,
+                opponentUsername = opponentUsername
+            )
+            res.onFailure { _statusBanner.value = it.localizedMessage }
+            onResult(res)
+        }
+    }
+
     fun observeQueueTicket(gameId: GameId, uid: String): Flow<MatchmakingTicketDoc?> {
         if (!container.isFirebaseAvailable || uid.isBlank()) return flowOf(null)
         return container.productionRepository.observeQueueTicket(gameId, uid).catch { e ->
@@ -533,10 +707,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun observeActiveMatch(matchId: String): Flow<MatchSessionDoc?> {
         if (!container.isFirebaseAvailable || matchId.isBlank()) return flowOf(null)
-        return container.productionRepository.observeActiveMatch(matchId).catch { e ->
-            if (e is CancellationException) throw e
-            if (e is FirebaseFirestoreException) emit(null) else throw e
-        }
+        return container.productionRepository.observeActiveMatch(matchId)
+            .onEach { doc ->
+                if (doc?.status == "CANCELLED") {
+                    container.productionRepository.refundCancelledMatchIfNeeded(matchId)
+                }
+            }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                if (e is FirebaseFirestoreException) emit(null) else throw e
+            }
     }
 
     fun observeMatchEvents(matchId: String): Flow<List<MatchEventDoc>> {
@@ -583,10 +763,96 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    // --- Cloud WebRTC Audio Call Signaling ---
+
+    fun observeCallSession(callId: String): Flow<CallSessionDoc?> {
+        if (!container.isFirebaseAvailable || callId.isBlank()) return flowOf(null)
+        return container.productionRepository.observeCallSession(callId).catch { e ->
+            if (e is CancellationException) throw e
+            if (e is FirebaseFirestoreException) emit(null) else throw e
+        }
+    }
+
+    fun observeCallIceCandidates(callId: String): Flow<List<IceCandidateDoc>> {
+        if (!container.isFirebaseAvailable || callId.isBlank()) return flowOf(emptyList())
+        return container.productionRepository.observeCallIceCandidates(callId).catch { e ->
+            if (e is CancellationException) throw e
+            if (e is FirebaseFirestoreException) emit(emptyList()) else throw e
+        }
+    }
+
+    fun createCallSession(
+        callId: String,
+        calleeId: String,
+        callerName: String,
+        calleeName: String,
+        sdpOffer: String?,
+        onResult: (Result<Unit>) -> Unit = {}
+    ) {
+        if (!container.isFirebaseAvailable) return
+        viewModelScope.launch {
+            val res = container.productionRepository.createCallSession(callId, calleeId, callerName, calleeName, sdpOffer)
+            res.onFailure { _statusBanner.value = it.localizedMessage }
+            onResult(res)
+        }
+    }
+
+    fun updateCallOffer(callId: String, sdpOffer: String) {
+        if (!container.isFirebaseAvailable || callId.isBlank()) return
+        viewModelScope.launch {
+            container.productionRepository.updateCallSessionOffer(callId, sdpOffer)
+        }
+    }
+
+    fun answerCallSession(callId: String, sdpAnswer: String) {
+        if (!container.isFirebaseAvailable || callId.isBlank()) return
+        viewModelScope.launch {
+            container.productionRepository.answerCallSession(callId, sdpAnswer)
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun sendCallIceCandidate(
+        callId: String,
+        participantUids: List<String>,
+        sdpMid: String,
+        sdpMLineIndex: Int,
+        candidate: String
+    ) {
+        if (!container.isFirebaseAvailable || callId.isBlank()) return
+        viewModelScope.launch {
+            container.productionRepository.sendCallIceCandidate(callId, participantUids, sdpMid, sdpMLineIndex, candidate)
+        }
+    }
+
+    fun updateCallSessionStatus(callId: String, status: String, endReason: String? = null) {
+        if (!container.isFirebaseAvailable || callId.isBlank()) return
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                container.productionRepository.updateCallSessionStatus(callId, status, endReason)
+            }
+        }
+    }
+
+    fun declineIncomingCall(callId: String) {
+        if (_incomingCall.value?.id == callId) {
+            _incomingCall.value = null
+        }
+        updateCallSessionStatus(callId, "REJECTED", "Declined")
+    }
+
+    suspend fun prepareCloudSignOut() {
+        if (!container.isFirebaseAvailable) return
+        withContext(NonCancellable) {
+            container.productionRepository.setPresenceOnline(false)
+            container.productionRepository.clearLocalRoomSessionOnSignOut()
+        }
+    }
+
     fun clearLocalOnSignOut() {
         if (!container.isFirebaseAvailable) return
         viewModelScope.launch {
-            container.productionRepository.clearLocalRoomSessionOnSignOut()
+            prepareCloudSignOut()
         }
     }
 
@@ -741,10 +1007,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             if (mode == GameMode.PRACTICE) 0 else payout.platformCommission,
             if (mode == GameMode.PRACTICE) 0 else payout.winnerReward, eloDelta, System.currentTimeMillis()
         )
+        val isOnlineCloudMatch = !matchSessionId.isNullOrBlank() && container.isFirebaseAvailable
         viewModelScope.launch {
-            if (!matchSessionId.isNullOrBlank() && container.isFirebaseAvailable) {
+            if (isOnlineCloudMatch) {
                 container.productionRepository.settleOnlineMatch(
-                    matchId = matchSessionId,
+                    matchId = matchSessionId!!,
                     myFinalScore = playerScore,
                     opponentFinalScore = opponentScore,
                     isHost = state.activeMatchSetup.isHost
@@ -752,8 +1019,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             }
             container.matchRepository.saveMatchRecord(record)
             container.matchRepository.recordMatchForGameStats(user.id, record)
-            container.walletRepository.recordMatchSettlement(txRef, gameId, mode, entryFee, won, draw, payout.platformCommission, payout.winnerReward)
-            container.userRepository.addXpAndRecordMatch(won, draw, eloDelta, if (won) 120 else if (draw) 65 else 40)
+            if (!isOnlineCloudMatch) {
+                container.walletRepository.recordMatchSettlement(txRef, gameId, mode, entryFee, won, draw, payout.platformCommission, payout.winnerReward)
+                container.userRepository.addXpAndRecordMatch(won, draw, eloDelta, if (won) 120 else if (draw) 65 else 40)
+            }
             if (gameId == GameId.BRAIN_DUEL) container.rewardsRepository.incrementMissionProgress("mis_d1", 1)
             if (gameId == GameId.TANK_BATTLE) container.rewardsRepository.incrementMissionProgress("mis_d2", 1)
             if (won) container.rewardsRepository.incrementMissionProgress("mis_w1", 1)

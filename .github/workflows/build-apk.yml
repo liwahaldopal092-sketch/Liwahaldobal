@@ -10,7 +10,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Verify or restore Firebase configuration file
         env:
@@ -21,19 +21,32 @@ jobs:
 
           if [ ! -f app/google-services.json ]; then
             if [ -n "$GS_JSON_B64" ]; then
-              printf '%s' "$GS_JSON_B64" | base64 -d > app/google-services.json
+              printf '%s' "$GS_JSON_B64" | tr -d '[:space:]' | base64 -d > app/google-services.json
               echo "Restored Firebase configuration from Base64 secret."
             elif [ -n "$GS_JSON_RAW" ]; then
               printf '%s' "$GS_JSON_RAW" > app/google-services.json
               echo "Restored Firebase configuration from raw secret."
             else
-              echo "::error::Missing Firebase configuration."
+              echo "::error::Missing Firebase configuration (app/google-services.json is excluded on push). In GitHub -> Settings -> Secrets and variables -> Actions, add either GOOGLE_SERVICES_JSON (raw contents of app/google-services.json) or GOOGLE_SERVICES_JSON_BASE64 (base64 -w 0 app/google-services.json)."
               exit 1
             fi
           fi
 
+          python3 -c '
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          project_id = data.get("project_info", {}).get("project_id")
+          clients = data.get("client", [])
+          pkgs = [c.get("client_info", {}).get("android_client_info", {}).get("package_name") for c in clients]
+          if project_id != "gen-lang-client-0599204369" or "com.aistudio.onevoneclub.xkr7mv" not in pkgs:
+              print("::error::Invalid app/google-services.json: expected project_id=gen-lang-client-0599204369 and package_name=com.aistudio.onevoneclub.xkr7mv", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified app/google-services.json (project={project_id}).")
+          '
+
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -101,9 +114,10 @@ jobs:
 
       # Configure Gradle BEFORE running any Gradle commands.
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.3.1'
+          cache-provider: basic
 
       - name: Run unit tests, Release Kotlin compile, and Lint
         run: |
@@ -196,7 +210,7 @@ jobs:
           echo "APK signature verification completed."
 
       - name: Upload 1V1 CLUB Release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: 1V1-CLUB-release-apk
           path: app/build/outputs/apk/release/app-release.apk

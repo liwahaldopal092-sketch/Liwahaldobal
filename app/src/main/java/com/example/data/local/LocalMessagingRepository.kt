@@ -167,13 +167,20 @@ class LocalMessagingRepository(
         val q = query.trim().lowercase()
         val all = db.playerDao().getAllOnce().map { it.toDomain() }
             .filter { !it.isBot && it.id != excludeUserId && it.adminRole == AdminRole.NONE }
-        if (q.isBlank()) return all.sortedByDescending { it.id == OFFICIAL_SUPPORT_USER_ID || it.eloRating > 0 }.take(20)
+        if (q.isBlank()) {
+            return all.sortedWith(
+                compareByDescending<PlayerAccount> { it.id == OFFICIAL_SUPPORT_USER_ID }
+                    .thenByDescending { it.lastLoginAt }
+                    .thenByDescending { it.eloRating }
+                    .thenBy { it.username.lowercase() }
+            )
+        }
         return all.filter {
             it.username.lowercase().contains(q) ||
                 it.displayNameEn.lowercase().contains(q) ||
                 it.displayNameAr.lowercase().contains(q) ||
                 it.id.lowercase().contains(q)
-        }
+        }.sortedByDescending { it.eloRating }
     }
 
     override suspend fun sendMessage(request: SendMessageRequest): Result<ChatMessage> = runCatching {
