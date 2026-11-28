@@ -185,8 +185,31 @@ class V2ViewModelActions(
         }
     }
 
+    private fun isCloudSession(): Boolean =
+        container.isFirebaseAvailable && !stateProvider().cloudAuthUid.isNullOrBlank()
+
     fun setPlayerStatus(player: PlayerAccount, status: AccountStatus) {
         scope.launch {
+            if (isCloudSession()) {
+                val permCheck = runCatching {
+                    val session = container.adminGuard.requirePermission(token(), com.example.domain.security.AdminPermission.MANAGE_USERS)
+                    if (player.isPrimarySuperAdmin || player.adminRole == AdminRole.SUPER_ADMIN) {
+                        throw SecurityException("Primary Super Admin account is permanently protected from modification")
+                    }
+                    if (player.adminRole != AdminRole.NONE && session.adminRole != AdminRole.SUPER_ADMIN) {
+                        throw SecurityException("Only Primary Super Admin can modify administrator status")
+                    }
+                }
+                if (permCheck.isFailure) {
+                    handleResult(permCheck, "تغيير حالة ${player.username} إلى ${status.titleAr}", "Updated ${player.username} status to ${status.name}", player.id)
+                    return@launch
+                }
+                val remoteRes = container.productionRepository.setCloudPlayerAccountStatus(player.id, status)
+                if (remoteRes.isFailure) {
+                    handleResult(remoteRes, "تغيير حالة ${player.username} إلى ${status.titleAr}", "Updated ${player.username} status to ${status.name}", player.id)
+                    return@launch
+                }
+            }
             val res = container.userRepository.setPlayerAccountStatus(token(), player.id, status)
             handleResult(res, "تغيير حالة ${player.username} إلى ${status.titleAr}", "Updated ${player.username} status to ${status.name}", player.id)
         }
@@ -194,6 +217,31 @@ class V2ViewModelActions(
 
     fun assignRole(player: PlayerAccount, role: AdminRole) {
         scope.launch {
+            if (isCloudSession()) {
+                val guardCheck = runCatching {
+                    container.adminGuard.requirePrimarySuperAdmin(token())
+                    if (role == AdminRole.SUPER_ADMIN) {
+                        throw SecurityException("Creating or promoting another Super Admin is prohibited")
+                    }
+                    if (player.isPrimarySuperAdmin) {
+                        throw SecurityException("Primary Super Admin account cannot be modified")
+                    }
+                }
+                if (guardCheck.isFailure) {
+                    handleResult(guardCheck, "تحديث صلاحية ${player.username} إلى ${role.titleAr}", "Updated ${player.username} role to ${role.titleEn}", player.id)
+                    return@launch
+                }
+                val remoteRes = container.productionRepository.upsertCloudAdminOperator(
+                    targetUid = player.id,
+                    role = role,
+                    permissions = null,
+                    active = (player.accountStatus == AccountStatus.ACTIVE && !player.isSuspended)
+                )
+                if (remoteRes.isFailure) {
+                    handleResult(remoteRes, "تحديث صلاحية ${player.username} إلى ${role.titleAr}", "Updated ${player.username} role to ${role.titleEn}", player.id)
+                    return@launch
+                }
+            }
             val res = container.userRepository.assignAdminRole(token(), player.id, role)
             handleResult(res, "تحديث صلاحية ${player.username} إلى ${role.titleAr}", "Updated ${player.username} role to ${role.titleEn}", player.id)
         }
@@ -254,6 +302,32 @@ class V2ViewModelActions(
         onSuccess: () -> Unit = {}
     ) {
         scope.launch {
+            if (isCloudSession() && !targetAdminId.startsWith("adm_") && !targetAdminId.startsWith("admin_")) {
+                val guardCheck = runCatching {
+                    container.adminGuard.requirePrimarySuperAdmin(token())
+                    if (role == AdminRole.SUPER_ADMIN) {
+                        throw SecurityException("No administrator can be promoted to Super Admin")
+                    }
+                }
+                if (guardCheck.isFailure) {
+                    statusBanner.value = guardCheck.exceptionOrNull()?.message ?: "Action failed"
+                    return@launch
+                }
+                val isCurrentlyActive = stateProvider().allPlayers
+                    .firstOrNull { it.id == targetAdminId }
+                    ?.let { it.accountStatus == AccountStatus.ACTIVE && !it.isSuspended }
+                    ?: true
+                val remoteRes = container.productionRepository.upsertCloudAdminOperator(
+                    targetUid = targetAdminId,
+                    role = role,
+                    permissions = permissions,
+                    active = isCurrentlyActive
+                )
+                if (remoteRes.isFailure) {
+                    statusBanner.value = remoteRes.exceptionOrNull()?.message ?: "Action failed"
+                    return@launch
+                }
+            }
             val res = container.userRepository.updateAdminPermissions(token(), targetAdminId, role, permissions)
             res.onSuccess {
                 statusBanner.value = if (isAr()) "تم تحديث صلاحيات $targetUsername" else "Updated permissions for $targetUsername"
@@ -266,6 +340,18 @@ class V2ViewModelActions(
 
     fun toggleOperatorActive(targetAdminId: String, targetUsername: String, active: Boolean) {
         scope.launch {
+            if (isCloudSession() && !targetAdminId.startsWith("adm_") && !targetAdminId.startsWith("admin_")) {
+                val guardCheck = runCatching { container.adminGuard.requirePrimarySuperAdmin(token()) }
+                if (guardCheck.isFailure) {
+                    statusBanner.value = guardCheck.exceptionOrNull()?.message ?: "Action failed"
+                    return@launch
+                }
+                val remoteRes = container.productionRepository.setCloudAdminActive(targetAdminId, active)
+                if (remoteRes.isFailure) {
+                    statusBanner.value = remoteRes.exceptionOrNull()?.message ?: "Action failed"
+                    return@launch
+                }
+            }
             val res = container.userRepository.setAdminAccountActive(token(), targetAdminId, active)
             res.onSuccess {
                 statusBanner.value = if (isAr()) {
@@ -281,11 +367,31 @@ class V2ViewModelActions(
 
     fun deleteAdminOperator(targetAdminId: String, targetUsername: String) {
         scope.launch {
-            val res = container.userRepository.deleteAdminAccount(token(), targetAdminId)
-            res.onSuccess {
-                statusBanner.value = if (isAr()) "تم حذف حساب المشرف $targetUsername" else "Deleted administrator $targetUsername"
-            }.onFailure { err ->
-                statusBanner.value = err.message ?: "Action failed"
+            val isCloudTarget = isCloudSession() && !targetAdminId.startsWith("adm_") && !targetAdminId.startsWith("admin_")
+            if (isCloudTarget) {
+                val guardCheck = runCatching { container.adminGuard.requirePrimarySuperAdmin(token()) }
+                if (guardCheck.isFailure) {
+                    statusBanner.value = guardCheck.exceptionOrNull()?.message ?: "Action failed"
+                    return@launch
+                }
+                val remoteRes = container.productionRepository.deleteCloudAdmin(targetAdminId)
+                if (remoteRes.isFailure) {
+                    statusBanner.value = remoteRes.exceptionOrNull()?.message ?: "Action failed"
+                    return@launch
+                }
+                val localDemote = container.userRepository.assignAdminRole(token(), targetAdminId, AdminRole.NONE)
+                localDemote.onSuccess {
+                    statusBanner.value = if (isAr()) "تم سحب الصلاحيات الإدارية من $targetUsername" else "Removed administrator role from $targetUsername"
+                }.onFailure { err ->
+                    statusBanner.value = err.message ?: "Action failed"
+                }
+            } else {
+                val res = container.userRepository.deleteAdminAccount(token(), targetAdminId)
+                res.onSuccess {
+                    statusBanner.value = if (isAr()) "تم حذف حساب المشرف $targetUsername" else "Deleted administrator $targetUsername"
+                }.onFailure { err ->
+                    statusBanner.value = err.message ?: "Action failed"
+                }
             }
         }
     }

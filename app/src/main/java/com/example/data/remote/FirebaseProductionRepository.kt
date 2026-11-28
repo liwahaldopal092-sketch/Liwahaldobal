@@ -7,6 +7,7 @@ import com.example.R
 import com.example.data.local.*
 import com.example.domain.economy.CompetitionEconomy
 import com.example.domain.model.*
+import com.example.domain.security.AdminPermission
 import com.example.domain.security.AdminPermissionMatrix
 import com.example.domain.security.PasswordHasher
 import com.example.domain.security.ReferralCodeGenerator
@@ -85,6 +86,25 @@ class FirebaseProductionRepository(
             }
     }
 
+    fun isBootstrappedOwnerEmail(email: String?): Boolean =
+        Companion.isBootstrappedOwnerEmail(email)
+
+    fun currentUserVerifiedEmail(): String? =
+        auth.currentUser?.takeIf { it.isEmailVerified }?.email?.trim()
+
+    fun isCurrentUserBootstrappedOwner(): Boolean =
+        isBootstrappedOwnerEmail(currentUserVerifiedEmail())
+
+    fun parseAdminRole(rawRole: String?): AdminRole =
+        Companion.parseAdminRole(rawRole)
+
+    fun parseCustomPermissionsCsv(
+        rawPermissions: List<String>?,
+        effectiveRole: AdminRole,
+        isPrimarySuperAdmin: Boolean
+    ): String? =
+        Companion.parseCustomPermissionsCsv(rawPermissions, effectiveRole, isPrimarySuperAdmin)
+
     fun observeAdminOperator(uid: String): Flow<AdminOperatorDoc?> {
         if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return flowOf(null)
         return db.collection("admins").document(uid)
@@ -93,6 +113,16 @@ class FirebaseProductionRepository(
                 if (snap.exists()) {
                     snap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
                 } else null
+            }
+    }
+
+    fun observeAllAdmins(): Flow<List<AdminOperatorDoc>> {
+        if (auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("admins")
+            .limit(100)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
             }
     }
 
@@ -653,6 +683,258 @@ class FirebaseProductionRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ==================== CLOUD ADMIN OPERATOR & STATUS SYNC ====================
+
+    suspend fun ensureBootstrappedOwnerAdminSynced(
+        platformInit: PlatformInitDoc?,
+        adminOp: AdminOperatorDoc?,
+        publicProfile: UserPublicProfileDoc?
+    ) {
+        val user = auth.currentUser ?: return
+        val uid = user.uid
+        if (uid.isBlank() || adminOp != null || publicProfile == null) return
+        val isOwner = isCurrentUserBootstrappedOwner() ||
+            (platformInit?.superAdminUid?.isNotBlank() == true && platformInit.superAdminUid == uid)
+        if (!isOwner) return
+        val email = user.email?.trim()?.takeIf { it.length >= 5 } ?: return
+        val username = publicProfile.username.trim().ifBlank { "owner_${uid.take(6)}" }.take(40)
+        val displayName = publicProfile.displayName.trim().ifBlank { username }.take(80)
+        val path = "admins/$uid"
+        try {
+            val existing = db.document(path).get().await()
+            if (!existing.exists()) {
+                val allPerms = AdminPermissionMatrix.permissionsFor(AdminRole.SUPER_ADMIN).map { it.name }.take(32)
+                val doc = AdminOperatorDoc(
+                    userId = uid,
+                    email = email,
+                    username = username,
+                    displayName = displayName,
+                    role = AdminRole.SUPER_ADMIN.name,
+                    isPrimarySuperAdmin = true,
+                    active = true,
+                    permissions = allPerms
+                )
+                db.document(path).set(doc.toCreateMap()).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+        }
+    }
+
+    suspend fun upsertCloudAdminOperator(
+        targetUid: String,
+        role: AdminRole,
+        permissions: Set<AdminPermission>?,
+        active: Boolean = true
+    ): Result<Unit> {
+        val cleanId = sanitizeDocId(targetUid)
+        val path = "admins/$cleanId"
+        return try {
+            val actorUid = requireUserId()
+            if (cleanId.startsWith("adm_") || cleanId.startsWith("admin_")) {
+                return Result.success(Unit)
+            }
+            if (role == AdminRole.NONE) {
+                return deleteCloudAdmin(cleanId)
+            }
+            if (role == AdminRole.SUPER_ADMIN) {
+                return Result.failure(SecurityException("Creating or promoting another Super Admin is prohibited"))
+            }
+            val adminRef = db.document(path)
+            val existingSnap = adminRef.get().await()
+            val existingOp = if (existingSnap.exists()) {
+                existingSnap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            } else null
+            if (existingOp?.isPrimarySuperAdmin == true || cleanId == actorUid) {
+                return Result.failure(SecurityException("Primary Super Admin account cannot be modified"))
+            }
+
+            val roomPlayer = roomDb.playerDao().getPlayerById(cleanId)
+            val pubSnap = db.collection("users_public").document(cleanId).get().await()
+            val privSnap = try {
+                db.collection("users_private").document(cleanId).get().await()
+            } catch (_: Exception) {
+                null
+            }
+            val username = (pubSnap.getString("username")
+                ?: existingOp?.username
+                ?: roomPlayer?.username
+                ?: "op_${cleanId.take(6)}")
+                .trim()
+                .ifBlank { "op_${cleanId.take(6)}" }
+                .let { if (it.length < 2) "${it}_op" else it }
+                .take(40)
+            val displayName = (pubSnap.getString("displayName")
+                ?: existingOp?.displayName
+                ?: roomPlayer?.displayNameEn
+                ?: username)
+                .trim()
+                .ifBlank { username }
+                .let { if (it.length < 2) "${it} Op" else it }
+                .take(80)
+            val rawEmail = (privSnap?.getString("email")
+                ?: existingOp?.email
+                ?: roomPlayer?.email)
+                ?.trim()
+                .orEmpty()
+            val email = if (rawEmail.length >= 5) rawEmail.take(160) else "${cleanId.take(24)}@users.1v1club.app"
+
+            val sanitizedPerms = ((permissions ?: AdminPermissionMatrix.permissionsFor(role)) -
+                AdminPermissionMatrix.superAdminExclusivePermissions)
+                .map { it.name }
+                .take(32)
+
+            if (existingSnap.exists()) {
+                adminRef.update(
+                    mapOf(
+                        "email" to email,
+                        "username" to username,
+                        "displayName" to displayName,
+                        "role" to role.name,
+                        "isPrimarySuperAdmin" to false,
+                        "active" to active,
+                        "permissions" to sanitizedPerms,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val doc = AdminOperatorDoc(
+                    userId = cleanId,
+                    email = email,
+                    username = username,
+                    displayName = displayName,
+                    role = role.name,
+                    isPrimarySuperAdmin = false,
+                    active = active,
+                    permissions = sanitizedPerms
+                )
+                adminRef.set(doc.toCreateMap()).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setCloudAdminActive(targetUid: String, active: Boolean): Result<Unit> {
+        val cleanId = sanitizeDocId(targetUid)
+        val path = "admins/$cleanId"
+        return try {
+            val actorUid = requireUserId()
+            if (cleanId.startsWith("adm_") || cleanId.startsWith("admin_")) {
+                return Result.success(Unit)
+            }
+            if (cleanId == actorUid) {
+                return Result.failure(SecurityException("Primary Super Admin cannot be deactivated"))
+            }
+            val adminRef = db.document(path)
+            val snap = adminRef.get().await()
+            if (!snap.exists()) {
+                val localPlayer = roomDb.playerDao().getPlayerById(cleanId)?.toDomain()
+                if (localPlayer != null && localPlayer.adminRole != AdminRole.NONE && localPlayer.adminRole != AdminRole.SUPER_ADMIN) {
+                    return upsertCloudAdminOperator(cleanId, localPlayer.adminRole, localPlayer.customPermissions, active)
+                }
+                return Result.failure(IllegalArgumentException("Cloud administrator record not found"))
+            }
+            val existing = snap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            if (existing?.isPrimarySuperAdmin == true || existing?.role == AdminRole.SUPER_ADMIN.name) {
+                return Result.failure(SecurityException("Primary Super Admin cannot be deactivated"))
+            }
+            adminRef.update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCloudAdmin(targetUid: String): Result<Unit> {
+        val cleanId = sanitizeDocId(targetUid)
+        val path = "admins/$cleanId"
+        return try {
+            val actorUid = requireUserId()
+            if (cleanId.startsWith("adm_") || cleanId.startsWith("admin_")) {
+                return Result.success(Unit)
+            }
+            if (cleanId == actorUid) {
+                return Result.failure(SecurityException("Primary Super Admin cannot be deleted"))
+            }
+            val adminRef = db.document(path)
+            val snap = adminRef.get().await()
+            if (snap.exists()) {
+                val existing = snap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                if (existing?.isPrimarySuperAdmin == true) {
+                    return Result.failure(SecurityException("Primary Super Admin cannot be deleted"))
+                }
+                adminRef.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setCloudPlayerAccountStatus(targetUid: String, status: AccountStatus): Result<Unit> {
+        val cleanId = sanitizeDocId(targetUid)
+        val path = "users_private/$cleanId"
+        return try {
+            val actorUid = requireUserId()
+            if (cleanId.startsWith("adm_") || cleanId.startsWith("admin_") || cleanId.startsWith("usr_")) {
+                return Result.success(Unit)
+            }
+            if (cleanId == actorUid) {
+                return Result.failure(SecurityException("Primary Super Admin account is protected"))
+            }
+            val adminSnap = try {
+                db.collection("admins").document(cleanId).get().await()
+            } catch (_: Exception) {
+                null
+            }
+            if (adminSnap?.exists() == true) {
+                val adm = adminSnap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                if (adm?.isPrimarySuperAdmin == true || adm?.role == AdminRole.SUPER_ADMIN.name) {
+                    return Result.failure(SecurityException("Primary Super Admin account is permanently protected"))
+                }
+            }
+            val privRef = db.document(path)
+            val privSnap = privRef.get().await()
+            if (!privSnap.exists()) {
+                return Result.success(Unit)
+            }
+            val mappedStatus = when (status) {
+                AccountStatus.ACTIVE -> "ACTIVE"
+                AccountStatus.SUSPENDED, AccountStatus.LOCKED -> "SUSPENDED"
+            }
+            privRef.update(
+                mapOf(
+                    "accountStatus" to mappedStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -1837,6 +2119,122 @@ class FirebaseProductionRepository(
         }
     }
 
+    suspend fun syncAdminsToRoom(
+        admins: List<AdminOperatorDoc>,
+        activeUid: String,
+        platformInit: PlatformInitDoc? = null
+    ) {
+        try {
+            val nowMs = System.currentTimeMillis()
+            val ownerUid = platformInit?.superAdminUid?.takeIf { it.isNotBlank() }
+            val adminById = admins.mapNotNull { doc ->
+                val targetId = doc.userId.ifBlank { doc.id }
+                if (targetId.isBlank()) null else targetId to doc
+            }.toMap()
+
+            roomDb.withTransaction {
+                val existingPlayers = roomDb.playerDao().getAllOnce().associateBy { it.id }
+
+                adminById.forEach { (targetId, doc) ->
+                    val parsedRole = parseAdminRole(doc.role)
+                    val isPrimary = doc.isPrimarySuperAdmin ||
+                        (parsedRole == AdminRole.SUPER_ADMIN && (targetId == ownerUid || isBootstrappedOwnerEmail(doc.email)))
+                    val permsCsv = parseCustomPermissionsCsv(doc.permissions, parsedRole, isPrimary)
+                    val prev = existingPlayers[targetId]
+
+                    if (targetId == activeUid) {
+                        val effectiveActiveRole = if (doc.active) parsedRole else AdminRole.NONE
+                        if (prev != null) {
+                            roomDb.playerDao().upsert(
+                                prev.copy(
+                                    adminRoleName = effectiveActiveRole.name,
+                                    isPrimarySuperAdmin = isPrimary && effectiveActiveRole == AdminRole.SUPER_ADMIN,
+                                    customPermissionsCsv = if (effectiveActiveRole == AdminRole.NONE) null else permsCsv
+                                )
+                            )
+                        }
+                        if (effectiveActiveRole == AdminRole.NONE) {
+                            roomDb.sessionDao().revokeAllAdminSessions()
+                        }
+                    } else {
+                        val isActiveOp = doc.active && parsedRole != AdminRole.NONE
+                        val nextStatus = if (isActiveOp) AccountStatus.ACTIVE else AccountStatus.SUSPENDED
+                        val merged = if (prev != null) {
+                            prev.copy(
+                                username = doc.username.ifBlank { prev.username },
+                                displayNameAr = doc.displayName.ifBlank { prev.displayNameAr },
+                                displayNameEn = doc.displayName.ifBlank { prev.displayNameEn },
+                                email = doc.email.ifBlank { prev.email },
+                                adminRoleName = parsedRole.name,
+                                isPrimarySuperAdmin = isPrimary,
+                                customPermissionsCsv = permsCsv,
+                                accountStatusName = nextStatus.name,
+                                isSuspended = !isActiveOp
+                            )
+                        } else {
+                            PlayerEntity(
+                                id = targetId,
+                                username = doc.username.ifBlank { "Op_${targetId.take(5)}" },
+                                displayNameAr = doc.displayName.ifBlank { doc.username },
+                                displayNameEn = doc.displayName.ifBlank { doc.username },
+                                avatarTag = doc.username.take(2).uppercase().ifBlank { "AD" },
+                                level = 1,
+                                xp = 0,
+                                eloRating = 1200,
+                                wins = 0,
+                                losses = 0,
+                                winStreak = 0,
+                                lossStreak = 0,
+                                isCurrentUser = false,
+                                isDemoAccount = false,
+                                isBot = false,
+                                isSuspended = !isActiveOp,
+                                adminRoleName = parsedRole.name,
+                                badgesJoined = parsedRole.titleEn,
+                                favoriteGameCode = GameId.BRAIN_DUEL.code,
+                                email = doc.email,
+                                accountStatusName = nextStatus.name,
+                                createdAt = doc.createdAt?.toDate()?.time ?: nowMs,
+                                lastLoginAt = doc.updatedAt?.toDate()?.time ?: nowMs,
+                                isPrimarySuperAdmin = isPrimary,
+                                customPermissionsCsv = permsCsv
+                            )
+                        }
+                        roomDb.playerDao().upsert(merged)
+                        if (!isActiveOp) {
+                            roomDb.sessionDao().revokeSessionsForUser(targetId)
+                        }
+                    }
+                }
+
+                // Clear stale cloud admin flags for players removed from /admins collection
+                existingPlayers.values.forEach { prev ->
+                    val isLocalSeedOrCreated = prev.id.startsWith("adm_") || prev.id.startsWith("admin_") || prev.id.startsWith("usr_")
+                    val isOwner = prev.id == ownerUid || isBootstrappedOwnerEmail(prev.email)
+                    if (!isLocalSeedOrCreated &&
+                        !isOwner &&
+                        prev.id != activeUid &&
+                        prev.adminRoleName != AdminRole.NONE.name &&
+                        prev.id !in adminById
+                    ) {
+                        roomDb.playerDao().upsert(
+                            prev.copy(
+                                adminRoleName = AdminRole.NONE.name,
+                                isPrimarySuperAdmin = false,
+                                customPermissionsCsv = null
+                            )
+                        )
+                        roomDb.sessionDao().revokeSessionsForUser(prev.id)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("FirebaseSync", "Admins sync failed: ${e.message}")
+        }
+    }
+
     suspend fun syncCloudAccountToRoom(
         uid: String,
         pub: UserPublicProfileDoc?,
@@ -1845,21 +2243,35 @@ class FirebaseProductionRepository(
         adminOp: AdminOperatorDoc?,
         optionalPasswordSalt: String = "",
         optionalPasswordHash: String = "",
-        grantAdminSession: Boolean = false
+        grantAdminSession: Boolean = false,
+        platformInit: PlatformInitDoc? = null,
+        verifiedEmail: String? = currentUserVerifiedEmail()
     ) {
         if (uid.isBlank() || pub == null) return
         try {
             val normalizedWallet = wallet?.normalized()
+            val ownerVerified = isBootstrappedOwnerEmail(verifiedEmail) ||
+                (platformInit?.superAdminUid?.isNotBlank() == true && platformInit.superAdminUid == uid)
+            val resolvedRole = when {
+                adminOp != null && adminOp.active -> parseAdminRole(adminOp.role)
+                adminOp == null && ownerVerified -> AdminRole.SUPER_ADMIN
+                else -> AdminRole.NONE
+            }
+            val status = when (priv?.accountStatus?.trim()?.uppercase()) {
+                "SUSPENDED", "BANNED" -> AccountStatus.SUSPENDED
+                "LOCKED" -> AccountStatus.LOCKED
+                else -> AccountStatus.ACTIVE
+            }
+            val effectiveRole = if (status == AccountStatus.ACTIVE) resolvedRole else AdminRole.NONE
+            val isPrimary = when {
+                effectiveRole != AdminRole.SUPER_ADMIN -> false
+                adminOp != null -> adminOp.isPrimarySuperAdmin || ownerVerified
+                else -> ownerVerified
+            }
+            val customPermsCsv = parseCustomPermissionsCsv(adminOp?.permissions, effectiveRole, isPrimary)
+
             roomDb.withTransaction {
                 val prev = roomDb.playerDao().getPlayerById(uid)
-                val role = AdminRole.entries.firstOrNull { it.name == adminOp?.role }
-                    ?: if (prev != null) (AdminRole.entries.firstOrNull { it.name == prev.adminRoleName } ?: AdminRole.NONE) else AdminRole.NONE
-                val effectiveRole = if (adminOp != null && adminOp.active) role else AdminRole.NONE
-                val customPerms = adminOp?.permissions
-                    ?.mapNotNull { name -> com.example.domain.security.AdminPermission.entries.firstOrNull { it.name == name } }
-                    ?.toSet()
-                val status = AccountStatus.entries.firstOrNull { it.name == priv?.accountStatus } ?: AccountStatus.ACTIVE
-
                 val entity = PlayerEntity(
                     id = uid,
                     username = pub.username,
@@ -1891,8 +2303,8 @@ class FirebaseProductionRepository(
                     recoveryKeyHash = prev?.recoveryKeyHash.orEmpty(),
                     createdAt = pub.createdAt?.toDate()?.time ?: prev?.createdAt ?: System.currentTimeMillis(),
                     lastLoginAt = System.currentTimeMillis(),
-                    isPrimarySuperAdmin = adminOp?.isPrimarySuperAdmin ?: prev?.isPrimarySuperAdmin ?: false,
-                    customPermissionsCsv = AdminPermissionMatrix.serializePermissions(customPerms) ?: prev?.customPermissionsCsv
+                    isPrimarySuperAdmin = isPrimary,
+                    customPermissionsCsv = customPermsCsv
                 )
                 roomDb.playerDao().clearCurrentUserFlags()
                 roomDb.playerDao().upsert(entity)
@@ -1915,22 +2327,31 @@ class FirebaseProductionRepository(
                     )
                 }
 
-                if (grantAdminSession && effectiveRole != AdminRole.NONE) {
-                    val now = System.currentTimeMillis()
+                if (effectiveRole == AdminRole.NONE || status != AccountStatus.ACTIVE) {
                     roomDb.sessionDao().revokeAllAdminSessions()
-                    roomDb.sessionDao().upsert(
-                        UserSessionEntity(
-                            id = "ses_adm_${uid.take(8)}",
-                            userId = uid,
-                            token = PasswordHasher.generateSessionToken(),
-                            isAdminSession = true,
-                            adminRoleName = effectiveRole.name,
-                            deviceLabel = "Verified Google Super Admin",
-                            createdAt = now,
-                            expiresAt = now + 8 * 3600_000L,
-                            revoked = false
+                } else if (grantAdminSession) {
+                    val now = System.currentTimeMillis()
+                    val existingAdminSes = roomDb.sessionDao().findActiveAdminSessionForUser(uid)
+                    if (existingAdminSes == null ||
+                        existingAdminSes.revoked ||
+                        existingAdminSes.expiresAt <= now ||
+                        existingAdminSes.adminRoleName != effectiveRole.name
+                    ) {
+                        roomDb.sessionDao().revokeAllAdminSessions()
+                        roomDb.sessionDao().upsert(
+                            UserSessionEntity(
+                                id = "ses_adm_${uid.take(8)}",
+                                userId = uid,
+                                token = PasswordHasher.generateSessionToken(),
+                                isAdminSession = true,
+                                adminRoleName = effectiveRole.name,
+                                deviceLabel = if (isPrimary) "Verified Google Super Admin" else "Verified Google Admin",
+                                createdAt = now,
+                                expiresAt = now + 8 * 3600_000L,
+                                revoked = false
+                            )
                         )
-                    )
+                    }
                 }
             }
         } catch (e: CancellationException) {
@@ -2074,6 +2495,38 @@ class FirebaseProductionRepository(
             roomDb.sessionDao().revokeAllPlayerSessions()
             roomDb.playerDao().clearCurrentUserFlags()
         } catch (_: Exception) {
+        }
+    }
+
+    companion object {
+        const val BOOTSTRAPPED_OWNER_EMAIL = "liwahaldopal092@gmail.com"
+
+        fun isBootstrappedOwnerEmail(email: String?): Boolean =
+            email?.trim().equals(BOOTSTRAPPED_OWNER_EMAIL, ignoreCase = true)
+
+        fun parseAdminRole(rawRole: String?): AdminRole = when (rawRole?.trim()?.uppercase()) {
+            "SUPER_ADMIN" -> AdminRole.SUPER_ADMIN
+            "ADMIN" -> AdminRole.ADMIN
+            "MANAGER", "MODERATOR" -> AdminRole.MANAGER
+            else -> AdminRole.NONE
+        }
+
+        fun parseCustomPermissionsCsv(
+            rawPermissions: List<String>?,
+            effectiveRole: AdminRole,
+            isPrimarySuperAdmin: Boolean
+        ): String? {
+            if (effectiveRole == AdminRole.NONE) return null
+            if (effectiveRole == AdminRole.SUPER_ADMIN && isPrimarySuperAdmin) return null
+            if (rawPermissions.isNullOrEmpty()) return null
+            if (rawPermissions.any { it.trim().equals("ALL_ACCESS", ignoreCase = true) }) {
+                return null
+            }
+            val mapped = rawPermissions
+                .mapNotNull { name -> AdminPermission.entries.firstOrNull { it.name == name.trim() } }
+                .toSet()
+            if (mapped.isEmpty()) return null
+            return AdminPermissionMatrix.serializePermissions(mapped)
         }
     }
 }

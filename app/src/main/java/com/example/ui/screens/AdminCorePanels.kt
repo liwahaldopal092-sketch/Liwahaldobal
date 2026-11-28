@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.AccountStatus
 import com.example.domain.model.AdminRole
+import com.example.domain.model.OFFICIAL_SUPPORT_USER_ID
 import com.example.domain.model.PlayerAccount
 import com.example.domain.security.AdminPermissionMatrix
 import com.example.i18n.AppLanguage
@@ -129,6 +130,12 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
             it.username.contains(search, true) || it.email.contains(search, true) || it.referralCode.contains(search, true)
         }
     }
+    val currentOperator = remember(state.allPlayers, state.activeAdminSession?.userId) {
+        state.allPlayers.firstOrNull { it.id == state.activeAdminSession?.userId }
+    }
+    val canDelegateRoles = state.activeAdminRole == AdminRole.SUPER_ADMIN &&
+        currentOperator?.isPrimarySuperAdmin == true
+
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             OutlinedTextField(
@@ -145,6 +152,12 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
                 p.adminRole != AdminRole.SUPER_ADMIN &&
                 p.id != state.activeAdminSession?.userId &&
                 (p.adminRole == AdminRole.NONE || state.activeAdminRole == AdminRole.SUPER_ADMIN)
+            val canAssignRole = canDelegateRoles &&
+                !p.isPrimarySuperAdmin &&
+                p.adminRole != AdminRole.SUPER_ADMIN &&
+                p.id != state.activeAdminSession?.userId &&
+                !p.isBot &&
+                p.id != OFFICIAL_SUPPORT_USER_ID
 
             GlassCard(accentColor = if (p.accountStatus == AccountStatus.ACTIVE) OneVOneTheme.colors.glassBorder else CrimsonAlert) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -167,6 +180,28 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
                                 onClick = { actions.setPlayerStatus(p, st) },
                                 label = { Text(st.name.take(4)) },
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                if (canAssignRole) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (isAr) "تعيين الدور الإداري:" else "Assign Admin Role:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricCyan
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(AdminRole.NONE, AdminRole.MANAGER, AdminRole.ADMIN).forEach { targetRole ->
+                            FilterChip(
+                                selected = p.adminRole == targetRole,
+                                onClick = {
+                                    if (p.adminRole != targetRole) {
+                                        actions.assignRole(p, targetRole)
+                                    }
+                                },
+                                label = { Text(if (targetRole == AdminRole.NONE) "PLAYER" else targetRole.name, maxLines = 1) },
+                                modifier = Modifier.weight(1f).testTag("assign_role_${p.id}_${targetRole.name}")
                             )
                         }
                     }

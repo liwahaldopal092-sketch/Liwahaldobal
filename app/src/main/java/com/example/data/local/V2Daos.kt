@@ -14,6 +14,9 @@ interface SessionDao {
     @Query("SELECT * FROM user_sessions WHERE isAdminSession = 1 AND revoked = 0 ORDER BY createdAt DESC LIMIT 1")
     fun observeActiveAdminSession(): Flow<UserSessionEntity?>
 
+    @Query("SELECT * FROM user_sessions WHERE isAdminSession = 1 AND userId = :userId AND revoked = 0 ORDER BY createdAt DESC LIMIT 1")
+    suspend fun findActiveAdminSessionForUser(userId: String): UserSessionEntity?
+
     @Query("SELECT * FROM user_sessions WHERE token = :token AND revoked = 0 LIMIT 1")
     suspend fun findActiveByToken(token: String): UserSessionEntity?
 

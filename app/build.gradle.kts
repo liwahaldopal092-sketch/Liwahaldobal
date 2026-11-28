@@ -1,4 +1,7 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -26,11 +29,27 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
+      val envProps = Properties().apply {
+        val dotEnvFile = rootProject.file(".env")
+        if (dotEnvFile.isFile) {
+          dotEnvFile.bufferedReader(StandardCharsets.UTF_8).use { load(it) }
+        }
+      }
+      fun resolveSigningVar(key: String): String? {
+        val fromEnv = System.getenv(key)?.trim()?.takeIf { it.isNotEmpty() }
+        if (fromEnv != null) return fromEnv
+        return envProps.getProperty(key)
+          ?.trim()
+          ?.takeIf { it.isNotEmpty() && !it.equals("UNCONFIGURED", ignoreCase = true) }
+      }
+      val rawKeystorePath = resolveSigningVar("KEYSTORE_PATH") ?: "1v1club-release.jks"
+      val resolvedKeystoreFile = File(rawKeystorePath).let { candidate ->
+        if (candidate.isAbsolute) candidate else rootProject.file(rawKeystorePath)
+      }
+      storeFile = resolvedKeystoreFile
+      storePassword = resolveSigningVar("STORE_PASSWORD")
       keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      keyPassword = resolveSigningVar("KEY_PASSWORD")
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -76,6 +95,9 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("KEYSTORE_PATH")
+  ignoreList.add("STORE_PASSWORD")
+  ignoreList.add("KEY_PASSWORD")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

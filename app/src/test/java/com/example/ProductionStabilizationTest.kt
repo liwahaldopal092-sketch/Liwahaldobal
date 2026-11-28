@@ -239,4 +239,36 @@ class ProductionStabilizationTest {
         assertTrue(specs.any { it.urls.contains("stun:stun.l.google.com:19302") && it.username.isEmpty() })
         assertTrue(specs.any { it.urls.contains("turns:global.relay.metered.ca:443?transport=tcp") && it.username == "u_test" && it.password == "p_test" })
     }
+
+    @Test
+    fun `cloud admin mapping handles ALL_ACCESS, MODERATOR, owner email, and explicit subsets without locking admins out`() {
+        val repoCompanion = com.example.data.remote.FirebaseProductionRepository
+
+        // 1. ALL_ACCESS or empty permission lists must map to null CSV so role defaults apply (never emptySet!)
+        assertNull(repoCompanion.parseCustomPermissionsCsv(listOf("ALL_ACCESS"), AdminRole.SUPER_ADMIN, isPrimarySuperAdmin = false))
+        assertNull(repoCompanion.parseCustomPermissionsCsv(listOf("ALL_ACCESS"), AdminRole.ADMIN, isPrimarySuperAdmin = false))
+        assertNull(repoCompanion.parseCustomPermissionsCsv(emptyList(), AdminRole.ADMIN, isPrimarySuperAdmin = false))
+
+        // 2. Explicit custom subset strips MANAGE_SECURITY for non-primary admins while preserving delegated perms
+        val subsetCsv = repoCompanion.parseCustomPermissionsCsv(
+            listOf("VIEW_OVERVIEW", "MANAGE_USERS", "MANAGE_SECURITY"),
+            AdminRole.ADMIN,
+            isPrimarySuperAdmin = false
+        )
+        assertNotNull(subsetCsv)
+        val parsed = com.example.domain.security.AdminPermissionMatrix.deserializePermissions(subsetCsv)!!
+        assertTrue(com.example.domain.security.AdminPermission.VIEW_OVERVIEW in parsed)
+        assertTrue(com.example.domain.security.AdminPermission.MANAGE_USERS in parsed)
+        assertFalse(com.example.domain.security.AdminPermission.MANAGE_SECURITY in parsed)
+
+        // 3. MODERATOR in Firestore rules maps cleanly to AdminRole.MANAGER
+        assertEquals(AdminRole.MANAGER, repoCompanion.parseAdminRole("MODERATOR"))
+        assertEquals(AdminRole.ADMIN, repoCompanion.parseAdminRole("ADMIN"))
+        assertEquals(AdminRole.SUPER_ADMIN, repoCompanion.parseAdminRole("SUPER_ADMIN"))
+        assertEquals(AdminRole.NONE, repoCompanion.parseAdminRole("UNKNOWN_ROLE"))
+
+        // 4. Bootstrapped owner email check is case-insensitive and trimmed
+        assertTrue(repoCompanion.isBootstrappedOwnerEmail("  LIWAHALDOPAL092@gmail.com "))
+        assertFalse(repoCompanion.isBootstrappedOwnerEmail("other@gmail.com"))
+    }
 }

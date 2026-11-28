@@ -995,7 +995,19 @@ fun OneVOneClubRoot(
                                                     if (!navController.popBackStack()) {
                                                         pendingAdminRoute = false
                                                     }
-                                                }
+                                                },
+                                                onCloudAdminReenter = if (isFirebaseAvailable) {
+                                                    {
+                                                        viewModel.reenterCloudAdminSession { res ->
+                                                            if (res.isSuccess) {
+                                                                navController.navigate(Routes.ADMIN) {
+                                                                    popUpTo(Routes.ADMIN_AUTH) { inclusive = true }
+                                                                    launchSingleTop = true
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } else null
                                             )
                                         }
                                         composable(Routes.ADMIN) {

@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.domain.model.AccountStatus
 import com.example.domain.model.AdminRole
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
@@ -238,14 +239,30 @@ fun AdminAuthPortalScreen(
     state: ClubUiState,
     onAuthenticate: (identifier: String, password: String, role: AdminRole, onDone: () -> Unit) -> Unit,
     onAuthenticatedNavigate: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onCloudAdminReenter: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
     val s = LocalStrings.current
     val v2 = v2Strings(state.language)
+    val isAr = state.language == AppLanguage.AR
     var selectedRole by remember { mutableStateOf(AdminRole.SUPER_ADMIN) }
     var identifier by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val hasActiveCloudAdmin = remember(state.cloudAuthUid, state.remoteAdminOperator, state.platformInit, state.currentUser) {
+        val uid = state.cloudAuthUid
+        !uid.isNullOrBlank() && (
+            state.remoteAdminOperator?.active == true ||
+                (state.remoteAdminOperator == null && (
+                    state.platformInit?.superAdminUid == uid ||
+                        state.currentUser?.let {
+                            it.id == uid &&
+                                it.adminRole != AdminRole.NONE &&
+                                it.accountStatus == AccountStatus.ACTIVE
+                        } == true
+                    ))
+            )
+    }
 
     LaunchedEffect(state.activeAdminSession) {
         if (state.activeAdminSession != null && state.activeAdminRole != AdminRole.NONE) {
@@ -273,6 +290,34 @@ fun AdminAuthPortalScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(v2.adminPortalWarning, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
+            }
+
+            if (onCloudAdminReenter != null && hasActiveCloudAdmin) {
+                GlassCard(accentColor = AmberGold) {
+                    Text(
+                        text = if (isAr) "جلسة Google الموثقة للمشرف" else "Verified Google Operator Account",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AmberGold,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (isAr)
+                            "الحساب المتصل حالياً يملك صلاحية إدارية نشطة وموثقة عبر السحابة. يمكنك فتح لوحة الإدارة مباشرة."
+                        else
+                            "Your signed-in Google account holds an active cloud operator role. Resume your verified admin session directly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OneVOneTheme.colors.textSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    NeonGradientButton(
+                        text = if (isAr) "دخول كمشغل Google الموثق" else "Continue as Verified Google Operator",
+                        icon = Icons.Default.VerifiedUser,
+                        onClick = onCloudAdminReenter,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "cloud_admin_reenter_btn"
+                    )
+                }
             }
 
             GlassCard(accentColor = ElectricCyan) {

@@ -23,7 +23,11 @@
 local.properties
 .env
 debug.keystore
+debug.keystore.base64
 my-upload-key.jks
 *.jks
 *-debug.log
 .firebase/
+.build-outputs/
+.github/workflows/google-signin-diagnostic.yml
+public/assets/aistudio/

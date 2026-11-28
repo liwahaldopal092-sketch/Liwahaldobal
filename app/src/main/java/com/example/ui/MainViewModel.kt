@@ -125,6 +125,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _cloudError = MutableStateFlow<String?>(null)
     private val _incomingCall = MutableStateFlow<CallSessionDoc?>(null)
     private val _presenceNowTick = MutableStateFlow(System.currentTimeMillis())
+    private val _adminManuallyExited = MutableStateFlow(false)
     private val settledOnlineMatchIds = mutableSetOf<String>()
 
     private val baseDataFlow = combine(
@@ -364,18 +365,75 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             }
         }
         viewModelScope.launch {
-            remoteSessionFlow.collect { remote ->
-                if (remote.uid.isNotBlank() && remote.publicProfile != null && container.isFirebaseAvailable) {
-                    container.productionRepository.syncCloudAccountToRoom(
-                        uid = remote.uid,
-                        pub = remote.publicProfile,
-                        priv = remote.privateProfile,
-                        wallet = remote.wallet,
-                        adminOp = remote.adminOperator,
-                        grantAdminSession = (remote.adminOperator?.active == true)
-                    )
+            combine(remoteSessionFlow, _adminManuallyExited) { remote, exited -> remote to exited }
+                .collect { (remote, exited) ->
+                    if (remote.uid.isNotBlank() && remote.publicProfile != null && container.isFirebaseAvailable) {
+                        val repo = container.productionRepository
+                        repo.ensureBootstrappedOwnerAdminSynced(
+                            platformInit = remote.platformInit,
+                            adminOp = remote.adminOperator,
+                            publicProfile = remote.publicProfile
+                        )
+                        val verifiedEmail = repo.currentUserVerifiedEmail()
+                        val isOwner = repo.isBootstrappedOwnerEmail(verifiedEmail) ||
+                            (remote.platformInit?.superAdminUid?.isNotBlank() == true && remote.platformInit.superAdminUid == remote.uid)
+                        val hasActiveAdmin = (remote.adminOperator?.active == true &&
+                            repo.parseAdminRole(remote.adminOperator.role) != AdminRole.NONE) ||
+                            (remote.adminOperator == null && isOwner)
+                        repo.syncCloudAccountToRoom(
+                            uid = remote.uid,
+                            pub = remote.publicProfile,
+                            priv = remote.privateProfile,
+                            wallet = remote.wallet,
+                            adminOp = remote.adminOperator,
+                            grantAdminSession = (hasActiveAdmin && !exited),
+                            platformInit = remote.platformInit,
+                            verifiedEmail = verifiedEmail
+                        )
+                    }
                 }
-            }
+        }
+        viewModelScope.launch {
+            remoteSessionFlow
+                .map { remote ->
+                    val repo = container.productionRepository
+                    val uid = remote.uid
+                    val isAdminUser = container.isFirebaseAvailable && uid.isNotBlank() && (
+                        (remote.adminOperator?.active == true && repo.parseAdminRole(remote.adminOperator.role) != AdminRole.NONE) ||
+                            repo.isCurrentUserBootstrappedOwner() ||
+                            (remote.platformInit?.superAdminUid?.isNotBlank() == true && remote.platformInit.superAdminUid == uid)
+                        )
+                    Triple(uid, isAdminUser, remote.platformInit)
+                }
+                .distinctUntilChanged { a, b ->
+                    a.first == b.first &&
+                        a.second == b.second &&
+                        a.third?.superAdminUid == b.third?.superAdminUid
+                }
+                .flatMapLatest { (uid, isAdminUser, platInit) ->
+                    if (!isAdminUser) {
+                        flowOf(Triple("", emptyList<AdminOperatorDoc>(), platInit))
+                    } else {
+                        container.productionRepository.observeAllAdmins()
+                            .catch { e ->
+                                if (e is CancellationException) throw e
+                                if (e is FirebaseFirestoreException) {
+                                    handleFirestoreError(e, OperationType.LIST, "admins")
+                                    emit(emptyList())
+                                } else throw e
+                            }
+                            .map { list -> Triple(uid, list, platInit) }
+                    }
+                }
+                .collect { (uid, admins, platInit) ->
+                    if (uid.isNotBlank() && container.isFirebaseAvailable) {
+                        container.productionRepository.syncAdminsToRoom(
+                            admins = admins,
+                            activeUid = uid,
+                            platformInit = platInit
+                        )
+                    }
+                }
         }
         viewModelScope.launch {
             _cloudAuthUid.flatMapLatest { uid ->
@@ -615,6 +673,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun onGoogleAuthUidChanged(uid: String?) {
         _cloudError.value = null
         val prev = _cloudAuthUid.value
+        if (prev != uid) {
+            _adminManuallyExited.value = false
+        }
         _cloudAuthUid.value = uid
         if (uid.isNullOrBlank() && !prev.isNullOrBlank() && container.isFirebaseAvailable) {
             viewModelScope.launch {
@@ -1118,12 +1179,56 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun authenticateAdminPortal(identifier: String, password: String, role: AdminRole, onResult: (Result<UserSession>) -> Unit) {
         viewModelScope.launch {
             val res = container.authRepository.authenticateAdminPortal(identifier, password, role)
+            res.onSuccess { _adminManuallyExited.value = false }
             res.onFailure { _statusBanner.value = it.message }
             onResult(res)
         }
     }
 
-    fun exitAdminRole() { viewModelScope.launch { container.authRepository.exitAdminRole() } }
+    fun reenterCloudAdminSession(onResult: (Result<Unit>) -> Unit = {}) {
+        val snap = uiState.value
+        val uid = snap.cloudAuthUid
+        if (!container.isFirebaseAvailable || uid.isNullOrBlank()) {
+            val err = SecurityException("Google Sign-In required")
+            _statusBanner.value = err.message
+            onResult(Result.failure(err))
+            return
+        }
+        val repo = container.productionRepository
+        val isOwner = repo.isCurrentUserBootstrappedOwner() ||
+            (snap.platformInit?.superAdminUid?.isNotBlank() == true && snap.platformInit.superAdminUid == uid)
+        val hasCloudAdmin = (snap.remoteAdminOperator?.active == true &&
+            repo.parseAdminRole(snap.remoteAdminOperator.role) != AdminRole.NONE) ||
+            (snap.remoteAdminOperator == null && isOwner)
+        if (!hasCloudAdmin) {
+            val err = SecurityException(
+                if (snap.language == AppLanguage.AR) "الحساب الحالي لا يملك صلاحية مشغل سحابية نشطة"
+                else "Current Google account does not hold an active cloud operator role"
+            )
+            _statusBanner.value = err.message
+            onResult(Result.failure(err))
+            return
+        }
+        viewModelScope.launch {
+            _adminManuallyExited.value = false
+            repo.syncCloudAccountToRoom(
+                uid = uid,
+                pub = snap.remotePublicProfile,
+                priv = snap.remotePrivateProfile,
+                wallet = snap.remoteWallet,
+                adminOp = snap.remoteAdminOperator,
+                grantAdminSession = true,
+                platformInit = snap.platformInit,
+                verifiedEmail = repo.currentUserVerifiedEmail()
+            )
+            onResult(Result.success(Unit))
+        }
+    }
+
+    fun exitAdminRole() {
+        _adminManuallyExited.value = true
+        viewModelScope.launch { container.authRepository.exitAdminRole() }
+    }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
