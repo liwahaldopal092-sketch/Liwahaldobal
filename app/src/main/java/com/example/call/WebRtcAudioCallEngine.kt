@@ -1,7 +1,11 @@
 package com.example.call
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.util.Log
 import com.example.data.remote.IceCandidateDoc
 import com.example.domain.model.CallSignalingConfig
@@ -41,6 +45,7 @@ class WebRtcAudioCallEngine(
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
     private var previousAudioMode: Int? = null
     private var previousSpeakerphone: Boolean? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var disposed = false
 
     fun start(isCaller: Boolean) {
@@ -240,7 +245,23 @@ class WebRtcAudioCallEngine(
 
     fun setSpeakerphone(speakerOn: Boolean) {
         try {
-            audioManager?.isSpeakerphoneOn = speakerOn
+            val am = audioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val targetType = if (speakerOn) {
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } else {
+                    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }
+                val device = am.availableCommunicationDevices.firstOrNull { it.type == targetType }
+                if (device != null) {
+                    am.setCommunicationDevice(device)
+                } else if (!speakerOn) {
+                    am.clearCommunicationDevice()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = speakerOn
+            }
         } catch (_: Throwable) {
         }
     }
@@ -295,9 +316,32 @@ class WebRtcAudioCallEngine(
         try {
             val am = audioManager ?: return
             if (previousAudioMode == null) previousAudioMode = am.mode
-            if (previousSpeakerphone == null) previousSpeakerphone = am.isSpeakerphoneOn
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest == null) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener { focusChange ->
+                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            localAudioTrack?.setEnabled(false)
+                        }
+                    }
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && previousSpeakerphone == null) {
+                @Suppress("DEPRECATION")
+                previousSpeakerphone = am.isSpeakerphoneOn
+            }
             am.mode = AudioManager.MODE_IN_COMMUNICATION
-            am.isSpeakerphoneOn = speakerOn
+            setSpeakerphone(speakerOn)
         } catch (_: Throwable) {
         }
     }
@@ -305,8 +349,20 @@ class WebRtcAudioCallEngine(
     private fun restoreAudioRouting() {
         try {
             val am = audioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                previousSpeakerphone?.let { am.isSpeakerphoneOn = it }
+            }
             previousAudioMode?.let { am.mode = it }
-            previousSpeakerphone?.let { am.isSpeakerphoneOn = it }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
         } catch (_: Throwable) {
         }
     }

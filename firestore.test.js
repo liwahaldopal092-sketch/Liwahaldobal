@@ -674,3 +674,185 @@ test('Direct chat rich messages, read receipts, reactions, and WebRTC call_sessi
   await assertFails(p3Db.collection('call_sessions').doc('call_1_2').collection('candidates').doc('cand_1').get());
 });
 
+test('Granular admin permissions, client tx spoofing prevention, XP/Elo jump limits, and idempotencyKeys lock', async () => {
+  const ownerDb = dbFor('owner_uid', { email: 'liwahaldopal092@gmail.com', email_verified: true });
+  const chatModDb = dbFor('chat_mod', { email: 'mod@1v1club.prod', email_verified: true });
+  const financeOpDb = dbFor('fin_op', { email: 'finance@1v1club.prod', email_verified: true });
+  const p1Db = dbFor('player_1', { email: 'p1@example.com', email_verified: true });
+  const created = tsPast(5000);
+
+  await assertSucceeds(
+    ownerDb.collection('admins').doc('chat_mod').set({
+      userId: 'chat_mod',
+      email: 'mod@1v1club.prod',
+      username: 'chat_moderator',
+      displayName: 'Chat Moderator',
+      role: 'MANAGER',
+      isPrimarySuperAdmin: false,
+      active: true,
+      permissions: ['MANAGE_CHAT', 'VIEW_OVERVIEW'],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    ownerDb.collection('admins').doc('fin_op').set({
+      userId: 'fin_op',
+      email: 'finance@1v1club.prod',
+      username: 'finance_admin',
+      displayName: 'Finance Operator',
+      role: 'ADMIN',
+      isPrimarySuperAdmin: false,
+      active: true,
+      permissions: ['MANAGE_WALLET_ECONOMY'],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('users_public').doc('player_1').set({
+      userId: 'player_1',
+      username: 'player_one',
+      displayName: 'Player One',
+      avatarTag: 'PO',
+      photoUrl: null,
+      level: 1,
+      xp: 0,
+      eloRating: 1200,
+      wins: 0,
+      losses: 0,
+      winStreak: 0,
+      favoriteGame: 'tank_battle',
+      online: true,
+      lastSeenAt: created,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('wallets').doc('player_1').set({
+      userId: 'player_1',
+      currentPoints: 0,
+      availablePoints: 0,
+      reservedPoints: 0,
+      totalEarned: 0,
+      totalSpent: 0,
+      purchasedPoints: 0,
+      promoPoints: 0,
+      competitionPoints: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Chat moderator CANNOT read/write wallets or private profiles, Finance operator CAN update wallet
+  await assertFails(chatModDb.collection('wallets').doc('player_1').get());
+  await assertFails(chatModDb.collection('users_private').doc('player_1').get());
+  await assertSucceeds(
+    financeOpDb.collection('wallets').doc('player_1').update({
+      currentPoints: 1000,
+      availablePoints: 1000,
+      reservedPoints: 0,
+      totalEarned: 1000,
+      promoPoints: 1000,
+      updatedAt: tsPast(3000),
+    })
+  );
+
+  // Player CANNOT forge ADMIN_ADJUSTMENT or VERIFIED_PACKAGE_PURCHASE ledger docs
+  await assertFails(
+    p1Db.collection('wallets').doc('player_1').collection('transactions').doc('spoof_adm').set({
+      userId: 'player_1',
+      txRef: 'TX-SPOOF',
+      typeName: 'ADMIN_ADJUSTMENT',
+      amount: 99999,
+      balanceBefore: 1000,
+      balanceAfter: 100999,
+      feeAmount: 0,
+      pointCategory: 'PROMO',
+      description: 'Forged admin adjustment',
+      status: 'COMPLETED',
+      createdAt: tsPast(2000),
+    })
+  );
+
+  // Player CAN submit PENDING_REVIEW Sham Cash evidence, CANNOT submit COMPLETED Sham Cash request
+  await assertFails(
+    p1Db.collection('wallets').doc('player_1').collection('transactions').doc('sham_bad').set({
+      userId: 'player_1',
+      txRef: 'SHAM-BAD',
+      typeName: 'SHAM_CASH_REQUEST',
+      amount: 1000,
+      balanceBefore: 1000,
+      balanceAfter: 1000,
+      feeAmount: 0,
+      pointCategory: 'PURCHASED',
+      description: 'Sham Cash claim',
+      status: 'COMPLETED',
+      createdAt: tsPast(2000),
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('wallets').doc('player_1').collection('transactions').doc('sham_ok').set({
+      userId: 'player_1',
+      txRef: 'SHAM-OK',
+      typeName: 'SHAM_CASH_REQUEST',
+      amount: 1000,
+      balanceBefore: 1000,
+      balanceAfter: 1000,
+      feeAmount: 0,
+      pointCategory: 'PURCHASED',
+      description: 'Sham Cash receipt #4412',
+      status: 'PENDING_REVIEW',
+      createdAt: tsPast(2000),
+    })
+  );
+
+  // Player CANNOT jump XP or Elo past single-match bounds
+  await assertFails(
+    p1Db.collection('users_public').doc('player_1').update({
+      level: 50,
+      xp: 9999,
+      eloRating: 3000,
+      wins: 1,
+      losses: 0,
+      winStreak: 1,
+      updatedAt: tsPast(1500),
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('users_public').doc('player_1').update({
+      level: 1,
+      xp: 120,
+      eloRating: 1216,
+      wins: 1,
+      losses: 0,
+      winStreak: 1,
+      updatedAt: tsPast(1500),
+    })
+  );
+
+  // chat_mod CANNOT write platform_config, fin_op CAN write economy_global
+  await assertFails(
+    chatModDb.collection('platform_config').doc('economy_global').set({
+      configType: 'ECONOMY',
+      updatedBy: 'chat_mod',
+      payloadJson: '{"commissionPercent":25}',
+      updatedAt: tsPast(1200),
+    })
+  );
+  await assertSucceeds(
+    financeOpDb.collection('platform_config').doc('economy_global').set({
+      configType: 'ECONOMY',
+      updatedBy: 'fin_op',
+      payloadJson: '{"commissionPercent":25,"winnerPercent":75}',
+      updatedAt: tsPast(1200),
+    })
+  );
+
+  // idempotencyKeys are locked against all client access (Cloud Functions Admin SDK only)
+  await assertFails(ownerDb.collection('idempotencyKeys').doc('k1').set({ uid: 'owner_uid' }));
+  await assertFails(p1Db.collection('idempotencyKeys').doc('k1').get());
+});
+
+

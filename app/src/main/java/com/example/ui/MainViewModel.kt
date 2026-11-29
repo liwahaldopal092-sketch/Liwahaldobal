@@ -534,19 +534,48 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             _cloudAuthUid.flatMapLatest { uid ->
                 if (uid.isNullOrBlank() || !container.isFirebaseAvailable) {
-                    flowOf(emptyList())
+                    flowOf(emptyList<PlatformConfigDoc>())
                 } else {
-                    container.productionRepository.observeIncomingCalls(uid)
+                    container.productionRepository.observePlatformConfigs()
                         .catch { e ->
                             if (e is CancellationException) throw e
                             if (e is FirebaseFirestoreException) {
-                                handleFirestoreError(e, OperationType.LIST, "call_sessions")
+                                handleFirestoreError(e, OperationType.LIST, "platform_config")
                                 emit(emptyList())
                             } else throw e
                         }
                 }
-            }.collect { calls ->
-                _incomingCall.value = calls.firstOrNull()
+            }.collect { configs ->
+                if (configs.isNotEmpty() && container.isFirebaseAvailable) {
+                    container.productionRepository.syncPlatformConfigsToRoom(configs)
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                _cloudAuthUid.flatMapLatest { uid ->
+                    if (uid.isNullOrBlank() || !container.isFirebaseAvailable) {
+                        flowOf(emptyList())
+                    } else {
+                        container.productionRepository.observeIncomingCalls(uid)
+                            .catch { e ->
+                                if (e is CancellationException) throw e
+                                if (e is FirebaseFirestoreException) {
+                                    handleFirestoreError(e, OperationType.LIST, "call_sessions")
+                                    emit(emptyList())
+                                } else throw e
+                            }
+                    }
+                },
+                container.messagingRepository.blockedUsers
+            ) { calls, blocked ->
+                val activeUid = _cloudAuthUid.value ?: uiState.value.currentUser?.id.orEmpty()
+                val blockedIds = blocked.filter { it.blockerUserId == activeUid }
+                    .map { it.blockedUserId }
+                    .toSet()
+                calls.firstOrNull { call -> call.callerId !in blockedIds }
+            }.collect { incoming ->
+                _incomingCall.value = incoming
             }
         }
     }
@@ -1162,7 +1191,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun submitShamCashEvidence(amountPoints: Int, evidenceNote: String) {
         viewModelScope.launch {
             container.walletRepository.submitShamCashVerification(amountPoints, evidenceNote)
-                .onSuccess { _statusBanner.value = "Logged (${it.txRef}) — Admin review only" }
+                .onSuccess { tx ->
+                    if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
+                        container.productionRepository.submitCloudShamCashRequest(tx)
+                            .onFailure { err ->
+                                _statusBanner.value = "Saved locally; cloud sync pending: ${err.localizedMessage}"
+                                return@onSuccess
+                            }
+                    }
+                    _statusBanner.value = "Logged (${tx.txRef}) — Admin review only"
+                }
                 .onFailure { _statusBanner.value = it.message }
         }
     }

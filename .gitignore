@@ -31,3 +31,4 @@ my-upload-key.jks
 .build-outputs/
 .github/workflows/google-signin-diagnostic.yml
 public/assets/aistudio/
+functions/node_modules/

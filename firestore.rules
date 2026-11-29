@@ -38,6 +38,10 @@ service cloud.firestore {
              get(/databases/$(database)/documents/admins/$(uid)).data.active == true;
     }
 
+    function getAdminData() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
     function isAdmin() {
       return isBootstrappedOwner() || (isSignedIn() && isAdminDocActive(request.auth.uid));
     }
@@ -46,7 +50,22 @@ service cloud.firestore {
       return isBootstrappedOwner() || (
         isSignedIn() &&
         isAdminDocActive(request.auth.uid) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'SUPER_ADMIN'
+        getAdminData().role == 'SUPER_ADMIN'
+      );
+    }
+
+    function hasAdminPerm(perm) {
+      return hasAnyAdminPerm([perm]);
+    }
+
+    function hasAnyAdminPerm(perms) {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        isAdminDocActive(request.auth.uid) &&
+        (
+          ('ALL_ACCESS' in getAdminData().permissions) ||
+          getAdminData().permissions.hasAny(perms)
+        )
       );
     }
 
@@ -321,8 +340,13 @@ service cloud.firestore {
                        isValidId(adminUid) &&
                        isValidAdminOperator(incoming()) &&
                        incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt;
-      allow delete: if isSuperAdmin() && isValidId(adminUid) && request.auth.uid != adminUid;
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().isPrimarySuperAdmin == existing().isPrimarySuperAdmin &&
+                       !(existing().isPrimarySuperAdmin == true && request.auth.uid != adminUid);
+      allow delete: if isSuperAdmin() &&
+                       isValidId(adminUid) &&
+                       request.auth.uid != adminUid &&
+                       existing().isPrimarySuperAdmin != true;
     }
 
     // 3. Public non-PII Player Profiles (leaderboards & opponent discovery)
@@ -342,7 +366,7 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(userId) && isValidPublicProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         isAdmin() ||
+                         hasAdminPerm('MANAGE_USERS') ||
                          (
                            request.auth.uid == userId &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'avatarTag', 'photoUrl', 'favoriteGame', 'online', 'lastSeenAt', 'updatedAt'])
@@ -350,17 +374,23 @@ service cloud.firestore {
                          (
                            request.auth.uid == userId &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['level', 'xp', 'eloRating', 'wins', 'losses', 'winStreak', 'updatedAt']) &&
+                           incoming().wins >= existing().wins &&
                            incoming().wins <= existing().wins + 1 &&
-                           incoming().losses <= existing().losses + 1
+                           incoming().losses >= existing().losses &&
+                           incoming().losses <= existing().losses + 1 &&
+                           incoming().xp >= existing().xp &&
+                           incoming().xp <= existing().xp + 200 &&
+                           incoming().eloRating >= existing().eloRating - 64 &&
+                           incoming().eloRating <= existing().eloRating + 64
                          )
                        );
       allow delete: if isSuperAdmin() && isValidId(userId);
     }
 
-    // 4. Private PII Profiles (owner or Admin ONLY)
+    // 4. Private PII Profiles (owner or MANAGE_USERS Admin ONLY)
     match /users_private/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || hasAdminPerm('MANAGE_USERS'));
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || hasAdminPerm('MANAGE_USERS'));
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
                        request.auth.uid == userId &&
@@ -370,7 +400,7 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(userId) && isValidPrivateProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         isAdmin() ||
+                         hasAdminPerm('MANAGE_USERS') ||
                          (
                            request.auth.uid == userId &&
                            incoming().accountStatus == existing().accountStatus &&
@@ -382,13 +412,13 @@ service cloud.firestore {
 
     // 5. Player Wallets & Immutable Transactions
     match /wallets/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS']));
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS']));
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidWallet(incoming()) &&
                        incoming().userId == userId && (
-                         isAdmin() ||
+                         hasAdminPerm('MANAGE_WALLET_ECONOMY') ||
                          (
                            request.auth.uid == userId &&
                            incoming().currentPoints == 0 &&
@@ -404,21 +434,29 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(userId) && isValidWallet(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         isAdmin() ||
+                         hasAdminPerm('MANAGE_WALLET_ECONOMY') ||
                          (
                            request.auth.uid == userId &&
+                           incoming().totalEarned >= existing().totalEarned &&
+                           incoming().totalSpent >= existing().totalSpent &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'competitionPoints', 'updatedAt'])
                          )
                        );
       allow delete: if false;
 
       match /transactions/{txId} {
-        allow get, list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow get, list: if isSignedIn() && (request.auth.uid == userId || hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS']));
         allow create: if isSignedIn() &&
                          isValidId(txId) &&
-                         (request.auth.uid == userId || isAdmin()) &&
                          isValidWalletTx(incoming()) &&
-                         incoming().userId == userId;
+                         incoming().userId == userId && (
+                           hasAdminPerm('MANAGE_WALLET_ECONOMY') ||
+                           (
+                             request.auth.uid == userId &&
+                             incoming().typeName in ['MATCH_ENTRY_RESERVE', 'MATCH_REWARD_PAYOUT', 'REFUND', 'SHAM_CASH_REQUEST'] &&
+                             (incoming().typeName != 'SHAM_CASH_REQUEST' || incoming().status == 'PENDING_REVIEW')
+                           )
+                         );
         allow update, delete: if false;
       }
     }
@@ -495,14 +533,24 @@ service cloud.firestore {
     // 8. Admin-managed Platform Configuration (Games, Economy 25%/75%, CMS, Promos)
     match /platform_config/{configId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isAdmin() && isValidId(configId) && isValidPlatformConfig(incoming());
+      allow create, update: if isValidId(configId) &&
+                               isValidPlatformConfig(incoming()) &&
+                               hasAnyAdminPerm([
+                                 'MANAGE_GAME_DEEP_SETTINGS',
+                                 'MANAGE_WALLET_ECONOMY',
+                                 'MANAGE_PACKAGES',
+                                 'MANAGE_PROMOS',
+                                 'MANAGE_CMS',
+                                 'MANAGE_REFERRALS',
+                                 'MANAGE_SECURITY'
+                               ]);
       allow delete: if isSuperAdmin() && isValidId(configId);
     }
 
     // 9. Direct Player-to-Player Chats (scoped strictly to the 2 participants)
     match /direct_chats/{chatId} {
-      allow get: if isSignedIn() && isValidId(chatId) && (request.auth.uid in resource.data.participantUids || isAdmin());
-      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantUids || isAdmin());
+      allow get: if isSignedIn() && isValidId(chatId) && (request.auth.uid in resource.data.participantUids || hasAdminPerm('MANAGE_CHAT'));
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantUids || hasAdminPerm('MANAGE_CHAT'));
       allow create: if isSignedIn() && isValidId(chatId) && isValidDirectChat(incoming());
       allow update: if isSignedIn() && isValidId(chatId) &&
                        request.auth.uid in existing().participantUids &&
@@ -510,16 +558,16 @@ service cloud.firestore {
                        incoming().participantUids == existing().participantUids &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         isAdmin() ||
+                         hasAdminPerm('MANAGE_CHAT') ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'lastMessagePreview', 'lastMessageType', 'lastSenderId',
                            'unreadByUids', 'typingUserId', 'typingUpdatedAt', 'updatedAt'
                          ])
                        );
-      allow delete: if isAdmin() && isValidId(chatId);
+      allow delete: if hasAdminPerm('MANAGE_CHAT') && isValidId(chatId);
 
       match /messages/{msgId} {
-        allow get, list: if isSignedIn() && (request.auth.uid in resource.data.participantUids || isAdmin());
+        allow get, list: if isSignedIn() && (request.auth.uid in resource.data.participantUids || hasAdminPerm('MANAGE_CHAT'));
         allow create: if isSignedIn() &&
                          isValidId(msgId) &&
                          isValidDirectMessage(incoming()) &&
@@ -590,6 +638,11 @@ service cloud.firestore {
                          incoming().participantUids == get(/databases/$(database)/documents/call_sessions/$(callId)).data.participantUids;
         allow update, delete: if false;
       }
+    }
+
+    // 11. Server-only Idempotency Keys (Cloud Functions Admin SDK bypasses rules; clients denied)
+    match /idempotencyKeys/{keyId} {
+      allow read, write: if false;
     }
   }
 }

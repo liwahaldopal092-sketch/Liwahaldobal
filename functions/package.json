@@ -1,0 +1,17 @@
+{
+  "name": "onevoneclub-functions",
+  "version": "1.0.1",
+  "description": "Server-authoritative Cloud Functions for 1V1 CLUB financial ledger, payments, match escrow, and admin controls",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.2"
+  },
+  "private": true
+}

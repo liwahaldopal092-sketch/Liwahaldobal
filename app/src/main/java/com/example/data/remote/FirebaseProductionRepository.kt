@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
 import java.util.UUID
 
 sealed interface JoinQueueOutcome {
@@ -84,6 +85,29 @@ class FirebaseProductionRepository(
                 } else null
                 true to doc
             }
+    }
+
+    fun observePlatformConfigs(): Flow<List<PlatformConfigDoc>> {
+        if (auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("platform_config")
+            .limit(50)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(PlatformConfigDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            }
+    }
+
+    private suspend fun fetchPlayerEloRating(uid: String, fallback: Int = 1200): Int {
+        val cleanUid = sanitizeDocId(uid)
+        if (cleanUid.isBlank()) return fallback
+        return try {
+            val snap = db.collection("users_public").document(cleanUid).get().await()
+            (snap.getLong("eloRating") ?: fallback.toLong()).toInt().coerceIn(100, 5000)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            fallback
+        }
     }
 
     fun isBootstrappedOwnerEmail(email: String?): Boolean =
@@ -939,6 +963,179 @@ class FirebaseProductionRepository(
         }
     }
 
+    // ==================== SHAM CASH & PLATFORM CONFIG CLOUD SYNC ====================
+
+    suspend fun submitCloudShamCashRequest(tx: WalletTransaction): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val cleanId = sanitizeDocId(tx.id)
+        val path = "wallets/$uid/transactions/$cleanId"
+        return try {
+            val walletSnap = db.collection("wallets").document(uid).get().await()
+            val wallet = walletSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+            val bal = wallet?.currentPoints ?: tx.balanceBefore.toLong().coerceAtLeast(0L)
+            val txDoc = WalletTransactionDoc(
+                userId = uid,
+                txRef = tx.txRef.take(64).ifBlank { "SHAM-${cleanId.take(12)}" },
+                typeName = TxType.SHAM_CASH_REQUEST.name,
+                amount = tx.amount.toLong().coerceAtLeast(1L),
+                balanceBefore = bal,
+                balanceAfter = bal,
+                feeAmount = 0L,
+                pointCategory = PointCategory.PURCHASED.name,
+                description = "Sham Cash: ${tx.evidenceNote.trim()}".take(240).ifBlank { "Sham Cash verification request" },
+                status = TxStatus.PENDING_REVIEW.name
+            )
+            db.document(path).set(txDoc.toCreateMap()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun reviewCloudShamCashRequest(
+        targetUid: String,
+        txId: String,
+        amountPoints: Int,
+        approve: Boolean
+    ): Result<Unit> {
+        val cleanTarget = sanitizeDocId(targetUid)
+        val cleanTxId = sanitizeDocId(txId)
+        val decisionTxId = "sham_res_${cleanTxId}".take(120)
+        val walletPath = "wallets/$cleanTarget"
+        return try {
+            requireUserId()
+            if (cleanTarget.startsWith("adm_") || cleanTarget.startsWith("admin_") || cleanTarget.startsWith("usr_")) {
+                return Result.success(Unit)
+            }
+            val walletRef = db.collection("wallets").document(cleanTarget)
+            val origTxSnap = walletRef.collection("transactions").document(cleanTxId).get().await()
+            val effectiveAmount = (origTxSnap.getLong("amount") ?: amountPoints.toLong()).toInt()
+            require(effectiveAmount > 0) { "Sham Cash request amount must be positive" }
+            val decisionTxRef = walletRef.collection("transactions").document(decisionTxId)
+
+            db.runTransaction { tx ->
+                if (tx.get(decisionTxRef).exists()) {
+                    throw IllegalStateException("Sham Cash request already reviewed in cloud ledger")
+                }
+                val wSnap = tx.get(walletRef)
+                val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
+                    ?: throw IllegalStateException("Target cloud wallet not found")
+                val before = wallet.currentPoints
+                val delta = if (approve) effectiveAmount.toLong() else 0L
+                val after = before + delta
+                if (approve) {
+                    val nextAvail = (after - wallet.reservedPoints).coerceAtLeast(0L)
+                    tx.update(
+                        walletRef,
+                        mapOf(
+                            "currentPoints" to after,
+                            "availablePoints" to nextAvail,
+                            "totalEarned" to (wallet.totalEarned + delta),
+                            "purchasedPoints" to (wallet.purchasedPoints + delta),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                val decisionDoc = WalletTransactionDoc(
+                    userId = cleanTarget,
+                    txRef = "SHAM-DEC-${cleanTxId.take(16)}",
+                    typeName = TxType.ADMIN_ADJUSTMENT.name,
+                    amount = delta,
+                    balanceBefore = before,
+                    balanceAfter = after,
+                    feeAmount = 0L,
+                    pointCategory = PointCategory.PURCHASED.name,
+                    description = if (approve) {
+                        "Sham Cash approved (+$effectiveAmount SYP) [$cleanTxId]".take(240)
+                    } else {
+                        "Sham Cash rejected [$cleanTxId]".take(240)
+                    },
+                    status = if (approve) TxStatus.COMPLETED.name else TxStatus.REJECTED.name
+                )
+                tx.set(decisionTxRef, decisionDoc.toCreateMap())
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, walletPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishEconomyConfig(config: EconomyConfig): Result<Unit> {
+        val json = JSONObject().apply {
+            put("commissionPercent", config.commissionPercent)
+            put("winnerPercent", config.winnerPercent)
+            put("brainDuelRounds", config.brainDuelRounds)
+            put("shamCashEnabled", config.shamCashEnabled)
+            put("realMoneyEnabled", config.realMoneyEnabled)
+            put("seasonNameAr", config.seasonNameAr)
+            put("seasonNameEn", config.seasonNameEn)
+            put("dailyLoginPoints", config.dailyLoginPoints)
+            put("dailyLoginXp", config.dailyLoginXp)
+            put("competitiveEqualModeDefault", config.competitiveEqualModeDefault)
+        }.toString()
+        return publishPlatformConfig("economy_global", "ECONOMY", json)
+    }
+
+    suspend fun publishPlatformSettings(settings: PlatformSettings): Result<Unit> {
+        val json = JSONObject().apply {
+            put("platformTitleAr", settings.platformTitleAr)
+            put("platformTitleEn", settings.platformTitleEn)
+            put("maintenanceMode", settings.maintenanceMode)
+            put("maintenanceMessageAr", settings.maintenanceMessageAr)
+            put("maintenanceMessageEn", settings.maintenanceMessageEn)
+            put("allowRegistrations", settings.allowRegistrations)
+            put("enforceBotLabeling", settings.enforceBotLabeling)
+            put("defaultMatchmakingTimeoutSec", settings.defaultMatchmakingTimeoutSec)
+            put("realMoneyEnabled", settings.realMoneyEnabled)
+            put("withdrawalsEnabled", settings.withdrawalsEnabled)
+            put("shamCashVerifiedApiReady", settings.shamCashVerifiedApiReady)
+            put("currencyCode", settings.currencyCode)
+            put("currencySymbolAr", settings.currencySymbolAr)
+        }.toString()
+        return publishPlatformConfig("platform_settings_global", "PLATFORM_SETTINGS", json)
+    }
+
+    suspend fun publishReferralConfig(config: ReferralConfig): Result<Unit> {
+        val json = JSONObject().apply {
+            put("enabled", config.enabled)
+            put("referrerRewardPoints", config.referrerRewardPoints)
+            put("inviteeWelcomePoints", config.inviteeWelcomePoints)
+            put("maxReferralsPerUser", config.maxReferralsPerUser)
+            put("rewardCategory", config.rewardCategory.name)
+        }.toString()
+        return publishPlatformConfig("referral_global", "REFERRAL", json)
+    }
+
+    suspend fun publishPlatformConfig(configId: String, configType: String, payloadJson: String): Result<Unit> {
+        val cleanId = sanitizeDocId(configId)
+        val path = "platform_config/$cleanId"
+        return try {
+            val uid = requireUserId()
+            db.document(path).set(
+                mapOf(
+                    "configType" to configType.take(48).ifBlank { "CONFIG" },
+                    "updatedBy" to uid,
+                    "payloadJson" to payloadJson.take(32768),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     // ==================== REAL ONLINE MATCHMAKING ====================
 
     suspend fun joinMatchmakingQueue(
@@ -1160,6 +1357,7 @@ class FirebaseProductionRepository(
             val myWalletRef = db.collection("wallets").document(uid)
             val resTxRef = myWalletRef.collection("transactions").document("res_$matchId")
 
+            val resolvedOppRating = fetchPlayerEloRating(opponentUid)
             val outcome = db.runTransaction { tx ->
                 val snap = tx.get(matchRef)
                 val resTxSnap = tx.get(resTxRef)
@@ -1229,7 +1427,7 @@ class FirebaseProductionRepository(
                     matchSessionId = matchId,
                     opponentUid = if (isHost) (existingSession?.guestUid ?: opponentUid) else (existingSession?.hostUid ?: opponentUid),
                     opponentUsername = if (isHost) (existingSession?.guestUsername ?: opponentUsername) else (existingSession?.hostUsername ?: opponentUsername),
-                    opponentRating = 1200,
+                    opponentRating = resolvedOppRating,
                     isHost = isHost
                 )
             }.await()
@@ -1599,6 +1797,8 @@ class FirebaseProductionRepository(
             val existingTx = txRef.get().await()
 
             if (!existingTx.exists()) {
+                val opponentUid = if (session.hostUid == uid) session.guestUid else session.hostUid
+                val oppRating = if (opponentUid.isNotBlank()) fetchPlayerEloRating(opponentUid) else 1200
                 val walletRef = db.collection("wallets").document(uid)
                 val pubRef = db.collection("users_public").document(uid)
                 db.runTransaction { tx ->
@@ -1665,7 +1865,6 @@ class FirebaseProductionRepository(
                         val xpGain = if (won) 120 else if (draw) 65 else 40
                         val nextXp = curXp + xpGain
                         val nextLevel = (1 + (nextXp / 250)).coerceIn(1, 200)
-                        val oppRating = 1200
                         val eloDelta = if (session.mode == GameMode.RANKED.name) {
                             CompetitionEconomy.calculateEloDelta(curElo, oppRating, if (won) 1.0 else if (draw) 0.5 else 0.0)
                         } else 0
@@ -1917,15 +2116,19 @@ class FirebaseProductionRepository(
     ): Result<Unit> {
         val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val cleanCalleeId = sanitizeDocId(calleeId)
+        if (calleeId.isBlank() || cleanCalleeId == uid) {
+            return Result.failure(IllegalArgumentException("Valid opponent ID required for voice call."))
+        }
         val cleanCallId = sanitizeDocId(callId)
         val path = "call_sessions/$cleanCallId"
         return try {
             val doc = CallSessionDoc(
                 callerId = uid,
-                calleeId = calleeId,
+                calleeId = cleanCalleeId,
                 callerName = callerName,
                 calleeName = calleeName,
-                participantUids = listOf(uid, calleeId),
+                participantUids = listOf(uid, cleanCalleeId),
                 status = "RINGING",
                 sdpOffer = sdpOffer
             )
@@ -2486,6 +2689,75 @@ class FirebaseProductionRepository(
             throw e
         } catch (e: Exception) {
             Log.w("FirebaseSync", "Direct messages sync failed: ${e.message}")
+        }
+    }
+
+    suspend fun syncPlatformConfigsToRoom(configs: List<PlatformConfigDoc>) {
+        if (configs.isEmpty()) return
+        try {
+            roomDb.withTransaction {
+                configs.forEach { doc ->
+                    val jsonText = doc.payloadJson.trim()
+                    if (!jsonText.startsWith("{")) return@forEach
+                    val obj = runCatching { JSONObject(jsonText) }.getOrNull() ?: return@forEach
+                    when (doc.id) {
+                        "economy_global" -> {
+                            val existing = roomDb.adminDao().observeEconomyConfig()
+                            val current = EconomyConfig()
+                            val commission = obj.optInt("commissionPercent", current.commissionPercent).coerceIn(0, 60)
+                            val updated = EconomyConfig(
+                                commissionPercent = commission,
+                                winnerPercent = (100 - commission).coerceIn(40, 100),
+                                brainDuelRounds = obj.optInt("brainDuelRounds", current.brainDuelRounds).coerceIn(3, 25),
+                                shamCashEnabled = obj.optBoolean("shamCashEnabled", current.shamCashEnabled),
+                                realMoneyEnabled = obj.optBoolean("realMoneyEnabled", current.realMoneyEnabled),
+                                seasonNameAr = obj.optString("seasonNameAr", current.seasonNameAr).ifBlank { current.seasonNameAr },
+                                seasonNameEn = obj.optString("seasonNameEn", current.seasonNameEn).ifBlank { current.seasonNameEn },
+                                dailyLoginPoints = obj.optInt("dailyLoginPoints", current.dailyLoginPoints).coerceIn(0, 10_000),
+                                dailyLoginXp = obj.optInt("dailyLoginXp", current.dailyLoginXp).coerceIn(0, 2_000),
+                                competitiveEqualModeDefault = obj.optBoolean("competitiveEqualModeDefault", current.competitiveEqualModeDefault)
+                            )
+                            roomDb.adminDao().upsertEconomyConfig(EconomyConfigEntity.fromDomain(updated))
+                        }
+                        "platform_settings_global" -> {
+                            val current = roomDb.platformV2Dao().getPlatformSettingsOnce()?.toDomain() ?: PlatformSettings()
+                            val updated = current.copy(
+                                platformTitleAr = obj.optString("platformTitleAr", current.platformTitleAr),
+                                platformTitleEn = obj.optString("platformTitleEn", current.platformTitleEn),
+                                maintenanceMode = obj.optBoolean("maintenanceMode", current.maintenanceMode),
+                                maintenanceMessageAr = obj.optString("maintenanceMessageAr", current.maintenanceMessageAr),
+                                maintenanceMessageEn = obj.optString("maintenanceMessageEn", current.maintenanceMessageEn),
+                                allowRegistrations = obj.optBoolean("allowRegistrations", current.allowRegistrations),
+                                enforceBotLabeling = obj.optBoolean("enforceBotLabeling", current.enforceBotLabeling),
+                                defaultMatchmakingTimeoutSec = obj.optInt("defaultMatchmakingTimeoutSec", current.defaultMatchmakingTimeoutSec).coerceIn(5, 120),
+                                realMoneyEnabled = obj.optBoolean("realMoneyEnabled", current.realMoneyEnabled),
+                                withdrawalsEnabled = obj.optBoolean("withdrawalsEnabled", current.withdrawalsEnabled),
+                                shamCashVerifiedApiReady = obj.optBoolean("shamCashVerifiedApiReady", current.shamCashVerifiedApiReady),
+                                currencyCode = obj.optString("currencyCode", current.currencyCode),
+                                currencySymbolAr = obj.optString("currencySymbolAr", current.currencySymbolAr),
+                                updatedAt = doc.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+                            )
+                            roomDb.platformV2Dao().upsertPlatformSettings(PlatformSettingsEntity.fromDomain(updated))
+                        }
+                        "referral_global" -> {
+                            val current = roomDb.referralDao().getConfigOnce()?.toDomain() ?: ReferralConfig()
+                            val catName = obj.optString("rewardCategory", current.rewardCategory.name)
+                            val updated = ReferralConfig(
+                                enabled = obj.optBoolean("enabled", current.enabled),
+                                referrerRewardPoints = obj.optInt("referrerRewardPoints", current.referrerRewardPoints).coerceIn(0, 50_000),
+                                inviteeWelcomePoints = obj.optInt("inviteeWelcomePoints", current.inviteeWelcomePoints).coerceIn(0, 50_000),
+                                maxReferralsPerUser = obj.optInt("maxReferralsPerUser", current.maxReferralsPerUser).coerceIn(0, 500),
+                                rewardCategory = PointCategory.entries.firstOrNull { it.name == catName } ?: current.rewardCategory
+                            )
+                            roomDb.referralDao().upsertConfig(ReferralConfigEntity.fromDomain(updated))
+                        }
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("FirebaseSync", "Platform config sync failed: ${e.message}")
         }
     }
 

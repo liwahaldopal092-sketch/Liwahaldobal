@@ -224,6 +224,11 @@ jobs:
           gradle-version: '9.3.1'
           cache-provider: basic
 
+      - name: Run Cloud Functions financial unit tests
+        run: |
+          set -euo pipefail
+          node --test functions/test/financial.test.js
+
       - name: Run unit tests, Release Kotlin compile, and Lint
         run: |
           set -euo pipefail

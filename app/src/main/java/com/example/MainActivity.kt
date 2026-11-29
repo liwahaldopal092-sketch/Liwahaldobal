@@ -37,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.remote.ProductionAuthManager
+import com.example.data.remote.configureAppCheck
 import com.example.domain.model.AdminRole
 import com.example.domain.model.CallDirection
 import com.example.domain.model.GameCatalogItem
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         val openAdminPortalOnLaunch = isAdminPortalIntent(intent)
         val app = application as OneVOneApplication
@@ -921,8 +923,8 @@ fun OneVOneClubRoot(
                                                 onAnswerCallSession = viewModel::answerCallSession,
                                                 onSendIceCandidate = viewModel::sendCallIceCandidate,
                                                 onUpdateCallStatus = viewModel::updateCallSessionStatus,
-                                                onLogCallRecord = { pId, pName, d, st, err ->
-                                                    viewModel.logCallRecord(pId, pName, d, st, 0, err)
+                                                onLogCallRecord = { pId, pName, d, st, durSec, err ->
+                                                    viewModel.logCallRecord(pId, pName, d, st, durSec, err)
                                                 },
                                                 onBack = { navController.popBackStack() }
                                             )

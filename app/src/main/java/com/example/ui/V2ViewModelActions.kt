@@ -129,12 +129,44 @@ class V2ViewModelActions(
     fun saveEconomy(config: EconomyConfig) {
         scope.launch {
             val res = container.adminRepository.updateEconomyConfig(token(), config)
+            if (res.isSuccess && isCloudSession()) {
+                val remoteRes = container.productionRepository.publishEconomyConfig(config)
+                if (remoteRes.isFailure) {
+                    statusBanner.value = remoteRes.exceptionOrNull()?.message ?: "Cloud economy sync failed"
+                    return@launch
+                }
+            }
             handleResult(res, "حفظ إعدادات الاقتصاد", "Saved economy configuration", "global_economy")
         }
     }
 
     fun reviewShamCash(txId: String, approve: Boolean) {
         scope.launch {
+            if (isCloudSession()) {
+                val permCheck = runCatching {
+                    container.adminGuard.requirePermission(
+                        token(),
+                        com.example.domain.security.AdminPermission.MANAGE_WALLET_ECONOMY
+                    )
+                }
+                if (permCheck.isFailure) {
+                    handleResult(permCheck, if (approve) "اعتماد طلب التحقق" else "رفض طلب التحقق", if (approve) "Approved verification" else "Rejected verification", txId)
+                    return@launch
+                }
+                val existing = container.database.walletDao().findById(txId)
+                if (existing != null && !existing.userId.startsWith("usr_") && !existing.userId.startsWith("adm_")) {
+                    val cloudRes = container.productionRepository.reviewCloudShamCashRequest(
+                        targetUid = existing.userId,
+                        txId = existing.id,
+                        amountPoints = existing.amount,
+                        approve = approve
+                    )
+                    if (cloudRes.isFailure) {
+                        statusBanner.value = cloudRes.exceptionOrNull()?.message ?: "Cloud Sham Cash review failed"
+                        return@launch
+                    }
+                }
+            }
             val res = container.walletRepository.reviewShamCashTransaction(token(), txId, approve)
             handleResult(res, if (approve) "اعتماد طلب التحقق" else "رفض طلب التحقق", if (approve) "Approved verification" else "Rejected verification", txId)
         }
@@ -399,6 +431,13 @@ class V2ViewModelActions(
     fun updateReferralConfig(config: ReferralConfig) {
         scope.launch {
             val res = container.referralRepository.updateReferralConfig(token(), config)
+            if (res.isSuccess && isCloudSession()) {
+                val remoteRes = container.productionRepository.publishReferralConfig(config)
+                if (remoteRes.isFailure) {
+                    statusBanner.value = remoteRes.exceptionOrNull()?.message ?: "Cloud referral config sync failed"
+                    return@launch
+                }
+            }
             handleResult(res, "تحديث إعدادات نظام الإحالة", "Updated referral configuration", "global_referral")
         }
     }
@@ -541,6 +580,13 @@ class V2ViewModelActions(
     fun updatePlatformSettings(settings: PlatformSettings) {
         scope.launch {
             val res = container.dynamicUiRepository.updatePlatformSettings(token(), settings)
+            if (res.isSuccess && isCloudSession()) {
+                val remoteRes = container.productionRepository.publishPlatformSettings(settings)
+                if (remoteRes.isFailure) {
+                    statusBanner.value = remoteRes.exceptionOrNull()?.message ?: "Cloud platform settings sync failed"
+                    return@launch
+                }
+            }
             handleResult(res, "تم حفظ إعدادات المنصة العامة", "Updated global platform settings", "global_platform_settings")
         }
     }

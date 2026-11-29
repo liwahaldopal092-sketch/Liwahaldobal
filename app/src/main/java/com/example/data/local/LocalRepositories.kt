@@ -393,6 +393,11 @@ class LocalWalletRepository(
     override val transactions: Flow<List<WalletTransaction>> = db.walletDao().observeTransactions().map { it.map(WalletTxEntity::toDomain) }
     override val packages: Flow<List<PointPackage>> = db.walletDao().observePackages().map { it.map(PointPackageEntity::toDomain) }
 
+    internal var allowSimulatedCheckoutOverrideForTest: Boolean? = null
+
+    private fun isSimulatedCheckoutPermitted(): Boolean =
+        allowSimulatedCheckoutOverrideForTest ?: com.example.BuildConfig.DEBUG
+
     private suspend fun resolveWallet(targetUserId: String?): WalletStateEntity {
         val uid = targetUserId ?: db.playerDao().getCurrentUserOnce()?.id ?: ""
         return db.walletDao().getWalletByUserIdOnce(uid) ?: WalletStateEntity(
@@ -403,6 +408,11 @@ class LocalWalletRepository(
     }
 
     override suspend fun simulateTestPackagePurchase(userId: String, pkg: PointPackage): Result<WalletTransaction> {
+        if (!isSimulatedCheckoutPermitted()) {
+            return Result.failure(
+                SecurityException("Simulated test purchases are disabled in production release builds.")
+            )
+        }
         if (!pkg.enabled) return Result.failure(IllegalStateException("Package disabled"))
         val boughtCount = db.walletDao().countUserPackagePurchases(userId, pkg.id).size
         if (pkg.purchaseLimitPerUser > 0 && boughtCount >= pkg.purchaseLimitPerUser) {
@@ -446,6 +456,9 @@ class LocalWalletRepository(
     }
 
     override suspend fun submitShamCashVerification(amountPoints: Int, evidenceNote: String): Result<WalletTransaction> {
+        if (amountPoints !in 1..10_000_000) {
+            return Result.failure(IllegalArgumentException("Amount must be between 1 and 10,000,000 SYP"))
+        }
         if (evidenceNote.isBlank()) return Result.failure(IllegalArgumentException("Evidence note required"))
         val wallet = resolveWallet(null)
         val txRef = "SHAM-REV-${UUID.randomUUID().toString().take(6).uppercase()}"

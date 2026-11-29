@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
@@ -89,6 +90,7 @@ fun WalletScreen(
 
         // Economy Rules & Simulated Warning
         item {
+            val isDebugBuild = BuildConfig.DEBUG
             GlassCard(accentColor = OneVOneTheme.colors.gold) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Policy, contentDescription = null, tint = OneVOneTheme.colors.gold)
@@ -97,7 +99,13 @@ fun WalletScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(v2.economyRulesBody, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                 Spacer(Modifier.height(6.dp))
-                Text(v2.simulatedPaymentBanner, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.gold)
+                Text(
+                    text = if (isDebugBuild) v2.simulatedPaymentBanner
+                    else if (lang == AppLanguage.AR) "الشراء الاختباري معطّل في نسخة الإنتاج — الشحن عبر مراجعة شام كاش أو الإدارة الموثّقة فقط."
+                    else "Simulated checkout is disabled in Release builds — top-ups require verified Sham Cash or admin approval.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OneVOneTheme.colors.gold
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = onBlockedWithdrawClick, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("blocked_withdraw_btn")) {
@@ -110,8 +118,9 @@ fun WalletScreen(
             }
         }
 
-        // Virtual Points Packages (Simulated Test Checkout)
+        // Virtual Points Packages (Simulated Test Checkout in Debug only)
         item {
+            val isDebugBuild = BuildConfig.DEBUG
             Text(s.demoPackagesTitle, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -127,8 +136,9 @@ fun WalletScreen(
                                 Text(if (lang == AppLanguage.AR) pkg.priceLabelAr else pkg.priceLabelEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                             }
                             NeonGradientButton(
-                                text = v2.buyVirtualTest,
-                                onClick = { onSimulatePackagePurchase(pkg) },
+                                text = if (isDebugBuild) v2.buyVirtualTest else if (lang == AppLanguage.AR) "قريباً" else "Pending Gateway",
+                                enabled = isDebugBuild,
+                                onClick = { if (isDebugBuild) onSimulatePackagePurchase(pkg) },
                                 testTag = "claim_pkg_${pkg.points}"
                             )
                         }

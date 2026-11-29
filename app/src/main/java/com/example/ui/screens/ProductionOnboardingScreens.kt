@@ -656,6 +656,11 @@ fun RealMatchmakingScreen(
             activeMatchId = t.matchSessionId
             isHost = true
             opponentUid = t.opponentUid
+            val matchedOpp = state.allPlayers.firstOrNull { it.id == t.opponentUid }
+            if (matchedOpp != null) {
+                opponentRating = matchedOpp.eloRating
+                if (opponentName.isNullOrBlank()) opponentName = matchedOpp.username
+            }
             phase = OnlineMatchmakingPhase.PREPARING
         }
     }
@@ -681,7 +686,12 @@ fun RealMatchmakingScreen(
         val oppLabel = if (isHost) sess.guestUsername else sess.hostUsername
         if (oppLabel.isNotBlank()) opponentName = oppLabel
         val oppId = if (isHost) sess.guestUid else sess.hostUid
-        if (oppId.isNotBlank()) opponentUid = oppId
+        if (oppId.isNotBlank()) {
+            opponentUid = oppId
+            state.allPlayers.firstOrNull { it.id == oppId }?.let { oppPlayer ->
+                opponentRating = oppPlayer.eloRating
+            }
+        }
 
         if (phase == OnlineMatchmakingPhase.PREPARING) {
             when (sess.status) {

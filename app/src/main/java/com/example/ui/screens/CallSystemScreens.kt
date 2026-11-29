@@ -58,7 +58,7 @@ fun CallScreen(
     onAnswerCallSession: (callId: String, sdpAnswer: String) -> Unit = { _, _ -> },
     onSendIceCandidate: (callId: String, participantUids: List<String>, sdpMid: String, sdpMLineIndex: Int, candidate: String) -> Unit = { _, _, _, _, _ -> },
     onUpdateCallStatus: (callId: String, status: String, endReason: String?) -> Unit = { _, _, _ -> },
-    onLogCallRecord: (peerId: String, peerName: String, direction: CallDirection, status: CallStatus, error: String) -> Unit,
+    onLogCallRecord: (peerId: String, peerName: String, direction: CallDirection, status: CallStatus, durationSec: Int, error: String) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -120,6 +120,7 @@ fun CallScreen(
                 peerName,
                 direction,
                 CallStatus.FAILED_NO_SIGNALING,
+                0,
                 "Missing WebRTC Signaling WSS URL and TURN Server credentials."
             )
         }
@@ -186,7 +187,7 @@ fun CallScreen(
                             callStatus = CallStatus.ENDED
                             if (!loggedOutcome) {
                                 loggedOutcome = true
-                                onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, callError.orEmpty())
+                                onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, elapsedSec, callError.orEmpty())
                             }
                             onUpdateCallStatus(activeCallId, "ENDED", "ICE $iceState")
                         }
@@ -231,7 +232,7 @@ fun CallScreen(
                 callStatus = CallStatus.REJECTED
                 if (!loggedOutcome) {
                     loggedOutcome = true
-                    onLogCallRecord(peerId, peerName, direction, CallStatus.REJECTED, sess.endReason.orEmpty())
+                    onLogCallRecord(peerId, peerName, direction, CallStatus.REJECTED, elapsedSec, sess.endReason.orEmpty())
                 }
                 rtcEngine?.dispose()
                 rtcEngine = null
@@ -241,7 +242,7 @@ fun CallScreen(
                 callStatus = finalStatus
                 if (!loggedOutcome) {
                     loggedOutcome = true
-                    onLogCallRecord(peerId, peerName, direction, finalStatus, sess.endReason.orEmpty())
+                    onLogCallRecord(peerId, peerName, direction, finalStatus, elapsedSec, sess.endReason.orEmpty())
                 }
                 rtcEngine?.dispose()
                 rtcEngine = null
@@ -276,7 +277,7 @@ fun CallScreen(
                 callStatus = CallStatus.MISSED
                 if (!loggedOutcome) {
                     loggedOutcome = true
-                    onLogCallRecord(peerId, peerName, direction, CallStatus.MISSED, "No answer")
+                    onLogCallRecord(peerId, peerName, direction, CallStatus.MISSED, 0, "No answer")
                 }
                 onUpdateCallStatus(activeCallId, "MISSED", "No answer timeout")
                 rtcEngine?.dispose()
@@ -294,7 +295,7 @@ fun CallScreen(
             callStatus = CallStatus.ENDED
             if (!loggedOutcome) {
                 loggedOutcome = true
-                onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, callError.orEmpty())
+                onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, elapsedSec, callError.orEmpty())
             }
             if (firestoreSignalingReady) {
                 onUpdateCallStatus(activeCallId, "ENDED", "ICE disconnect timeout")
@@ -342,7 +343,7 @@ fun CallScreen(
                         val endStatus = if (direction == CallDirection.INCOMING && !acceptedIncoming) "REJECTED" else "ENDED"
                         onUpdateCallStatus(activeCallId, endStatus, "Hangup")
                         loggedOutcome = true
-                        onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, "")
+                        onLogCallRecord(peerId, peerName, direction, CallStatus.ENDED, elapsedSec, "")
                     }
                     rtcEngine?.dispose()
                     rtcEngine = null
@@ -507,7 +508,7 @@ fun CallScreen(
                                     micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 } else if (!signalingReady) {
                                     callStatus = CallStatus.FAILED_NO_SIGNALING
-                                    onLogCallRecord(peerId, peerName, direction, CallStatus.FAILED_NO_SIGNALING, "Missing WebRTC Signaling WSS")
+                                    onLogCallRecord(peerId, peerName, direction, CallStatus.FAILED_NO_SIGNALING, 0, "Missing WebRTC Signaling WSS")
                                 } else {
                                     acceptedIncoming = true
                                     callStatus = CallStatus.CONNECTING
@@ -527,7 +528,7 @@ fun CallScreen(
                                     onUpdateCallStatus(activeCallId, "REJECTED", "Declined")
                                 }
                                 loggedOutcome = true
-                                onLogCallRecord(peerId, peerName, direction, CallStatus.REJECTED, "")
+                                onLogCallRecord(peerId, peerName, direction, CallStatus.REJECTED, 0, "")
                                 onBack()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = CrimsonAlert, contentColor = PureWhite),
@@ -546,7 +547,7 @@ fun CallScreen(
                             }
                             if (!loggedOutcome) {
                                 loggedOutcome = true
-                                onLogCallRecord(peerId, peerName, direction, if (callStatus == CallStatus.CONNECTED) CallStatus.ENDED else callStatus, callError.orEmpty())
+                                onLogCallRecord(peerId, peerName, direction, if (callStatus == CallStatus.CONNECTED) CallStatus.ENDED else callStatus, elapsedSec, callError.orEmpty())
                             }
                             rtcEngine?.dispose()
                             rtcEngine = null
