@@ -411,6 +411,8 @@ fun NotificationsAndPrivacyScreen(
                                 NotificationCategory.OFFICIAL_ANNOUNCEMENT -> ElectricCyan
                                 NotificationCategory.FRIEND_REQUEST, NotificationCategory.FRIEND_ACCEPTED -> EmeraldWin
                                 NotificationCategory.NEW_MESSAGE -> ElectricPurple
+                                NotificationCategory.WALLET_UPDATE -> EmeraldWin
+                                NotificationCategory.MATCH_SETTLEMENT -> AmberGold
                             }
                             val timeStr = remember(n.createdAt) {
                                 SimpleDateFormat("MMM dd HH:mm", Locale.getDefault()).format(Date(n.createdAt))

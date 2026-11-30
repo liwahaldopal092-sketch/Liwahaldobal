@@ -19,6 +19,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -61,12 +63,27 @@ class FirebaseProductionRepository(
         roomDb
     )
 
+    private val functions: FirebaseFunctions by lazy {
+        FirebaseFunctions.getInstance(db.app, "us-central1")
+    }
+
     private fun requireUserId(): String =
         auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Google Sign-In required before accessing Firestore.")
 
     private fun sanitizeDocId(raw: String): String =
         raw.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "id" }.take(120)
+
+    private suspend fun callFunction(name: String, data: Map<String, Any?>): Map<*, *> {
+        return try {
+            val res = functions.getHttpsCallable(name).call(data).await()
+            (res.data as? Map<*, *>) ?: emptyMap<String, Any?>()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseFunctionsException) {
+            throw IllegalStateException(e.message ?: "Cloud Function $name failed (${e.code})")
+        }
+    }
 
     fun directChatIdFor(uidA: String, uidB: String): String {
         val sorted = listOf(sanitizeDocId(uidA), sanitizeDocId(uidB)).sorted()
@@ -192,6 +209,106 @@ class FirebaseProductionRepository(
             .snapshots()
             .map { snap ->
                 snap.toObjects(WalletTransactionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+            }
+    }
+
+    fun observeCloudTestTopUpRequests(uid: String, isFinanceAdmin: Boolean): Flow<List<TestTopUpRequest>> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        val query = if (isFinanceAdmin) {
+            db.collection("test_topup_requests")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100)
+        } else {
+            db.collection("test_topup_requests")
+                .whereEqualTo("userId", uid)
+                .limit(50)
+        }
+        return query.snapshots().map { snap ->
+            snap.toObjects(TestTopUpRequestDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                .map { doc ->
+                    TestTopUpRequest(
+                        id = doc.id,
+                        userId = doc.userId,
+                        username = doc.username.ifBlank { doc.userId },
+                        amount = doc.amount.toInt().coerceAtLeast(0),
+                        note = doc.note,
+                        status = TopUpReviewStatus.entries.firstOrNull { it.name == doc.status } ?: TopUpReviewStatus.PENDING_REVIEW,
+                        walletMode = doc.walletMode.ifBlank { "TEST" },
+                        isRealMoney = doc.isRealMoney,
+                        reviewedBy = doc.reviewedBy.orEmpty(),
+                        reviewNote = doc.reviewNote.orEmpty(),
+                        createdAt = doc.createdAt?.toDate()?.time ?: 0L,
+                        reviewedAt = doc.reviewedAt?.toDate()?.time ?: 0L
+                    )
+                }
+                .sortedByDescending { it.createdAt }
+        }
+    }
+
+    fun observeCloudAllTransactions(): Flow<List<WalletTransaction>> {
+        if (auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collectionGroup("transactions")
+            .limit(200)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(WalletTransactionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .map { doc ->
+                        val stableId = doc.id.ifBlank { doc.txRef }
+                        WalletTransaction(
+                            id = stableId,
+                            txRef = doc.txRef.ifBlank { stableId },
+                            type = TxType.entries.firstOrNull { it.name == doc.typeName } ?: TxType.ADMIN_ADJUSTMENT,
+                            amount = doc.amount.toInt(),
+                            balanceAfter = doc.balanceAfter.toInt(),
+                            descriptionAr = doc.description,
+                            descriptionEn = doc.description,
+                            status = TxStatus.entries.firstOrNull { it.name == doc.status } ?: TxStatus.COMPLETED,
+                            paymentMethod = "FIRESTORE_LEDGER",
+                            evidenceNote = "",
+                            timestamp = doc.createdAt?.toDate()?.time ?: 0L,
+                            userId = doc.userId,
+                            pointCategory = PointCategory.entries.firstOrNull { it.name == doc.pointCategory } ?: PointCategory.COMPETITION,
+                            balanceBefore = doc.balanceBefore.toInt(),
+                            feeAmount = doc.feeAmount.toInt(),
+                            metadata = "",
+                            walletMode = doc.walletMode.ifBlank { "TEST" },
+                            isRealMoney = doc.isRealMoney
+                        )
+                    }
+                    .sortedByDescending { it.timestamp }
+            }
+    }
+
+    fun observeCloudAuditLogs(): Flow<List<AuditLogEntry>> {
+        if (auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("admin_audit_logs")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(150)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AdminAuditLogDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    .map { doc ->
+                        AuditLogEntry(
+                            id = doc.id.ifBlank { "${doc.actorUserId}_${doc.createdAt?.seconds ?: 0L}" },
+                            actorName = doc.actorUserId,
+                            actorRole = parseAdminRole(doc.actorRole),
+                            actionAr = "${doc.action}: ${doc.details}",
+                            actionEn = "${doc.action}: ${doc.details}",
+                            targetId = doc.targetId,
+                            timestamp = doc.createdAt?.toDate()?.time ?: 0L
+                        )
+                    }
+            }
+    }
+
+    fun observeCloudNotifications(uid: String): Flow<List<UserNotificationDoc>> {
+        if (uid.isBlank() || auth.currentUser?.uid.isNullOrBlank()) return flowOf(emptyList())
+        return db.collection("notifications")
+            .whereEqualTo("targetUserId", uid)
+            .limit(100)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(UserNotificationDoc::class.java, ServerTimestampBehavior.ESTIMATE)
             }
     }
 
@@ -592,7 +709,7 @@ class FirebaseProductionRepository(
         }
     }
 
-    // ==================== ADMIN WALLET ADJUSTMENT ====================
+    // ==================== ADMIN WALLET ADJUSTMENT & TEST WALLET OPERATIONS ====================
 
     suspend fun adminAdjustPlayerWallet(
         playerId: String,
@@ -600,108 +717,129 @@ class FirebaseProductionRepository(
         delta: Int,
         reasonEn: String
     ): Result<Unit> {
-        val cleanId = playerId.trim()
+        val cleanId = sanitizeDocId(playerId)
         val path = "wallets/$cleanId"
         return try {
             requireUserId()
             require(cleanId.isNotBlank()) { "Player ID is required" }
-            val walletRef = db.collection("wallets").document(cleanId)
-            val txId = "adm_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
-            val txRef = walletRef.collection("transactions").document(txId)
-
-            val updatedWallet = db.runTransaction { tx ->
-                val snap = tx.get(walletRef)
-                val existing = if (snap.exists()) {
-                    snap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                } else null
-                val curPts = existing?.currentPoints ?: 0L
-                val resPts = existing?.reservedPoints ?: 0L
-                val nextCur = (curPts + delta.toLong()).coerceAtLeast(resPts).coerceAtLeast(0L)
-                val nextAvail = (nextCur - resPts).coerceAtLeast(0L)
-                val earned = (existing?.totalEarned ?: 0L) + if (delta > 0) delta.toLong() else 0L
-                val spent = (existing?.totalSpent ?: 0L) + if (delta < 0) (-delta).toLong() else 0L
-                val purchased = ((existing?.purchasedPoints ?: 0L) + if (category == PointCategory.PURCHASED) delta.toLong() else 0L).coerceAtLeast(0L)
-                val promo = ((existing?.promoPoints ?: 0L) + if (category == PointCategory.PROMO) delta.toLong() else 0L).coerceAtLeast(0L)
-                val comp = ((existing?.competitionPoints ?: 0L) + if (category == PointCategory.COMPETITION) delta.toLong() else 0L).coerceAtLeast(0L)
-
-                if (!snap.exists()) {
-                    tx.set(
-                        walletRef,
-                        mapOf(
-                            "userId" to cleanId,
-                            "currentPoints" to nextCur,
-                            "availablePoints" to nextAvail,
-                            "reservedPoints" to resPts,
-                            "totalEarned" to earned,
-                            "totalSpent" to spent,
-                            "purchasedPoints" to purchased,
-                            "promoPoints" to promo,
-                            "competitionPoints" to comp,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                } else {
-                    tx.update(
-                        walletRef,
-                        mapOf(
-                            "currentPoints" to nextCur,
-                            "availablePoints" to nextAvail,
-                            "reservedPoints" to resPts,
-                            "totalEarned" to earned,
-                            "totalSpent" to spent,
-                            "purchasedPoints" to purchased,
-                            "promoPoints" to promo,
-                            "competitionPoints" to comp,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-
-                val txDoc = WalletTransactionDoc(
-                    userId = cleanId,
-                    txRef = "TX-ADM-${txId.takeLast(8).uppercase()}",
-                    typeName = TxType.ADMIN_ADJUSTMENT.name,
-                    amount = delta.toLong(),
-                    balanceBefore = curPts,
-                    balanceAfter = nextCur,
-                    feeAmount = 0L,
-                    pointCategory = category.name,
-                    description = reasonEn.trim().ifBlank { "Admin adjustment" }.take(240),
-                    status = TxStatus.COMPLETED.name
+            require(delta != 0) { "Adjustment delta must be non-zero" }
+            val idemKey = UUID.randomUUID().toString().replace("-", "").take(24)
+            callFunction(
+                "adminAdjustWallet",
+                mapOf(
+                    "targetUid" to cleanId,
+                    "idempotencyKey" to idemKey,
+                    "delta" to delta,
+                    "category" to category.name,
+                    "reason" to reasonEn.trim().ifBlank { "Admin TEST wallet adjustment" }.take(200)
                 )
-                tx.set(txRef, txDoc.toCreateMap())
-                PlayerWalletDoc(
-                    id = cleanId,
-                    userId = cleanId,
-                    currentPoints = nextCur,
-                    availablePoints = nextAvail,
-                    reservedPoints = resPts,
-                    totalEarned = earned,
-                    totalSpent = spent,
-                    purchasedPoints = purchased,
-                    promoPoints = promo,
-                    competitionPoints = comp
-                )
-            }.await()
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
 
-            if (cleanId == auth.currentUser?.uid) {
-                roomDb.walletDao().upsertWallet(
-                    WalletStateEntity(
-                        id = cleanId,
-                        userId = cleanId,
-                        currentPoints = updatedWallet.currentPoints.toInt(),
-                        availablePoints = updatedWallet.availablePoints.toInt(),
-                        reservedPoints = updatedWallet.reservedPoints.toInt(),
-                        totalEarned = updatedWallet.totalEarned.toInt(),
-                        totalSpent = updatedWallet.totalSpent.toInt(),
-                        platformCommissionPool = 0,
-                        purchasedPoints = updatedWallet.purchasedPoints.toInt(),
-                        promoPoints = updatedWallet.promoPoints.toInt(),
-                        competitionPoints = updatedWallet.competitionPoints.toInt()
-                    )
+    suspend fun attemptRealWithdrawalBlocked(amount: Int): Result<Unit> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(SecurityException("Real-money withdrawals are permanently disabled during Live Testing Mode."))
+        return try {
+            callFunction("attemptRealWithdrawal", mapOf("amount" to amount.coerceAtLeast(0)))
+            Result.failure(SecurityException("Real-money withdrawals are permanently disabled during Live Testing Mode."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "wallets/$uid")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitCloudTestTopUpRequest(amount: Int, note: String): Result<TestTopUpRequest> {
+        val path = "test_topup_requests"
+        return try {
+            val uid = requireUserId()
+            require(amount in 1..10_000_000) { "Amount must be between 1 and 10,000,000 SYP (TEST)" }
+            val idemKey = UUID.randomUUID().toString().replace("-", "").take(24)
+            val res = callFunction(
+                "requestTestTopUp",
+                mapOf(
+                    "amount" to amount,
+                    "idempotencyKey" to idemKey,
+                    "note" to note.trim().ifBlank { "Simulated TEST top-up request" }.take(240)
                 )
-            }
+            )
+            val reqId = (res["requestId"] as? String).orEmpty().ifBlank { "topup_$idemKey" }
+            Result.success(
+                TestTopUpRequest(
+                    id = reqId,
+                    userId = uid,
+                    username = uid,
+                    amount = amount,
+                    note = note.trim().ifBlank { "Simulated TEST top-up request" },
+                    status = TopUpReviewStatus.PENDING_REVIEW,
+                    walletMode = "TEST",
+                    isRealMoney = false,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun reviewCloudTestTopUpRequest(
+        requestId: String,
+        approve: Boolean,
+        reviewNote: String = ""
+    ): Result<Unit> {
+        val cleanReqId = sanitizeDocId(requestId)
+        val path = "test_topup_requests/$cleanReqId"
+        return try {
+            requireUserId()
+            callFunction(
+                "adminReviewTestTopUp",
+                mapOf(
+                    "requestId" to cleanReqId,
+                    "approve" to approve,
+                    "reviewNote" to reviewNote.trim().take(240)
+                )
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun internalCloudTestTransfer(
+        toUid: String,
+        amount: Int,
+        note: String = ""
+    ): Result<Unit> {
+        val cleanTarget = sanitizeDocId(toUid)
+        val path = "wallets/$cleanTarget"
+        return try {
+            val uid = requireUserId()
+            require(cleanTarget.isNotBlank() && cleanTarget != uid) { "Cannot transfer TEST balance to your own account." }
+            require(amount in 1..10_000_000) { "Transfer amount must be positive SYP (TEST)." }
+            val idemKey = UUID.randomUUID().toString().replace("-", "").take(24)
+            callFunction(
+                "internalTestTransfer",
+                mapOf(
+                    "toUid" to cleanTarget,
+                    "amount" to amount,
+                    "idempotencyKey" to idemKey,
+                    "note" to note.trim().ifBlank { "Internal TEST transfer" }.take(160)
+                )
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -770,75 +908,23 @@ class FirebaseProductionRepository(
             if (role == AdminRole.SUPER_ADMIN) {
                 return Result.failure(SecurityException("Creating or promoting another Super Admin is prohibited"))
             }
-            val adminRef = db.document(path)
-            val existingSnap = adminRef.get().await()
-            val existingOp = if (existingSnap.exists()) {
-                existingSnap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
-            } else null
-            if (existingOp?.isPrimarySuperAdmin == true || cleanId == actorUid) {
+            if (cleanId == actorUid) {
                 return Result.failure(SecurityException("Primary Super Admin account cannot be modified"))
             }
-
-            val roomPlayer = roomDb.playerDao().getPlayerById(cleanId)
-            val pubSnap = db.collection("users_public").document(cleanId).get().await()
-            val privSnap = try {
-                db.collection("users_private").document(cleanId).get().await()
-            } catch (_: Exception) {
-                null
-            }
-            val username = (pubSnap.getString("username")
-                ?: existingOp?.username
-                ?: roomPlayer?.username
-                ?: "op_${cleanId.take(6)}")
-                .trim()
-                .ifBlank { "op_${cleanId.take(6)}" }
-                .let { if (it.length < 2) "${it}_op" else it }
-                .take(40)
-            val displayName = (pubSnap.getString("displayName")
-                ?: existingOp?.displayName
-                ?: roomPlayer?.displayNameEn
-                ?: username)
-                .trim()
-                .ifBlank { username }
-                .let { if (it.length < 2) "${it} Op" else it }
-                .take(80)
-            val rawEmail = (privSnap?.getString("email")
-                ?: existingOp?.email
-                ?: roomPlayer?.email)
-                ?.trim()
-                .orEmpty()
-            val email = if (rawEmail.length >= 5) rawEmail.take(160) else "${cleanId.take(24)}@users.1v1club.app"
-
             val sanitizedPerms = ((permissions ?: AdminPermissionMatrix.permissionsFor(role)) -
                 AdminPermissionMatrix.superAdminExclusivePermissions)
                 .map { it.name }
                 .take(32)
-
-            if (existingSnap.exists()) {
-                adminRef.update(
-                    mapOf(
-                        "email" to email,
-                        "username" to username,
-                        "displayName" to displayName,
-                        "role" to role.name,
-                        "isPrimarySuperAdmin" to false,
-                        "active" to active,
-                        "permissions" to sanitizedPerms,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                val doc = AdminOperatorDoc(
-                    userId = cleanId,
-                    email = email,
-                    username = username,
-                    displayName = displayName,
-                    role = role.name,
-                    isPrimarySuperAdmin = false,
-                    active = active,
-                    permissions = sanitizedPerms
+            callFunction(
+                "adminAssignRole",
+                mapOf(
+                    "targetUid" to cleanId,
+                    "role" to role.name,
+                    "permissions" to sanitizedPerms
                 )
-                adminRef.set(doc.toCreateMap()).await()
+            )
+            if (!active) {
+                setCloudAdminActive(cleanId, false)
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -897,17 +983,16 @@ class FirebaseProductionRepository(
                 return Result.success(Unit)
             }
             if (cleanId == actorUid) {
-                return Result.failure(SecurityException("Primary Super Admin cannot be deleted"))
+                return Result.failure(SecurityException("Primary Super Admin cannot be revoked"))
             }
-            val adminRef = db.document(path)
-            val snap = adminRef.get().await()
-            if (snap.exists()) {
-                val existing = snap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
-                if (existing?.isPrimarySuperAdmin == true) {
-                    return Result.failure(SecurityException("Primary Super Admin cannot be deleted"))
-                }
-                adminRef.delete().await()
-            }
+            callFunction(
+                "adminAssignRole",
+                mapOf(
+                    "targetUid" to cleanId,
+                    "role" to "NONE",
+                    "permissions" to emptyList<String>()
+                )
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -928,32 +1013,17 @@ class FirebaseProductionRepository(
             if (cleanId == actorUid) {
                 return Result.failure(SecurityException("Primary Super Admin account is protected"))
             }
-            val adminSnap = try {
-                db.collection("admins").document(cleanId).get().await()
-            } catch (_: Exception) {
-                null
-            }
-            if (adminSnap?.exists() == true) {
-                val adm = adminSnap.toObject(AdminOperatorDoc::class.java, ServerTimestampBehavior.ESTIMATE)
-                if (adm?.isPrimarySuperAdmin == true || adm?.role == AdminRole.SUPER_ADMIN.name) {
-                    return Result.failure(SecurityException("Primary Super Admin account is permanently protected"))
-                }
-            }
-            val privRef = db.document(path)
-            val privSnap = privRef.get().await()
-            if (!privSnap.exists()) {
-                return Result.success(Unit)
-            }
             val mappedStatus = when (status) {
                 AccountStatus.ACTIVE -> "ACTIVE"
                 AccountStatus.SUSPENDED, AccountStatus.LOCKED -> "SUSPENDED"
             }
-            privRef.update(
+            callFunction(
+                "adminSetAccountStatus",
                 mapOf(
-                    "accountStatus" to mappedStatus,
-                    "updatedAt" to FieldValue.serverTimestamp()
+                    "targetUid" to cleanId,
+                    "accountStatus" to mappedStatus
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -971,22 +1041,14 @@ class FirebaseProductionRepository(
         val cleanId = sanitizeDocId(tx.id)
         val path = "wallets/$uid/transactions/$cleanId"
         return try {
-            val walletSnap = db.collection("wallets").document(uid).get().await()
-            val wallet = walletSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-            val bal = wallet?.currentPoints ?: tx.balanceBefore.toLong().coerceAtLeast(0L)
-            val txDoc = WalletTransactionDoc(
-                userId = uid,
-                txRef = tx.txRef.take(64).ifBlank { "SHAM-${cleanId.take(12)}" },
-                typeName = TxType.SHAM_CASH_REQUEST.name,
-                amount = tx.amount.toLong().coerceAtLeast(1L),
-                balanceBefore = bal,
-                balanceAfter = bal,
-                feeAmount = 0L,
-                pointCategory = PointCategory.PURCHASED.name,
-                description = "Sham Cash: ${tx.evidenceNote.trim()}".take(240).ifBlank { "Sham Cash verification request" },
-                status = TxStatus.PENDING_REVIEW.name
+            callFunction(
+                "submitShamCashVerification",
+                mapOf(
+                    "amountPoints" to tx.amount.coerceAtLeast(1),
+                    "idempotencyKey" to cleanId,
+                    "evidenceNote" to tx.evidenceNote.trim().ifBlank { "Sham Cash verification request" }.take(240)
+                )
             )
-            db.document(path).set(txDoc.toCreateMap()).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1004,61 +1066,21 @@ class FirebaseProductionRepository(
     ): Result<Unit> {
         val cleanTarget = sanitizeDocId(targetUid)
         val cleanTxId = sanitizeDocId(txId)
-        val decisionTxId = "sham_res_${cleanTxId}".take(120)
         val walletPath = "wallets/$cleanTarget"
         return try {
             requireUserId()
             if (cleanTarget.startsWith("adm_") || cleanTarget.startsWith("admin_") || cleanTarget.startsWith("usr_")) {
                 return Result.success(Unit)
             }
-            val walletRef = db.collection("wallets").document(cleanTarget)
-            val origTxSnap = walletRef.collection("transactions").document(cleanTxId).get().await()
-            val effectiveAmount = (origTxSnap.getLong("amount") ?: amountPoints.toLong()).toInt()
-            require(effectiveAmount > 0) { "Sham Cash request amount must be positive" }
-            val decisionTxRef = walletRef.collection("transactions").document(decisionTxId)
-
-            db.runTransaction { tx ->
-                if (tx.get(decisionTxRef).exists()) {
-                    throw IllegalStateException("Sham Cash request already reviewed in cloud ledger")
-                }
-                val wSnap = tx.get(walletRef)
-                val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                    ?: throw IllegalStateException("Target cloud wallet not found")
-                val before = wallet.currentPoints
-                val delta = if (approve) effectiveAmount.toLong() else 0L
-                val after = before + delta
-                if (approve) {
-                    val nextAvail = (after - wallet.reservedPoints).coerceAtLeast(0L)
-                    tx.update(
-                        walletRef,
-                        mapOf(
-                            "currentPoints" to after,
-                            "availablePoints" to nextAvail,
-                            "totalEarned" to (wallet.totalEarned + delta),
-                            "purchasedPoints" to (wallet.purchasedPoints + delta),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                val decisionDoc = WalletTransactionDoc(
-                    userId = cleanTarget,
-                    txRef = "SHAM-DEC-${cleanTxId.take(16)}",
-                    typeName = TxType.ADMIN_ADJUSTMENT.name,
-                    amount = delta,
-                    balanceBefore = before,
-                    balanceAfter = after,
-                    feeAmount = 0L,
-                    pointCategory = PointCategory.PURCHASED.name,
-                    description = if (approve) {
-                        "Sham Cash approved (+$effectiveAmount SYP) [$cleanTxId]".take(240)
-                    } else {
-                        "Sham Cash rejected [$cleanTxId]".take(240)
-                    },
-                    status = if (approve) TxStatus.COMPLETED.name else TxStatus.REJECTED.name
+            callFunction(
+                "adminReviewShamCash",
+                mapOf(
+                    "targetUid" to cleanTarget,
+                    "txId" to cleanTxId,
+                    "approve" to approve,
+                    "reviewNote" to if (approve) "Approved by Finance Admin" else "Rejected by Finance Admin"
                 )
-                tx.set(decisionTxRef, decisionDoc.toCreateMap())
-                null
-            }.await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1207,44 +1229,11 @@ class FirebaseProductionRepository(
                 )
                 val candidateRef = db.collection(queueColPath).document("${game.id.code}_${candidate.userId}")
                 val matchRef = db.collection("match_sessions").document(matchId)
-                val reserveTxRef = myWalletRef.collection("transactions").document("res_$matchId")
 
                 val claimed = db.runTransaction { tx ->
                     val freshCand = tx.get(candidateRef)
                     if (!freshCand.exists() || freshCand.getString("status") != "SEARCHING") {
                         return@runTransaction false
-                    }
-                    if (entryFee > 0L) {
-                        val wSnap = tx.get(myWalletRef)
-                        val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                            ?: throw IllegalStateException("Wallet not found")
-                        val avail = wallet.effectiveAvailablePoints()
-                        if (avail < entryFee) {
-                            throw IllegalStateException("Insufficient balance ($avail SYP available, $entryFee SYP required)")
-                        }
-                        val nextRes = wallet.reservedPoints + entryFee
-                        val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
-                        tx.update(
-                            myWalletRef,
-                            mapOf(
-                                "availablePoints" to nextAvail,
-                                "reservedPoints" to nextRes,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                        val resTx = WalletTransactionDoc(
-                            userId = uid,
-                            txRef = "res_$matchId",
-                            typeName = TxType.MATCH_ENTRY_RESERVE.name,
-                            amount = 0L,
-                            balanceBefore = wallet.currentPoints,
-                            balanceAfter = wallet.currentPoints,
-                            feeAmount = 0L,
-                            pointCategory = PointCategory.COMPETITION.name,
-                            description = "Reserved $entryFee SYP for ${game.titleEn} match",
-                            status = TxStatus.PENDING_REVIEW.name
-                        )
-                        tx.set(reserveTxRef, resTx.toCreateMap())
                     }
                     tx.set(matchRef, session.toCreatePreparingMap())
                     tx.update(
@@ -1260,6 +1249,21 @@ class FirebaseProductionRepository(
                 }.await()
 
                 if (claimed) {
+                    if (entryFee > 0L) {
+                        try {
+                            callFunction(
+                                "reserveMatchEntry",
+                                mapOf(
+                                    "matchId" to matchId,
+                                    "entryFee" to entryFee,
+                                    "gameId" to game.id.code
+                                )
+                            )
+                        } catch (reserveErr: Exception) {
+                            runCatching { cancelPreparingMatch(matchId) }
+                            throw reserveErr
+                        }
+                    }
                     return Result.success(
                         JoinQueueOutcome.Matched(
                             matchSessionId = matchId,
@@ -1272,7 +1276,18 @@ class FirebaseProductionRepository(
                 }
             }
 
-            // No claimable candidate: create deterministic SEARCHING ticket & reserve fee transactionally
+            // No claimable candidate: reserve entry fee on server (if paid), then create SEARCHING ticket
+            val queueHoldId = "q_${sanitizeDocId(game.id.code)}_$uid"
+            if (entryFee > 0L) {
+                callFunction(
+                    "reserveMatchEntry",
+                    mapOf(
+                        "matchId" to queueHoldId,
+                        "entryFee" to entryFee,
+                        "gameId" to game.id.code
+                    )
+                )
+            }
             val ticket = MatchmakingTicketDoc(
                 userId = uid,
                 username = pub.username,
@@ -1284,44 +1299,16 @@ class FirebaseProductionRepository(
                 entryFee = entryFee,
                 status = "SEARCHING"
             )
-            val qResId = "qres_${sanitizeDocId(game.id.code)}_${System.currentTimeMillis()}"
-            val qResTxRef = myWalletRef.collection("transactions").document(qResId)
-            db.runTransaction { tx ->
+            try {
+                myTicketRef.set(ticket.toCreateSearchingMap()).await()
+            } catch (ticketErr: Exception) {
                 if (entryFee > 0L) {
-                    val wSnap = tx.get(myWalletRef)
-                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                        ?: throw IllegalStateException("Wallet not found")
-                    val avail = wallet.effectiveAvailablePoints()
-                    if (avail < entryFee) {
-                        throw IllegalStateException("Insufficient balance ($avail SYP available, $entryFee SYP required)")
+                    runCatching {
+                        callFunction("cancelMatchAndRefund", mapOf("matchId" to queueHoldId, "reason" to "Ticket creation failed"))
                     }
-                    val nextRes = wallet.reservedPoints + entryFee
-                    val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
-                    tx.update(
-                        myWalletRef,
-                        mapOf(
-                            "availablePoints" to nextAvail,
-                            "reservedPoints" to nextRes,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                    val resTx = WalletTransactionDoc(
-                        userId = uid,
-                        txRef = qResId,
-                        typeName = TxType.MATCH_ENTRY_RESERVE.name,
-                        amount = 0L,
-                        balanceBefore = wallet.currentPoints,
-                        balanceAfter = wallet.currentPoints,
-                        feeAmount = 0L,
-                        pointCategory = PointCategory.COMPETITION.name,
-                        description = "Queued $entryFee SYP for ${game.titleEn}",
-                        status = TxStatus.PENDING_REVIEW.name
-                    )
-                    tx.set(qResTxRef, resTx.toCreateMap())
                 }
-                tx.set(myTicketRef, ticket.toCreateSearchingMap())
-                null
-            }.await()
+                throw ticketErr
+            }
 
             Result.success(JoinQueueOutcome.Searching(myTicketId))
         } catch (e: CancellationException) {
@@ -1354,14 +1341,12 @@ class FirebaseProductionRepository(
             val platformFee = (totalPool * 25L) / 100L
             val winnerReward = totalPool - platformFee
             val matchRef = db.collection("match_sessions").document(matchId)
-            val myWalletRef = db.collection("wallets").document(uid)
-            val resTxRef = myWalletRef.collection("transactions").document("res_$matchId")
 
             val resolvedOppRating = fetchPlayerEloRating(opponentUid)
+            var createdNewSession = false
+            var effectiveFee = entryFee
             val outcome = db.runTransaction { tx ->
                 val snap = tx.get(matchRef)
-                val resTxSnap = tx.get(resTxRef)
-                val wSnap = tx.get(myWalletRef)
                 val existingSession = if (snap.exists()) {
                     snap.toObject(MatchSessionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
                 } else null
@@ -1371,42 +1356,9 @@ class FirebaseProductionRepository(
                 }
 
                 val isHost = existingSession == null || existingSession.hostUid == uid
-                val effectiveFee = existingSession?.entryFeePerPlayer ?: entryFee
-                if (effectiveFee > 0L && !resTxSnap.exists()) {
-                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                        ?: throw IllegalStateException("Wallet not found")
-                    val avail = wallet.effectiveAvailablePoints()
-                    if (avail < effectiveFee) {
-                        throw IllegalStateException("Insufficient balance ($avail SYP available, $effectiveFee SYP required)")
-                    }
-                    val nextRes = wallet.reservedPoints + effectiveFee
-                    val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
-                    tx.update(
-                        myWalletRef,
-                        mapOf(
-                            "availablePoints" to nextAvail,
-                            "reservedPoints" to nextRes,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                    tx.set(
-                        resTxRef,
-                        WalletTransactionDoc(
-                            userId = uid,
-                            txRef = "res_$matchId",
-                            typeName = TxType.MATCH_ENTRY_RESERVE.name,
-                            amount = 0L,
-                            balanceBefore = wallet.currentPoints,
-                            balanceAfter = wallet.currentPoints,
-                            feeAmount = 0L,
-                            pointCategory = PointCategory.COMPETITION.name,
-                            description = "Challenge reserve $effectiveFee SYP (${game.titleEn})",
-                            status = TxStatus.PENDING_REVIEW.name
-                        ).toCreateMap()
-                    )
-                }
-
+                effectiveFee = existingSession?.entryFeePerPlayer ?: entryFee
                 if (existingSession == null) {
+                    createdNewSession = true
                     val session = MatchSessionDoc(
                         hostUid = uid,
                         guestUid = opponentUid,
@@ -1432,6 +1384,24 @@ class FirebaseProductionRepository(
                 )
             }.await()
 
+            if (effectiveFee > 0L) {
+                try {
+                    callFunction(
+                        "reserveMatchEntry",
+                        mapOf(
+                            "matchId" to matchId,
+                            "entryFee" to effectiveFee,
+                            "gameId" to game.id.code
+                        )
+                    )
+                } catch (reserveErr: Exception) {
+                    if (createdNewSession) {
+                        runCatching { cancelPreparingMatch(matchId) }
+                    }
+                    throw reserveErr
+                }
+            }
+
             Result.success(outcome)
         } catch (e: CancellationException) {
             throw e
@@ -1446,49 +1416,22 @@ class FirebaseProductionRepository(
         val ticketPath = "matchmaking_queue/${gameId.code}_$uid"
         return try {
             val docRef = db.document(ticketPath)
-            val walletRef = db.collection("wallets").document(uid)
-            val refundId = "qref_${sanitizeDocId(gameId.code)}_${System.currentTimeMillis()}"
-            val refundTxRef = walletRef.collection("transactions").document(refundId)
-            db.runTransaction { tx ->
-                val snap = tx.get(docRef)
-                if (!snap.exists()) return@runTransaction null
+            val snap = docRef.get().await()
+            if (snap.exists()) {
                 val status = snap.getString("status")
                 val entryFee = snap.getLong("entryFee") ?: 0L
+                runCatching { docRef.delete().await() }
                 if (status == "SEARCHING" && entryFee > 0L) {
-                    val wSnap = tx.get(walletRef)
-                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                    if (wallet != null && wallet.reservedPoints > 0L) {
-                        val release = minOf(wallet.reservedPoints, entryFee)
-                        val nextRes = (wallet.reservedPoints - release).coerceAtLeast(0L)
-                        val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
-                        tx.update(
-                            walletRef,
-                            mapOf(
-                                "availablePoints" to nextAvail,
-                                "reservedPoints" to nextRes,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
+                    val queueHoldId = "q_${sanitizeDocId(gameId.code)}_$uid"
+                    callFunction(
+                        "cancelMatchAndRefund",
+                        mapOf(
+                            "matchId" to queueHoldId,
+                            "reason" to if (isTimeout) "Queue timeout release" else "Queue cancelled release"
                         )
-                        tx.set(
-                            refundTxRef,
-                            WalletTransactionDoc(
-                                userId = uid,
-                                txRef = refundId,
-                                typeName = TxType.REFUND.name,
-                                amount = 0L,
-                                balanceBefore = wallet.currentPoints,
-                                balanceAfter = wallet.currentPoints,
-                                feeAmount = 0L,
-                                pointCategory = PointCategory.COMPETITION.name,
-                                description = if (isTimeout) "Queue timeout release ($release SYP)" else "Queue cancelled release ($release SYP)",
-                                status = TxStatus.COMPLETED.name
-                            ).toCreateMap()
-                        )
-                    }
+                    )
                 }
-                tx.delete(docRef)
-                null
-            }.await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1544,67 +1487,17 @@ class FirebaseProductionRepository(
     }
 
     suspend fun cancelPreparingMatch(matchId: String): Result<Unit> {
-        val path = "match_sessions/$matchId"
+        val cleanId = sanitizeDocId(matchId)
+        val path = "match_sessions/$cleanId"
         return try {
-            val uid = requireUserId()
-            val matchRef = db.collection("match_sessions").document(matchId)
-            val walletRef = db.collection("wallets").document(uid)
-            val refundRef = walletRef.collection("transactions").document("refund_$matchId")
-            val payoutRef = walletRef.collection("transactions").document("payout_$matchId")
-            db.runTransaction { tx ->
-                val snap = tx.get(matchRef)
-                if (!snap.exists()) return@runTransaction null
-                val status = snap.getString("status") ?: "PREPARING"
-                if (status == "COMPLETED") return@runTransaction null
-                val entryFee = snap.getLong("entryFeePerPlayer") ?: 0L
-                val mode = snap.getString("mode") ?: GameMode.PRACTICE.name
-                val refundAlready = tx.get(refundRef).exists()
-                val payoutAlready = tx.get(payoutRef).exists()
-                val wSnap = tx.get(walletRef)
-
-                if (status != "CANCELLED") {
-                    tx.update(
-                        matchRef,
-                        mapOf(
-                            "status" to "CANCELLED",
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-
-                if (mode != GameMode.PRACTICE.name && entryFee > 0L && !refundAlready && !payoutAlready) {
-                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                    if (wallet != null && wallet.reservedPoints > 0L) {
-                        val release = minOf(wallet.reservedPoints, entryFee)
-                        val nextRes = (wallet.reservedPoints - release).coerceAtLeast(0L)
-                        val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
-                        tx.update(
-                            walletRef,
-                            mapOf(
-                                "availablePoints" to nextAvail,
-                                "reservedPoints" to nextRes,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                        tx.set(
-                            refundRef,
-                            WalletTransactionDoc(
-                                userId = uid,
-                                txRef = "refund_$matchId",
-                                typeName = TxType.REFUND.name,
-                                amount = 0L,
-                                balanceBefore = wallet.currentPoints,
-                                balanceAfter = wallet.currentPoints,
-                                feeAmount = 0L,
-                                pointCategory = PointCategory.COMPETITION.name,
-                                description = "Cancelled match release ($release SYP)",
-                                status = TxStatus.COMPLETED.name
-                            ).toCreateMap()
-                        )
-                    }
-                }
-                null
-            }.await()
+            requireUserId()
+            callFunction(
+                "cancelMatchAndRefund",
+                mapOf(
+                    "matchId" to cleanId,
+                    "reason" to "Match cancelled before completion"
+                )
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1615,50 +1508,16 @@ class FirebaseProductionRepository(
     }
 
     suspend fun refundCancelledMatchIfNeeded(matchId: String) {
-        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        if (auth.currentUser?.uid.isNullOrBlank()) return
+        val cleanId = sanitizeDocId(matchId)
         try {
-            val matchRef = db.collection("match_sessions").document(matchId)
-            val walletRef = db.collection("wallets").document(uid)
-            val refundRef = walletRef.collection("transactions").document("refund_$matchId")
-            val payoutRef = walletRef.collection("transactions").document("payout_$matchId")
-            db.runTransaction { tx ->
-                val snap = tx.get(matchRef)
-                if (!snap.exists() || snap.getString("status") != "CANCELLED") return@runTransaction null
-                if (tx.get(refundRef).exists() || tx.get(payoutRef).exists()) return@runTransaction null
-                val entryFee = snap.getLong("entryFeePerPlayer") ?: 0L
-                val mode = snap.getString("mode") ?: GameMode.PRACTICE.name
-                if (mode == GameMode.PRACTICE.name || entryFee <= 0L) return@runTransaction null
-                val wallet = tx.get(walletRef).toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                    ?: return@runTransaction null
-                if (wallet.reservedPoints <= 0L) return@runTransaction null
-                val release = minOf(wallet.reservedPoints, entryFee)
-                val nextRes = (wallet.reservedPoints - release).coerceAtLeast(0L)
-                val nextAvail = (wallet.currentPoints - nextRes).coerceAtLeast(0L)
-                tx.update(
-                    walletRef,
-                    mapOf(
-                        "availablePoints" to nextAvail,
-                        "reservedPoints" to nextRes,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+            callFunction(
+                "cancelMatchAndRefund",
+                mapOf(
+                    "matchId" to cleanId,
+                    "reason" to "Match cancelled release"
                 )
-                tx.set(
-                    refundRef,
-                    WalletTransactionDoc(
-                        userId = uid,
-                        txRef = "refund_$matchId",
-                        typeName = TxType.REFUND.name,
-                        amount = 0L,
-                        balanceBefore = wallet.currentPoints,
-                        balanceAfter = wallet.currentPoints,
-                        feeAmount = 0L,
-                        pointCategory = PointCategory.COMPETITION.name,
-                        description = "Cancelled match release ($release SYP)",
-                        status = TxStatus.COMPLETED.name
-                    ).toCreateMap()
-                )
-                null
-            }.await()
+            )
         } catch (_: Exception) {
         }
     }
@@ -1741,155 +1600,27 @@ class FirebaseProductionRepository(
         opponentFinalScore: Int,
         isHost: Boolean
     ): Result<Unit> {
-        val sessionPath = "match_sessions/$matchId"
+        val cleanId = sanitizeDocId(matchId)
+        val sessionPath = "match_sessions/$cleanId"
         return try {
-            val uid = requireUserId()
-            val ref = db.collection("match_sessions").document(matchId)
-            val snap = ref.get().await()
+            requireUserId()
+            val snap = db.collection("match_sessions").document(cleanId).get().await()
             val session = snap.toObject(MatchSessionDoc::class.java, ServerTimestampBehavior.ESTIMATE)
                 ?: return Result.failure(IllegalStateException("Match session not found"))
 
             if (session.status == "CANCELLED") {
-                refundCancelledMatchIfNeeded(matchId)
+                refundCancelledMatchIfNeeded(cleanId)
                 return Result.success(Unit)
             }
 
-            val hostScoreFinal = if (isHost) myFinalScore.toLong().coerceAtLeast(0L) else opponentFinalScore.toLong().coerceAtLeast(0L)
-            val guestScoreFinal = if (!isHost) myFinalScore.toLong().coerceAtLeast(0L) else opponentFinalScore.toLong().coerceAtLeast(0L)
-            val winnerUidFinal = when {
-                hostScoreFinal > guestScoreFinal -> session.hostUid
-                guestScoreFinal > hostScoreFinal -> session.guestUid
-                else -> ""
-            }
-
-            if (session.status != "COMPLETED") {
-                db.runTransaction { tx ->
-                    val fresh = tx.get(ref)
-                    val curStatus = fresh.getString("status") ?: "PREPARING"
-                    if (curStatus != "COMPLETED" && curStatus != "CANCELLED") {
-                        val curSeq = fresh.getLong("stateSeq") ?: 0L
-                        tx.update(
-                            ref,
-                            mapOf(
-                                "hostScore" to hostScoreFinal,
-                                "guestScore" to guestScoreFinal,
-                                "hostSubmitted" to (isHost || (fresh.getBoolean("hostSubmitted") ?: false)),
-                                "guestSubmitted" to (!isHost || (fresh.getBoolean("guestSubmitted") ?: false)),
-                                "winnerUid" to winnerUidFinal,
-                                "status" to "COMPLETED",
-                                "stateSeq" to (curSeq + 1L),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                    }
-                    null
-                }.await()
-            }
-
-            val won = winnerUidFinal == uid
-            val draw = winnerUidFinal.isBlank()
-            val entryFee = session.entryFeePerPlayer.toInt().coerceAtLeast(0)
-            val totalPool = entryFee * 2
-            val platformFee = (totalPool * 25) / 100
-            val winnerReward = totalPool - platformFee
-            val txId = "payout_$matchId"
-            val txRef = db.collection("wallets").document(uid).collection("transactions").document(txId)
-            val existingTx = txRef.get().await()
-
-            if (!existingTx.exists()) {
-                val opponentUid = if (session.hostUid == uid) session.guestUid else session.hostUid
-                val oppRating = if (opponentUid.isNotBlank()) fetchPlayerEloRating(opponentUid) else 1200
-                val walletRef = db.collection("wallets").document(uid)
-                val pubRef = db.collection("users_public").document(uid)
-                db.runTransaction { tx ->
-                    if (tx.get(txRef).exists()) return@runTransaction null
-                    val wSnap = tx.get(walletRef)
-                    val pSnap = tx.get(pubRef)
-                    val wallet = wSnap.toObject(PlayerWalletDoc::class.java, ServerTimestampBehavior.ESTIMATE)?.normalized()
-                    val curPts = (wallet?.currentPoints ?: 0L).toInt()
-                    val resPts = (wallet?.reservedPoints ?: 0L).toInt()
-                    val earnedTotal = (wallet?.totalEarned ?: 0L).toInt()
-                    val spentTotal = (wallet?.totalSpent ?: 0L).toInt()
-                    val compPts = (wallet?.competitionPoints ?: 0L).toInt()
-
-                    val isPaid = session.mode != GameMode.PRACTICE.name && entryFee > 0
-                    val releasedFee = if (isPaid) minOf(resPts, entryFee) else 0
-                    val nextRes = (resPts - releasedFee).coerceAtLeast(0)
-                    val netDelta = if (!isPaid) 0 else when {
-                        won -> winnerReward - entryFee
-                        draw -> 0
-                        else -> -entryFee
-                    }
-                    val nextCur = (curPts + netDelta).coerceAtLeast(nextRes).coerceAtLeast(0)
-                    val nextAvail = (nextCur - nextRes).coerceAtLeast(0)
-                    val nextEarned = earnedTotal + if (isPaid && won) winnerReward else 0
-                    val nextSpent = spentTotal + if (isPaid) entryFee else 0
-                    val nextComp = (compPts + netDelta).coerceAtLeast(0)
-
-                    if (isPaid) {
-                        tx.update(
-                            walletRef,
-                            mapOf(
-                                "currentPoints" to nextCur.toLong(),
-                                "availablePoints" to nextAvail.toLong(),
-                                "reservedPoints" to nextRes.toLong(),
-                                "totalEarned" to nextEarned.toLong(),
-                                "totalSpent" to nextSpent.toLong(),
-                                "competitionPoints" to nextComp.toLong(),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                    }
-                    val txDoc = WalletTransactionDoc(
-                        userId = uid,
-                        txRef = txId,
-                        typeName = if (won) TxType.MATCH_REWARD_PAYOUT.name else TxType.MATCH_ENTRY_RESERVE.name,
-                        amount = netDelta.toLong(),
-                        balanceBefore = curPts.toLong(),
-                        balanceAfter = nextCur.toLong(),
-                        feeAmount = if (isPaid && !draw) platformFee.toLong() else 0L,
-                        pointCategory = PointCategory.COMPETITION.name,
-                        description = if (won) "${session.gameId} win (+$winnerReward | 25% fee $platformFee)"
-                        else if (draw) "${session.gameId} draw"
-                        else "${session.gameId} match (-$entryFee)",
-                        status = TxStatus.COMPLETED.name
-                    )
-                    tx.set(txRef, txDoc.toCreateMap())
-
-                    if (pSnap.exists()) {
-                        val curXp = (pSnap.getLong("xp") ?: 0L).toInt()
-                        val curElo = (pSnap.getLong("eloRating") ?: 1200L).toInt()
-                        val curWins = (pSnap.getLong("wins") ?: 0L).toInt()
-                        val curLosses = (pSnap.getLong("losses") ?: 0L).toInt()
-                        val curStreak = (pSnap.getLong("winStreak") ?: 0L).toInt()
-                        val xpGain = if (won) 120 else if (draw) 65 else 40
-                        val nextXp = curXp + xpGain
-                        val nextLevel = (1 + (nextXp / 250)).coerceIn(1, 200)
-                        val eloDelta = if (session.mode == GameMode.RANKED.name) {
-                            CompetitionEconomy.calculateEloDelta(curElo, oppRating, if (won) 1.0 else if (draw) 0.5 else 0.0)
-                        } else 0
-                        val nextElo = (curElo + eloDelta).coerceIn(100, 5000)
-                        val nextWins = curWins + if (won) 1 else 0
-                        val nextLosses = curLosses + if (!won && !draw) 1 else 0
-                        val nextStreak = if (won) curStreak + 1 else if (draw) curStreak else 0
-
-                        tx.update(
-                            pubRef,
-                            mapOf(
-                                "level" to nextLevel.toLong(),
-                                "xp" to nextXp.toLong(),
-                                "eloRating" to nextElo.toLong(),
-                                "wins" to nextWins.toLong(),
-                                "losses" to nextLosses.toLong(),
-                                "winStreak" to nextStreak.toLong(),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                    }
-                    null
-                }.await()
-            }
-
+            callFunction(
+                "settleMatch",
+                mapOf(
+                    "matchId" to cleanId,
+                    "myScore" to myFinalScore.coerceAtLeast(0),
+                    "opponentScore" to opponentFinalScore.coerceAtLeast(0)
+                )
+            )
             acknowledgeMatchedTicketCleanup(GameId.fromCode(session.gameId))
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -2599,6 +2330,50 @@ class FirebaseProductionRepository(
         }
     }
 
+    suspend fun syncCloudNotificationsToRoom(uid: String, docs: List<UserNotificationDoc>) {
+        if (uid.isBlank() || docs.isEmpty()) return
+        try {
+            roomDb.withTransaction {
+                docs.forEach { doc ->
+                    val stableId = doc.id.ifBlank { "ntf_${doc.referenceId}_${doc.createdAt?.seconds ?: 0L}" }
+                    val cat = NotificationCategory.entries.firstOrNull { it.name == doc.category }
+                        ?: NotificationCategory.WALLET_UPDATE
+                    roomDb.messagingDao().insertNotification(
+                        SocialNotificationEntity(
+                            id = stableId,
+                            targetUserId = doc.targetUserId.ifBlank { uid },
+                            categoryName = cat.name,
+                            titleAr = doc.titleAr,
+                            titleEn = doc.titleEn,
+                            bodyAr = doc.bodyAr,
+                            bodyEn = doc.bodyEn,
+                            referenceId = doc.referenceId,
+                            isRead = doc.isRead,
+                            createdAt = doc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("FirebaseSync", "Notifications sync failed: ${e.message}")
+        }
+    }
+
+    suspend fun markCloudNotificationRead(notifId: String) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        val cleanId = sanitizeDocId(notifId)
+        try {
+            val ref = db.collection("notifications").document(cleanId)
+            val snap = ref.get().await()
+            if (snap.exists() && snap.getString("targetUserId") == uid && snap.getBoolean("isRead") != true) {
+                ref.update("isRead", true).await()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     suspend fun syncDirectChatsToRoom(activeUid: String, threads: List<DirectChatThreadDoc>) {
         if (activeUid.isBlank() || threads.isEmpty()) return
         try {
@@ -2780,6 +2555,7 @@ class FirebaseProductionRepository(
             "SUPER_ADMIN" -> AdminRole.SUPER_ADMIN
             "ADMIN" -> AdminRole.ADMIN
             "MANAGER", "MODERATOR" -> AdminRole.MANAGER
+            "SUPPORT" -> AdminRole.SUPPORT
             else -> AdminRole.NONE
         }
 

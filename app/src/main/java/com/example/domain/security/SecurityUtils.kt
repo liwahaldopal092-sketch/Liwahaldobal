@@ -68,10 +68,17 @@ object AdminPermissionMatrix {
         AdminPermission.VIEW_REPORTS
     )
 
+    private val supportPerms = setOf(
+        AdminPermission.VIEW_OVERVIEW,
+        AdminPermission.MANAGE_CHAT,
+        AdminPermission.VIEW_REPORTS
+    )
+
     fun permissionsFor(role: AdminRole): Set<AdminPermission> = when (role) {
         AdminRole.SUPER_ADMIN -> superAdminPerms
         AdminRole.ADMIN -> adminPerms
         AdminRole.MANAGER -> managerPerms
+        AdminRole.SUPPORT -> supportPerms
         AdminRole.NONE -> emptySet()
     }
 

@@ -13,6 +13,12 @@ const {
   handleReserveMatchEntry,
   handleSettleMatch,
   handleAdminSetAccountStatus,
+  handleAttemptRealWithdrawal,
+  handleRequestTestTopUp,
+  handleAdminReviewTestTopUp,
+  handleInternalTestTransfer,
+  handleCancelMatchAndRefund,
+  handleAdminAssignRole,
 } = require('./lib/financialCore');
 
 const DATABASE_ID = 'ai-studio-android-1v1club-fd9b4690-6757-469f-911a-ae311ba0f8d8';
@@ -105,6 +111,63 @@ exports.settleMatch = wrapCallable((request) =>
 
 exports.adminSetAccountStatus = wrapCallable((request) =>
   handleAdminSetAccountStatus({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    serverTimestamp,
+  })
+);
+
+exports.attemptRealWithdrawal = wrapCallable((request) =>
+  handleAttemptRealWithdrawal({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    serverTimestamp,
+  })
+);
+
+exports.requestTestTopUp = wrapCallable((request) =>
+  handleRequestTestTopUp({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
+    serverTimestamp,
+  })
+);
+
+exports.adminReviewTestTopUp = wrapCallable((request) =>
+  handleAdminReviewTestTopUp({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
+    serverTimestamp,
+  })
+);
+
+exports.internalTestTransfer = wrapCallable((request) =>
+  handleInternalTestTransfer({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
+    serverTimestamp,
+  })
+);
+
+exports.cancelMatchAndRefund = wrapCallable((request) =>
+  handleCancelMatchAndRefund({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    serverTimestamp,
+  })
+);
+
+exports.adminAssignRole = wrapCallable((request) =>
+  handleAdminAssignRole({
     db,
     auth: request.auth,
     payload: request.data,

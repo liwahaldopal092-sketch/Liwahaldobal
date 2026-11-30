@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -9,7 +10,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
@@ -24,25 +27,47 @@ import java.util.UUID
 @Composable
 fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
     val s = LocalStrings.current
+    val isAr = state.language == AppLanguage.AR
     var commission by remember(state.economyConfig) { mutableStateOf(state.economyConfig.commissionPercent.toString()) }
     var shamEnabled by remember(state.economyConfig) { mutableStateOf(state.economyConfig.shamCashEnabled) }
     var dailyLoginPts by remember(state.economyConfig) { mutableStateOf(state.economyConfig.dailyLoginPoints.toString()) }
     var selectedPlayerId by remember(state.allPlayers) { mutableStateOf(state.currentUser?.id ?: state.allPlayers.firstOrNull()?.id.orEmpty()) }
     var selectedCategory by remember { mutableStateOf(PointCategory.PROMO) }
-    var adjustDelta by remember { mutableStateOf("200") }
-    var adjustReason by remember { mutableStateOf("Admin Balance Adjustment") }
+    var adjustDelta by remember { mutableStateOf("500") }
+    var adjustReason by remember { mutableStateOf("Admin TEST Wallet Adjustment") }
 
+    val humanPlayers = remember(state.allPlayers) {
+        state.allPlayers.filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID }
+    }
+    val pendingTestTopUps = remember(state.cloudTopUpRequests) {
+        state.cloudTopUpRequests.filter { it.status == TopUpReviewStatus.PENDING_REVIEW }
+    }
     val pendingSham = remember(state.transactions) {
         state.transactions.filter { it.type == TxType.SHAM_CASH_REQUEST && it.status == TxStatus.PENDING_REVIEW }
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
+            GlassCard(accentColor = AmberGold) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (isAr) "إدارة المحفظة التجريبية (TEST)" else "TEST Wallet Economy Controls", style = MaterialTheme.typography.titleMedium, color = AmberGold)
+                    StatusBadge("TEST MODE", ElectricCyan)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (isAr) "جميع التعديلات والاعتمادات تخص أرصدة SYP (TEST) فقط وغير قابلة للسحب النقدي."
+                    else "All credits, deductions, and top-up approvals manage cloud SYP (TEST) credits only — never real money.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OneVOneTheme.colors.textSecondary
+                )
+            }
+        }
+        item {
             GlassCard(accentColor = ElectricPurple) {
                 Text("Commission, Daily Login & Payment Sandbox", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = commission, onValueChange = { commission = it.filter(Char::isDigit) }, label = { Text("Commission %") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = dailyLoginPts, onValueChange = { dailyLoginPts = it.filter(Char::isDigit) }, label = { Text("Daily Login (SYP)") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = dailyLoginPts, onValueChange = { dailyLoginPts = it.filter(Char::isDigit) }, label = { Text("Daily Login (SYP TEST)") }, modifier = Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Sham Cash Sandbox Workflow", color = OneVOneTheme.colors.textSecondary)
@@ -60,29 +85,98 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
         }
         item {
             GlassCard(accentColor = AmberGold) {
-                Text("Categorized Wallet Adjustment", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
+                Text(if (isAr) "شحن / خصم رصيد لاعب (SYP TEST)" else "Credit / Deduct Player TEST Wallet", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
+                Spacer(Modifier.height(6.dp))
+                if (humanPlayers.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(humanPlayers.take(15), key = { "adm_w_${it.id}" }) { p ->
+                            FilterChip(
+                                selected = selectedPlayerId == p.id,
+                                onClick = { selectedPlayerId = p.id },
+                                label = { Text("@${p.username}") }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PointCategory.entries.forEach { cat ->
                         FilterChip(selected = selectedCategory == cat, onClick = { selectedCategory = cat }, label = { Text(cat.name.take(5)) }, modifier = Modifier.weight(1f))
                     }
                 }
                 OutlinedTextField(value = selectedPlayerId, onValueChange = { selectedPlayerId = it }, label = { Text("Target User ID") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = adjustDelta, onValueChange = { adjustDelta = it }, label = { Text("Delta (+/-)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = adjustDelta, onValueChange = { adjustDelta = it }, label = { Text("Amount (SYP TEST)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = adjustReason, onValueChange = { adjustReason = it }, label = { Text("Audit Reason") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                Button(
-                    onClick = { if (selectedPlayerId.isNotBlank()) actions.adjustBalance(selectedPlayerId, selectedCategory, adjustDelta.toIntOrNull() ?: 0, adjustReason) },
-                    enabled = selectedPlayerId.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Apply Categorized Adjustment")
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    val rawAmt = kotlin.math.abs(adjustDelta.toIntOrNull() ?: 0)
+                    Button(
+                        onClick = {
+                            if (selectedPlayerId.isNotBlank() && rawAmt > 0) {
+                                actions.adjustBalance(selectedPlayerId, selectedCategory, rawAmt, adjustReason)
+                            }
+                        },
+                        enabled = selectedPlayerId.isNotBlank() && rawAmt > 0,
+                        modifier = Modifier.weight(1f).testTag("admin_credit_wallet_btn")
+                    ) {
+                        Text(if (isAr) "+ شحن ($rawAmt)" else "+ Credit ($rawAmt)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (selectedPlayerId.isNotBlank() && rawAmt > 0) {
+                                actions.adjustBalance(selectedPlayerId, selectedCategory, -rawAmt, adjustReason)
+                            }
+                        },
+                        enabled = selectedPlayerId.isNotBlank() && rawAmt > 0,
+                        modifier = Modifier.weight(1f).testTag("admin_deduct_wallet_btn")
+                    ) {
+                        Text(if (isAr) "- خصم ($rawAmt)" else "- Deduct ($rawAmt)", color = CrimsonAlert)
+                    }
+                }
+            }
+        }
+        if (pendingTestTopUps.isNotEmpty()) {
+            item {
+                Text(
+                    if (isAr) "طلبات الشحن التجريبية بانتظار المراجعة (${pendingTestTopUps.size})"
+                    else "Pending TEST Top-Up Requests (${pendingTestTopUps.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ElectricCyan
+                )
+            }
+            items(pendingTestTopUps, key = { "topup_${it.id}" }) { req ->
+                val playerName = state.allPlayers.firstOrNull { it.id == req.userId }?.username ?: req.username
+                GlassCard(accentColor = ElectricCyan) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("@$playerName", style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
+                        StatusBadge(SypCurrencyFormatter.formatTestSyp(req.amount, state.language), AmberGold)
+                    }
+                    Text(req.note.ifBlank { "Simulated TEST top-up request" }, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { actions.reviewTestTopUpRequest(req.id, true, "Approved by Finance Admin") },
+                            modifier = Modifier.weight(1f).testTag("approve_test_topup_${req.id}")
+                        ) { Text(s.approveAction) }
+                        OutlinedButton(
+                            onClick = { actions.reviewTestTopUpRequest(req.id, false, "Rejected by Finance Admin") },
+                            modifier = Modifier.weight(1f).testTag("reject_test_topup_${req.id}")
+                        ) { Text(s.rejectAction, color = CrimsonAlert) }
+                    }
                 }
             }
         }
         if (pendingSham.isNotEmpty()) {
+            item {
+                Text(
+                    if (isAr) "طلبات التحقق المعلقة (${pendingSham.size})" else "Pending Verification Queue (${pendingSham.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AmberGold
+                )
+            }
             items(pendingSham, key = { it.id }) { tx ->
                 GlassCard(accentColor = AmberGold) {
-                    Text("${tx.txRef} • ${com.example.domain.economy.SypCurrencyFormatter.formatSyp(tx.amount, state.language)} • ${tx.evidenceNote}", color = OneVOneTheme.colors.textPrimary)
+                    Text("${tx.txRef} • ${SypCurrencyFormatter.formatTestSyp(tx.amount, state.language)} • ${tx.evidenceNote}", color = OneVOneTheme.colors.textPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { actions.reviewShamCash(tx.id, true) }, modifier = Modifier.weight(1f)) { Text(s.approveAction) }
                         OutlinedButton(onClick = { actions.reviewShamCash(tx.id, false) }, modifier = Modifier.weight(1f)) { Text(s.rejectAction, color = CrimsonAlert) }
@@ -209,7 +303,7 @@ fun AdminRewardsModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
-                        Text("${m.type.name} • +${com.example.domain.economy.SypCurrencyFormatter.formatSyp(m.rewardPoints, lang)} • +${m.rewardXp} XP", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
+                        Text("${m.type.name} • +${SypCurrencyFormatter.formatTestSyp(m.rewardPoints, lang)} • +${m.rewardXp} XP", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = { actions.upsertMission(m.copy(rewardPoints = m.rewardPoints + 50)) }) { Text("+50 SYP") }
@@ -224,22 +318,33 @@ fun AdminRewardsModule(state: ClubUiState, actions: V2ViewModelActions) {
 @Composable
 fun AdminTransactionsModule(state: ClubUiState) {
     var search by remember { mutableStateOf("") }
-    val filtered = remember(state.transactions, search) {
+    val playerNames = remember(state.allPlayers) { state.allPlayers.associate { it.id to it.username } }
+    val filtered = remember(state.transactions, search, playerNames) {
         state.transactions.filter {
-            search.isBlank() || it.txRef.contains(search, true) || it.descriptionEn.contains(search, true) || it.userId.contains(search, true)
+            val uname = playerNames[it.userId].orEmpty()
+            search.isBlank() ||
+                it.txRef.contains(search, true) ||
+                it.descriptionEn.contains(search, true) ||
+                it.userId.contains(search, true) ||
+                uname.contains(search, true)
         }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search TX Ref / User / Description") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+        item { OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search TX Ref / @User / Description") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         items(filtered, key = { it.id }) { tx ->
+            val ownerLabel = playerNames[tx.userId]?.let { "@$it (${tx.userId.take(8)})" } ?: tx.userId
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${tx.txRef} (${tx.userId})", color = ElectricCyan, style = MaterialTheme.typography.labelMedium)
-                        Text(tx.descriptionEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.bodySmall)
-                        Text("${tx.type.name} • ${tx.pointCategory.name} • Before ${tx.balanceBefore} -> After ${tx.balanceAfter}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
+                        Text("${tx.txRef} • $ownerLabel", color = ElectricCyan, style = MaterialTheme.typography.labelMedium)
+                        Text(if (state.language == AppLanguage.AR) tx.descriptionAr else tx.descriptionEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.bodySmall)
+                        Text("${tx.walletMode} • ${tx.type.name} • ${tx.pointCategory.name} • Before ${tx.balanceBefore} -> After ${tx.balanceAfter}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
-                    Text("${tx.amount}", color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = SypCurrencyFormatter.formatSignedTestSyp(tx.amount, state.language),
+                        color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert,
+                        style = MaterialTheme.typography.titleSmall
+                    )
                 }
             }
         }

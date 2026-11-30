@@ -387,7 +387,12 @@ class ChatViewModelActions(
     fun markNotificationRead(id: String) {
         val me = uid()
         if (me.isBlank()) return
-        scope.launch { repo.markNotificationRead(id, me) }
+        scope.launch {
+            repo.markNotificationRead(id, me)
+            if (container.isFirebaseAvailable && !stateProvider().cloudAuthUid.isNullOrBlank()) {
+                container.productionRepository.markCloudNotificationRead(id)
+            }
+        }
     }
 
     fun markAllNotificationsRead() {

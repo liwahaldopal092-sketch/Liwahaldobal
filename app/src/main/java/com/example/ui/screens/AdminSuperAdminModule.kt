@@ -158,15 +158,15 @@ fun SuperAdminMasterSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = OneVOneTheme.colors.textSecondary
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(AdminRole.ADMIN, AdminRole.MANAGER).forEach { r ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(AdminRole.ADMIN, AdminRole.MANAGER, AdminRole.SUPPORT).forEach { r ->
                         FilterChip(
                             selected = newRole == r,
                             onClick = {
                                 newRole = r
                                 newPermissions = AdminPermissionMatrix.permissionsFor(r) - AdminPermissionMatrix.superAdminExclusivePermissions
                             },
-                            label = { Text(if (isAr) r.titleAr else r.titleEn) },
+                            label = { Text(if (isAr) r.titleAr else r.titleEn, maxLines = 1) },
                             modifier = Modifier.weight(1f).testTag("create_admin_role_${r.name}")
                         )
                     }
@@ -420,7 +420,14 @@ private fun EditAdminPermissionsDialog(
     onSave: (AdminRole, Set<AdminPermission>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var role by remember(target.id) { mutableStateOf(if (target.adminRole == AdminRole.MANAGER) AdminRole.MANAGER else AdminRole.ADMIN) }
+    var role by remember(target.id) {
+        mutableStateOf(
+            when (target.adminRole) {
+                AdminRole.MANAGER, AdminRole.SUPPORT -> target.adminRole
+                else -> AdminRole.ADMIN
+            }
+        )
+    }
     var perms by remember(target.id) { mutableStateOf(AdminPermissionMatrix.effectivePermissions(target)) }
 
     AlertDialog(
@@ -434,7 +441,7 @@ private fun EditAdminPermissionsDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(AdminRole.ADMIN, AdminRole.MANAGER).forEach { r ->
+                    listOf(AdminRole.ADMIN, AdminRole.MANAGER, AdminRole.SUPPORT).forEach { r ->
                         FilterChip(
                             selected = role == r,
                             onClick = { role = r },

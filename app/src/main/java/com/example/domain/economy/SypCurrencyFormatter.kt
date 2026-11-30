@@ -29,6 +29,20 @@ object SypCurrencyFormatter {
     fun unitShort(language: AppLanguage): String =
         if (language == AppLanguage.AR) "ل.س" else "SYP"
 
+    fun unitTestShort(language: AppLanguage): String =
+        if (language == AppLanguage.AR) "ل.س (تجريبي)" else "SYP (TEST)"
+
+    fun formatTestSyp(amount: Int, language: AppLanguage): String {
+        val formatted = formatNumber(amount)
+        return if (language == AppLanguage.AR) "$formatted ل.س (تجريبي)" else "SYP $formatted (TEST)"
+    }
+
+    fun formatSignedTestSyp(amount: Int, language: AppLanguage): String {
+        val sign = if (amount >= 0) "+" else "-"
+        val absNum = formatNumber(abs(amount))
+        return if (language == AppLanguage.AR) "$sign$absNum ل.س (تجريبي)" else "${sign}SYP $absNum (TEST)"
+    }
+
     fun convertLegacyPointsToSyp(legacyPoints: Int, conversionRate: Double): Int {
         if (legacyPoints <= 0) return 0
         val safeRate = conversionRate.coerceIn(0.01, 100_000.0)

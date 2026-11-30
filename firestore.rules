@@ -86,7 +86,7 @@ service cloud.firestore {
              data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
              data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
              data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
-             data.role in ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MODERATOR'] &&
+             data.role in ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MODERATOR', 'SUPPORT'] &&
              data.isPrimarySuperAdmin is bool &&
              data.active is bool &&
              data.permissions is list && data.permissions.size() <= 32 &&
@@ -131,7 +131,7 @@ service cloud.firestore {
 
     function isValidWallet(data) {
       return data.keys().hasAll(['userId', 'currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['userId', 'currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'purchasedPoints', 'promoPoints', 'competitionPoints', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'purchasedPoints', 'promoPoints', 'competitionPoints', 'walletMode', 'isRealMoney', 'createdAt', 'updatedAt']) &&
              data.userId is string && isValidId(data.userId) &&
              data.currentPoints is int && data.currentPoints >= 0 &&
              data.availablePoints is int && data.availablePoints >= 0 &&
@@ -142,13 +142,15 @@ service cloud.firestore {
              (!('purchasedPoints' in data) || (data.purchasedPoints is int && data.purchasedPoints >= 0)) &&
              (!('promoPoints' in data) || (data.promoPoints is int && data.promoPoints >= 0)) &&
              (!('competitionPoints' in data) || (data.competitionPoints is int && data.competitionPoints >= 0)) &&
+             (!('walletMode' in data) || data.walletMode == 'TEST') &&
+             (!('isRealMoney' in data) || data.isRealMoney == false) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidWalletTx(data) {
       return data.keys().hasAll(['userId', 'txRef', 'typeName', 'amount', 'balanceBefore', 'balanceAfter', 'feeAmount', 'pointCategory', 'description', 'status', 'createdAt']) &&
-             data.keys().hasOnly(['userId', 'txRef', 'typeName', 'amount', 'balanceBefore', 'balanceAfter', 'feeAmount', 'pointCategory', 'description', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'txRef', 'typeName', 'amount', 'balanceBefore', 'balanceAfter', 'feeAmount', 'pointCategory', 'description', 'status', 'walletMode', 'isRealMoney', 'createdAt']) &&
              data.userId is string && isValidId(data.userId) &&
              data.txRef is string && data.txRef.size() >= 3 && data.txRef.size() <= 64 &&
              data.typeName is string && data.typeName.size() >= 2 && data.typeName.size() <= 48 &&
@@ -159,6 +161,51 @@ service cloud.firestore {
              data.pointCategory is string && data.pointCategory.size() >= 2 && data.pointCategory.size() <= 32 &&
              data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
              data.status is string && data.status.size() >= 2 && data.status.size() <= 32 &&
+             (!('walletMode' in data) || data.walletMode == 'TEST') &&
+             (!('isRealMoney' in data) || data.isRealMoney == false) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTestTopUpRequest(data) {
+      return data.keys().hasAll(['userId', 'username', 'amount', 'note', 'status', 'walletMode', 'isRealMoney', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'username', 'amount', 'note', 'status', 'walletMode', 'isRealMoney', 'reviewedBy', 'reviewNote', 'createdAt', 'updatedAt', 'reviewedAt']) &&
+             data.userId is string && isValidId(data.userId) &&
+             data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
+             data.amount is int && data.amount > 0 && data.amount <= 10000000 &&
+             data.note is string && data.note.size() <= 240 &&
+             data.status in ['PENDING_REVIEW', 'APPROVED', 'REJECTED'] &&
+             data.walletMode == 'TEST' &&
+             data.isRealMoney == false &&
+             (!('reviewedBy' in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+             (!('reviewNote' in data) || data.reviewNote == null || (data.reviewNote is string && data.reviewNote.size() <= 240)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is timestamp && data.reviewedAt <= request.time));
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['actorUserId', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+             data.keys().hasOnly(['actorUserId', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+             data.actorUserId is string && isValidId(data.actorUserId) &&
+             data.actorRole is string && data.actorRole.size() >= 2 && data.actorRole.size() <= 40 &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+             data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 40 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserNotification(data) {
+      return data.keys().hasAll(['targetUserId', 'category', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'referenceId', 'isRead', 'createdAt']) &&
+             data.keys().hasOnly(['targetUserId', 'category', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'referenceId', 'isRead', 'createdAt']) &&
+             data.targetUserId is string && isValidId(data.targetUserId) &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+             data.titleAr is string && data.titleAr.size() <= 160 &&
+             data.titleEn is string && data.titleEn.size() <= 160 &&
+             data.bodyAr is string && data.bodyAr.size() <= 500 &&
+             data.bodyEn is string && data.bodyEn.size() <= 500 &&
+             data.referenceId is string && data.referenceId.size() <= 128 &&
+             data.isRead is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -428,20 +475,19 @@ service cloud.firestore {
                            incoming().totalSpent == 0 &&
                            (!('purchasedPoints' in incoming()) || incoming().purchasedPoints == 0) &&
                            (!('promoPoints' in incoming()) || incoming().promoPoints == 0) &&
-                           (!('competitionPoints' in incoming()) || incoming().competitionPoints == 0)
+                           (!('competitionPoints' in incoming()) || incoming().competitionPoints == 0) &&
+                           (!('walletMode' in incoming()) || incoming().walletMode == 'TEST') &&
+                           (!('isRealMoney' in incoming()) || incoming().isRealMoney == false)
                          )
                        );
-      allow update: if isSignedIn() && isValidId(userId) && isValidWallet(incoming()) &&
+      // Zero-trust hardening: player clients cannot mutate wallet balances directly.
+      // Balance changes occur exclusively via Cloud Functions (Admin SDK) or Finance Admins.
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidWallet(incoming()) &&
                        incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt && (
-                         hasAdminPerm('MANAGE_WALLET_ECONOMY') ||
-                         (
-                           request.auth.uid == userId &&
-                           incoming().totalEarned >= existing().totalEarned &&
-                           incoming().totalSpent >= existing().totalSpent &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'competitionPoints', 'updatedAt'])
-                         )
-                       );
+                       incoming().createdAt == existing().createdAt &&
+                       hasAdminPerm('MANAGE_WALLET_ECONOMY');
       allow delete: if false;
 
       match /transactions/{txId} {
@@ -453,12 +499,20 @@ service cloud.firestore {
                            hasAdminPerm('MANAGE_WALLET_ECONOMY') ||
                            (
                              request.auth.uid == userId &&
-                             incoming().typeName in ['MATCH_ENTRY_RESERVE', 'MATCH_REWARD_PAYOUT', 'REFUND', 'SHAM_CASH_REQUEST'] &&
-                             (incoming().typeName != 'SHAM_CASH_REQUEST' || incoming().status == 'PENDING_REVIEW')
+                             incoming().typeName == 'SHAM_CASH_REQUEST' &&
+                             incoming().status == 'PENDING_REVIEW'
                            )
                          );
         allow update, delete: if false;
       }
+    }
+
+    // Collection-group query for Finance / Transaction Admins
+    match /{path=**}/transactions/{txId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS'])
+      );
     }
 
     // 6. Real Matchmaking Queue (deterministic docId = {gameId}_{userId}, zero duplicate queues)
@@ -643,6 +697,63 @@ service cloud.firestore {
     // 11. Server-only Idempotency Keys (Cloud Functions Admin SDK bypasses rules; clients denied)
     match /idempotencyKeys/{keyId} {
       allow read, write: if false;
+    }
+
+    // 12. Simulated TEST Wallet Top-Up Requests (Player creates PENDING_REVIEW; Finance Admin reviews)
+    match /test_topup_requests/{reqId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS'])
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(reqId) &&
+                       isValidTestTopUpRequest(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING_REVIEW';
+      allow update: if isSignedIn() &&
+                       isValidId(reqId) &&
+                       hasAdminPerm('MANAGE_WALLET_ECONOMY') &&
+                       isValidTestTopUpRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // 13. Immutable Admin Audit Logs (Admins & Cloud Functions write; VIEW_AUDIT_LOGS read)
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isSignedIn() && hasAdminPerm('VIEW_AUDIT_LOGS');
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       isAdmin() &&
+                       isValidAdminAuditLog(incoming()) &&
+                       incoming().actorUserId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // 14. Persistent User Notifications (Server/Admin creates; Target User reads & marks read)
+    match /notifications/{notifId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.targetUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(notifId) &&
+                       isAdmin() &&
+                       isValidUserNotification(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(notifId) &&
+                       resource.data.targetUserId == request.auth.uid &&
+                       isValidUserNotification(incoming()) &&
+                       incoming().targetUserId == existing().targetUserId &&
+                       incoming().category == existing().category &&
+                       incoming().titleAr == existing().titleAr &&
+                       incoming().titleEn == existing().titleEn &&
+                       incoming().bodyAr == existing().bodyAr &&
+                       incoming().bodyEn == existing().bodyEn &&
+                       incoming().referenceId == existing().referenceId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if false;
     }
   }
 }

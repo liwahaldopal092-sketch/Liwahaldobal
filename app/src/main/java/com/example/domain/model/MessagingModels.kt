@@ -52,7 +52,9 @@ enum class NotificationCategory(val titleAr: String, val titleEn: String) {
     FRIEND_ACCEPTED("قبول صداقة", "Friend Accepted"),
     GAME_CHALLENGE("تحدي 1v1", "1v1 Challenge"),
     ROOM_INVITE("دعوة غرفة لعب", "Room Invite"),
-    OFFICIAL_ANNOUNCEMENT("إعلان رسمي", "Official Announcement")
+    OFFICIAL_ANNOUNCEMENT("إعلان رسمي", "Official Announcement"),
+    WALLET_UPDATE("تحديث المحفظة التجريبية", "TEST Wallet Update"),
+    MATCH_SETTLEMENT("تسوية مباراة", "Match Settlement")
 }
 
 data class NotificationPreferences(

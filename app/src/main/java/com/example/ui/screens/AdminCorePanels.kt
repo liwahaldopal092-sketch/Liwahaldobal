@@ -92,8 +92,8 @@ fun AdminOverviewModule(
         }
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang)}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Text("Purchased: ${SypCurrencyFormatter.formatSyp(state.wallet.purchasedPoints, lang)} • Promo: ${SypCurrencyFormatter.formatSyp(state.wallet.promoPoints, lang)} • Competition: ${SypCurrencyFormatter.formatSyp(state.wallet.competitionPoints, lang)}", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Text("TEST Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${SypCurrencyFormatter.formatTestSyp(state.wallet.currentPoints, lang)}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text("Purchased: ${SypCurrencyFormatter.formatTestSyp(state.wallet.purchasedPoints, lang)} • Promo: ${SypCurrencyFormatter.formatTestSyp(state.wallet.promoPoints, lang)} • Competition: ${SypCurrencyFormatter.formatTestSyp(state.wallet.competitionPoints, lang)}", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
                 Text("CMS Sections: ${state.cmsSections.count { it.visible }}/${state.cmsSections.size} • Media Assets: ${state.mediaAssets.size} • Chat Threads: ${state.conversations.size}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -103,9 +103,9 @@ fun AdminOverviewModule(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
-                        Text("${tx.txRef} • ${tx.pointCategory.name} • ${tx.status.name}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
+                        Text("${tx.txRef} • ${tx.walletMode} • ${tx.pointCategory.name} • ${tx.status.name}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
-                    Text(SypCurrencyFormatter.formatSignedSyp(tx.amount, lang), color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
+                    Text(SypCurrencyFormatter.formatSignedTestSyp(tx.amount, lang), color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
@@ -191,8 +191,8 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
                         style = MaterialTheme.typography.labelSmall,
                         color = ElectricCyan
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf(AdminRole.NONE, AdminRole.MANAGER, AdminRole.ADMIN).forEach { targetRole ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        items(listOf(AdminRole.NONE, AdminRole.SUPPORT, AdminRole.MANAGER, AdminRole.ADMIN)) { targetRole ->
                             FilterChip(
                                 selected = p.adminRole == targetRole,
                                 onClick = {
@@ -201,7 +201,7 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
                                     }
                                 },
                                 label = { Text(if (targetRole == AdminRole.NONE) "PLAYER" else targetRole.name, maxLines = 1) },
-                                modifier = Modifier.weight(1f).testTag("assign_role_${p.id}_${targetRole.name}")
+                                modifier = Modifier.testTag("assign_role_${p.id}_${targetRole.name}")
                             )
                         }
                     }
@@ -223,7 +223,7 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
                 Text("Platform Economy & Performance Report", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(6.dp))
                 Text("Total Matches Recorded: ${state.matchHistory.size} (Player Wins: $winsCount)", color = OneVOneTheme.colors.textSecondary)
-                Text("Total Luck Attempts: ${state.luckAttempts.size} (Total Luck Payouts: ${SypCurrencyFormatter.formatSyp(luckPayoutTotal, state.language)})", color = AmberGold)
+                Text("Total Luck Attempts: ${state.luckAttempts.size} (Total Luck Payouts: ${SypCurrencyFormatter.formatTestSyp(luckPayoutTotal, state.language)})", color = AmberGold)
                 Text("Total Referrals Logged: ${state.referralRecords.size}", color = EmeraldWin)
                 Spacer(Modifier.height(10.dp))
                 NeonGradientButton(
@@ -240,7 +240,7 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(g.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
-                    Text("$cnt matches • Entry ${SypCurrencyFormatter.formatSyp(g.entryFeeDemo, state.language)}", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
+                    Text("$cnt matches • Entry ${SypCurrencyFormatter.formatTestSyp(g.entryFeeDemo, state.language)}", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

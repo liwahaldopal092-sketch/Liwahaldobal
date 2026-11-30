@@ -57,7 +57,12 @@ data class V2AppStrings(
     val adminPortalWarning: String,
     val adminEmailOrUser: String,
     val adminPasswordLabel: String,
-    val authenticateOperator: String
+    val authenticateOperator: String,
+    // Live Testing TEST Wallet
+    val testModeBanner: String,
+    val requestTestTopUpTitle: String,
+    val internalTestTransferTitle: String,
+    val notWithdrawableBadge: String
 )
 
 val ArabicV2Strings = V2AppStrings(
@@ -92,14 +97,14 @@ val ArabicV2Strings = V2AppStrings(
     applyCode = "تفعيل الرمز",
     referralHistoryTitle = "سجل الإحالات والمكافآت",
     referralStatsLabel = "إحصائيات الإحالة",
-    walletOverviewTitle = "المحفظة الرقمية المدققة (ل.س)",
-    purchasedPointsLabel = "رصيد شحن (اختباري ل.س)",
-    promoPointsLabel = "رصيد ترويجي مجاني (ل.س)",
-    competitionPointsLabel = "أرباح المنافسات (ل.س)",
-    economyRulesTitle = "قواعد الاقتصاد والامتثال بالليرة السورية",
-    economyRulesBody = "الأرصدة المعروضة بالليرة السورية (ل.س) مخصصة للاستخدام داخل المنصة فقط. السحب النقدي والتحويل الخارجي معطلان قانونياً حتى التفعيل الرسمي.",
-    simulatedPaymentBanner = "بيئة تطوير: جميع باقات الشحن هنا معاملات اختبارية بالليرة السورية الافتراضية دون بوابة دفع حقيقية.",
-    buyVirtualTest = "شراء اختباري افتراضي",
+    walletOverviewTitle = "المحفظة التجريبية المدققة (ل.س تجريبي)",
+    purchasedPointsLabel = "رصيد شحن تجريبي (ل.س تجريبي)",
+    promoPointsLabel = "رصيد ترويجي تجريبي (ل.س تجريبي)",
+    competitionPointsLabel = "أرباح المنافسات (ل.س تجريبي)",
+    economyRulesTitle = "قواعد المحفظة التجريبية بالليرة السورية (TEST)",
+    economyRulesBody = "الأرصدة المعروضة بالليرة السورية (ل.س تجريبي) مخصصة للاختبار الحي داخل المنصة فقط. لا تمثل مالاً حقيقياً وغير قابلة للسحب النقدي مطلقاً.",
+    simulatedPaymentBanner = "وضع الاختبار الحي: جميع عمليات الشحن والتحويل هنا أرصدة تجريبية (TEST) على السحابة دون أي دفع أو سحب مالي حقيقي.",
+    buyVirtualTest = "طلب شحن تجريبي",
     filterAll = "الكل",
     filterPurchases = "المشتريات",
     filterRewards = "المكافآت",
@@ -112,7 +117,11 @@ val ArabicV2Strings = V2AppStrings(
     adminPortalWarning = "منطقة محمية بصلاحيات الأدوار والتحقق من الجلسة. تُرفض وتُسجل أي محاولة دخول من حسابات اللاعبين.",
     adminEmailOrUser = "بريد أو اسم المشرف",
     adminPasswordLabel = "كلمة مرور المشرف",
-    authenticateOperator = "تحقق ودخول لوحة الإدارة"
+    authenticateOperator = "تحقق ودخول لوحة الإدارة",
+    testModeBanner = "محفظة تجريبية (TEST) • غير قابلة للسحب • لا توجد معاملات مالية حقيقية",
+    requestTestTopUpTitle = "طلب شحن رصيد تجريبي (TEST)",
+    internalTestTransferTitle = "تحويل تجريبي داخلي بين الحسابات (TEST → TEST)",
+    notWithdrawableBadge = "تجريبي • غير قابل للسحب"
 )
 
 val EnglishV2Strings = V2AppStrings(
@@ -147,14 +156,14 @@ val EnglishV2Strings = V2AppStrings(
     applyCode = "Redeem Code",
     referralHistoryTitle = "Referral History & Rewards",
     referralStatsLabel = "Referral Statistics",
-    walletOverviewTitle = "Auditable Digital Wallet (SYP)",
-    purchasedPointsLabel = "Top-Up Balance (Test SYP)",
-    promoPointsLabel = "Free Promotional (SYP)",
-    competitionPointsLabel = "Competition & Prizes (SYP)",
-    economyRulesTitle = "Syrian Pound (SYP) Economy Rules",
-    economyRulesBody = "Balances displayed in Syrian Pounds (SYP) are for internal platform use only. Real-money cashouts and P2P transfers remain disabled pending legal enablement.",
-    simulatedPaymentBanner = "Development Build: All package purchases run as simulated virtual SYP test transactions only. Real payment gateways are disabled.",
-    buyVirtualTest = "Simulated Test Buy",
+    walletOverviewTitle = "Auditable TEST Wallet (SYP TEST)",
+    purchasedPointsLabel = "Simulated Top-Up (SYP TEST)",
+    promoPointsLabel = "Promo Credits (SYP TEST)",
+    competitionPointsLabel = "Competition Pool (SYP TEST)",
+    economyRulesTitle = "Syrian Pound (SYP) TEST Wallet Rules",
+    economyRulesBody = "All balances shown in Syrian Pounds (SYP TEST) are cloud-synced test credits only. They are not real money and are strictly non-withdrawable.",
+    simulatedPaymentBanner = "Live Testing Mode: All balances, top-ups, and transfers run as cloud-backed TEST credits only with zero real-money payments or cashouts.",
+    buyVirtualTest = "Request TEST Top-Up",
     filterAll = "All",
     filterPurchases = "Purchases",
     filterRewards = "Rewards",
@@ -167,7 +176,11 @@ val EnglishV2Strings = V2AppStrings(
     adminPortalWarning = "Role-based & session-token protected route. Normal player accounts are rejected and logged.",
     adminEmailOrUser = "Operator Email or Username",
     adminPasswordLabel = "Operator Password",
-    authenticateOperator = "Authenticate Admin Portal"
+    authenticateOperator = "Authenticate Admin Portal",
+    testModeBanner = "TEST WALLET MODE • NOT WITHDRAWABLE • ZERO REAL-MONEY TRANSACTIONS",
+    requestTestTopUpTitle = "Request Simulated TEST Top-Up",
+    internalTestTransferTitle = "Internal TEST Transfer (TEST → TEST)",
+    notWithdrawableBadge = "TEST ONLY • NON-WITHDRAWABLE"
 )
 
 fun v2Strings(language: AppLanguage): V2AppStrings =

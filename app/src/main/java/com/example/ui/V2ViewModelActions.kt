@@ -172,6 +172,43 @@ class V2ViewModelActions(
         }
     }
 
+    fun reviewTestTopUpRequest(requestId: String, approve: Boolean, reviewNote: String = "") {
+        scope.launch {
+            val permCheck = runCatching {
+                container.adminGuard.requirePermission(
+                    token(),
+                    com.example.domain.security.AdminPermission.MANAGE_WALLET_ECONOMY
+                )
+            }
+            if (permCheck.isFailure) {
+                handleResult(
+                    permCheck,
+                    if (approve) "اعتماد طلب شحن تجريبي" else "رفض طلب شحن تجريبي",
+                    if (approve) "Approved TEST top-up request" else "Rejected TEST top-up request",
+                    requestId
+                )
+                return@launch
+            }
+            if (isCloudSession()) {
+                val remoteRes = container.productionRepository.reviewCloudTestTopUpRequest(requestId, approve, reviewNote)
+                handleResult(
+                    remoteRes,
+                    if (approve) "اعتماد طلب الشحن التجريبي (TEST)" else "رفض طلب الشحن التجريبي (TEST)",
+                    if (approve) "Approved TEST top-up request" else "Rejected TEST top-up request",
+                    requestId
+                )
+            } else {
+                val localRes = container.walletRepository.reviewShamCashTransaction(token(), requestId, approve)
+                handleResult(
+                    localRes,
+                    if (approve) "اعتماد طلب الشحن التجريبي (TEST)" else "رفض طلب الشحن التجريبي (TEST)",
+                    if (approve) "Approved TEST top-up request" else "Rejected TEST top-up request",
+                    requestId
+                )
+            }
+        }
+    }
+
     fun adjustBalance(playerId: String, category: PointCategory, delta: Int, reason: String) {
         scope.launch {
             if (container.isFirebaseAvailable && !stateProvider().cloudAuthUid.isNullOrBlank()) {

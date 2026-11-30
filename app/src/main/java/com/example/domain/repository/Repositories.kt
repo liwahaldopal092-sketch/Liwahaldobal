@@ -162,6 +162,13 @@ interface WalletRepository {
     suspend fun upsertPackage(adminToken: String, pkg: PointPackage): Result<Unit>
     suspend fun deletePackage(adminToken: String, packageId: String): Result<Unit>
 
+    suspend fun internalTestTransfer(
+        fromUserId: String,
+        toUserId: String,
+        amount: Int,
+        note: String = ""
+    ): Result<Pair<WalletTransaction, WalletTransaction>>
+
     // Explicitly blocked economy actions (enforced at repository/domain level)
     suspend fun attemptWithdrawToCash(userId: String, amount: Int): Result<Unit>
     suspend fun attemptTransferBetweenUsers(fromUserId: String, toUserId: String, amount: Int): Result<Unit>

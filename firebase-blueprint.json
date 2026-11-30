@@ -21,7 +21,7 @@
         "email": { "type": "string" },
         "username": { "type": "string" },
         "displayName": { "type": "string" },
-        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "MANAGER", "MODERATOR"] },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "MANAGER", "MODERATOR", "SUPPORT"] },
         "isPrimarySuperAdmin": { "type": "boolean" },
         "active": { "type": "boolean" },
         "permissions": { "type": "array" },
@@ -72,7 +72,7 @@
     },
     "PlayerWallet": {
       "title": "PlayerWallet",
-      "description": "Virtual platform points wallet isolated per user.",
+      "description": "Cloud-backed TEST SYP wallet isolated per user during live testing (never real money or withdrawable).",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -84,6 +84,8 @@
         "purchasedPoints": { "type": "integer" },
         "promoPoints": { "type": "integer" },
         "competitionPoints": { "type": "integer" },
+        "walletMode": { "type": "string", "enum": ["TEST"] },
+        "isRealMoney": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -91,7 +93,7 @@
     },
     "WalletTransactionDoc": {
       "title": "WalletTransactionDoc",
-      "description": "Immutable auditable wallet ledger entry.",
+      "description": "Immutable auditable TEST wallet ledger entry.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -104,6 +106,8 @@
         "pointCategory": { "type": "string" },
         "description": { "type": "string" },
         "status": { "type": "string" },
+        "walletMode": { "type": "string", "enum": ["TEST"] },
+        "isRealMoney": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "txRef", "typeName", "amount", "balanceBefore", "balanceAfter", "feeAmount", "pointCategory", "description", "status", "createdAt"]
@@ -261,6 +265,58 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "participantUids", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    },
+    "TestTopUpRequest": {
+      "title": "TestTopUpRequest",
+      "description": "Simulated TEST SYP top-up request submitted by a player for Finance Admin approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "amount": { "type": "integer" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW", "APPROVED", "REJECTED"] },
+        "walletMode": { "type": "string", "enum": ["TEST"] },
+        "isRealMoney": { "type": "boolean" },
+        "reviewedBy": { "type": "string" },
+        "reviewNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "amount", "note", "status", "walletMode", "isRealMoney", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable administrative and security audit trail.",
+      "type": "object",
+      "properties": {
+        "actorUserId": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUserId", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Persistent cloud notification synced to user devices.",
+      "type": "object",
+      "properties": {
+        "targetUserId": { "type": "string" },
+        "category": { "type": "string" },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUserId", "category", "titleAr", "titleEn", "bodyAr", "bodyEn", "referenceId", "isRead", "createdAt"]
     }
   },
   "firestore": {
@@ -282,11 +338,11 @@
     },
     "/wallets/{userId}": {
       "schema": { "$ref": "#/entities/PlayerWallet" },
-      "description": "Owner-restricted virtual points wallet."
+      "description": "Owner-restricted cloud TEST wallet (never real money)."
     },
     "/wallets/{userId}/transactions/{txId}": {
       "schema": { "$ref": "#/entities/WalletTransactionDoc" },
-      "description": "Immutable wallet transaction audit log."
+      "description": "Immutable TEST wallet transaction audit log."
     },
     "/matchmaking_queue/{queueId}": {
       "schema": { "$ref": "#/entities/MatchmakingTicket" },
@@ -319,6 +375,18 @@
     "/call_sessions/{callId}/candidates/{candId}": {
       "schema": { "$ref": "#/entities/IceCandidateDoc" },
       "description": "WebRTC trickle ICE candidates scoped to call participants."
+    },
+    "/test_topup_requests/{reqId}": {
+      "schema": { "$ref": "#/entities/TestTopUpRequest" },
+      "description": "Simulated TEST SYP top-up queue reviewed by Finance Admins."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable admin & security audit trail."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Cross-device cloud notifications for wallet updates, matches, and social alerts."
     }
   }
 }

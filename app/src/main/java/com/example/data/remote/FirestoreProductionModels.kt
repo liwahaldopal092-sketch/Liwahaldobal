@@ -146,6 +146,10 @@ data class PlayerWalletDoc(
     val purchasedPoints: Long = 0L,
     val promoPoints: Long = 0L,
     val competitionPoints: Long = 0L,
+    val walletMode: String = "TEST",
+    @get:PropertyName("isRealMoney")
+    @PropertyName("isRealMoney")
+    val isRealMoney: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -173,6 +177,8 @@ data class PlayerWalletDoc(
         "purchasedPoints" to 0L,
         "promoPoints" to 0L,
         "competitionPoints" to 0L,
+        "walletMode" to "TEST",
+        "isRealMoney" to false,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -192,6 +198,10 @@ data class WalletTransactionDoc(
     val pointCategory: String = "COMPETITION",
     val description: String = "",
     val status: String = "COMPLETED",
+    val walletMode: String = "TEST",
+    @get:PropertyName("isRealMoney")
+    @PropertyName("isRealMoney")
+    val isRealMoney: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
 ) {
     fun toCreateMap(): Map<String, Any> = mapOf(
@@ -205,6 +215,8 @@ data class WalletTransactionDoc(
         "pointCategory" to pointCategory,
         "description" to description,
         "status" to status,
+        "walletMode" to "TEST",
+        "isRealMoney" to false,
         "createdAt" to FieldValue.serverTimestamp()
     )
 }
@@ -422,3 +434,53 @@ data class IceCandidateDoc(
         "createdAt" to FieldValue.serverTimestamp()
     )
 }
+
+@Keep
+@IgnoreExtraProperties
+data class TestTopUpRequestDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val username: String = "",
+    val amount: Long = 0L,
+    val note: String = "",
+    val status: String = "PENDING_REVIEW",
+    val walletMode: String = "TEST",
+    @get:PropertyName("isRealMoney")
+    @PropertyName("isRealMoney")
+    val isRealMoney: Boolean = false,
+    val reviewedBy: String? = null,
+    val reviewNote: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    @ServerTimestamp val reviewedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminAuditLogDoc(
+    @DocumentId val id: String = "",
+    val actorUserId: String = "",
+    val actorRole: String = "ADMIN",
+    val action: String = "",
+    val targetType: String = "",
+    val targetId: String = "",
+    val details: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserNotificationDoc(
+    @DocumentId val id: String = "",
+    val targetUserId: String = "",
+    val category: String = "WALLET_UPDATE",
+    val titleAr: String = "",
+    val titleEn: String = "",
+    val bodyAr: String = "",
+    val bodyEn: String = "",
+    val referenceId: String = "",
+    @get:PropertyName("isRead")
+    @PropertyName("isRead")
+    val isRead: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)

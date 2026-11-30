@@ -639,6 +639,137 @@ class LocalWalletRepository(
         db.walletDao().deletePackageById(packageId)
     }
 
+    override suspend fun internalTestTransfer(
+        fromUserId: String,
+        toUserId: String,
+        amount: Int,
+        note: String
+    ): Result<Pair<WalletTransaction, WalletTransaction>> {
+        if (fromUserId.isBlank() || toUserId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Both sender and recipient accounts are required."))
+        }
+        if (fromUserId == toUserId) {
+            return Result.failure(IllegalArgumentException("Cannot transfer TEST balance to your own account."))
+        }
+        if (toUserId == OFFICIAL_SUPPORT_USER_ID) {
+            return Result.failure(IllegalArgumentException("Official support account cannot receive TEST transfers."))
+        }
+        if (amount !in 1..10_000_000) {
+            return Result.failure(IllegalArgumentException("Transfer amount must be positive (1 to 10,000,000 SYP TEST)."))
+        }
+        val recipient = db.playerDao().getPlayerById(toUserId)?.toDomain()
+            ?: return Result.failure(IllegalArgumentException("Recipient account does not exist."))
+        if (recipient.isBot) {
+            return Result.failure(IllegalStateException("Cannot transfer TEST balance to AI bot profiles."))
+        }
+        if (recipient.isSuspended || recipient.accountStatus != AccountStatus.ACTIVE) {
+            return Result.failure(IllegalStateException("Recipient account is suspended or inactive."))
+        }
+
+        val sender = db.playerDao().getPlayerById(fromUserId)?.toDomain()
+        if (sender != null && (sender.isSuspended || sender.accountStatus != AccountStatus.ACTIVE)) {
+            return Result.failure(SecurityException("Sender account is not active."))
+        }
+
+        val senderWallet = resolveWallet(fromUserId)
+        if (senderWallet.availablePoints < amount) {
+            return Result.failure(
+                IllegalStateException("Insufficient unlocked TEST balance (available=${senderWallet.availablePoints}, required=$amount).")
+            )
+        }
+        val receiverWallet = resolveWallet(toUserId)
+
+        val nowMs = System.currentTimeMillis()
+        val senderBefore = senderWallet.currentPoints
+        val senderAfter = senderBefore - amount
+        val receiverBefore = receiverWallet.currentPoints
+        val receiverAfter = receiverBefore + amount
+
+        var rem = amount
+        val promoTake = minOf(rem, senderWallet.promoPoints); rem -= promoTake
+        val compTake = minOf(rem, senderWallet.competitionPoints); rem -= compTake
+        val purchTake = minOf(rem, senderWallet.purchasedPoints)
+
+        db.walletDao().upsertWallet(
+            senderWallet.copy(
+                currentPoints = senderAfter,
+                availablePoints = senderAfter - senderWallet.reservedPoints,
+                totalSpent = senderWallet.totalSpent + amount,
+                promoPoints = senderWallet.promoPoints - promoTake,
+                competitionPoints = senderWallet.competitionPoints - compTake,
+                purchasedPoints = senderWallet.purchasedPoints - purchTake
+            )
+        )
+        db.walletDao().upsertWallet(
+            receiverWallet.copy(
+                currentPoints = receiverAfter,
+                availablePoints = receiverAfter - receiverWallet.reservedPoints,
+                totalEarned = receiverWallet.totalEarned + amount,
+                promoPoints = receiverWallet.promoPoints + amount
+            )
+        )
+
+        val txRef = "TX-XFER-${UUID.randomUUID().toString().take(8).uppercase()}"
+        val cleanNote = note.trim().ifBlank { "Internal TEST transfer" }.take(160)
+        val outTx = WalletTransaction(
+            id = "xfer_out_${UUID.randomUUID().toString().take(8)}",
+            txRef = txRef,
+            type = TxType.INTERNAL_TEST_TRANSFER_OUT,
+            amount = -amount,
+            balanceAfter = senderAfter,
+            descriptionAr = "[تجريبي] تحويل داخلي إلى ${recipient.username}: $cleanNote",
+            descriptionEn = "[TEST] Internal transfer to ${recipient.username}: $cleanNote",
+            status = TxStatus.COMPLETED,
+            paymentMethod = "TEST_INTERNAL_TRANSFER",
+            evidenceNote = "to=$toUserId",
+            timestamp = nowMs,
+            userId = fromUserId,
+            pointCategory = PointCategory.PROMO,
+            balanceBefore = senderBefore,
+            feeAmount = 0,
+            metadata = "mode=TEST,realMoney=false,recipient=$toUserId"
+        )
+        val senderName = sender?.username ?: fromUserId
+        val inTx = WalletTransaction(
+            id = "xfer_in_${UUID.randomUUID().toString().take(8)}",
+            txRef = txRef,
+            type = TxType.INTERNAL_TEST_TRANSFER_IN,
+            amount = amount,
+            balanceAfter = receiverAfter,
+            descriptionAr = "[تجريبي] استلام تحويل داخلي من $senderName: $cleanNote",
+            descriptionEn = "[TEST] Internal transfer from $senderName: $cleanNote",
+            status = TxStatus.COMPLETED,
+            paymentMethod = "TEST_INTERNAL_TRANSFER",
+            evidenceNote = "from=$fromUserId",
+            timestamp = nowMs,
+            userId = toUserId,
+            pointCategory = PointCategory.PROMO,
+            balanceBefore = receiverBefore,
+            feeAmount = 0,
+            metadata = "mode=TEST,realMoney=false,sender=$fromUserId"
+        )
+        db.walletDao().insertTx(WalletTxEntity.fromDomain(outTx))
+        db.walletDao().insertTx(WalletTxEntity.fromDomain(inTx))
+
+        db.messagingDao().insertNotification(
+            SocialNotificationEntity.fromDomain(
+                SocialNotification(
+                    id = "ntf_xfer_${UUID.randomUUID().toString().take(8)}",
+                    targetUserId = toUserId,
+                    category = NotificationCategory.WALLET_UPDATE,
+                    titleAr = "استلام تحويل تجريبي داخلي",
+                    titleEn = "Internal TEST Transfer Received",
+                    bodyAr = "استلمت $amount ل.س (تجريبي) من $senderName.",
+                    bodyEn = "Received $amount SYP (TEST) from $senderName.",
+                    referenceId = inTx.id,
+                    isRead = false,
+                    createdAt = nowMs
+                )
+            )
+        )
+        return Result.success(outTx to inTx)
+    }
+
     override suspend fun attemptWithdrawToCash(userId: String, amount: Int): Result<Unit> {
         db.adminDao().insertSecurityEvent(
             SecurityEventEntity(

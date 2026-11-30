@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.BuildConfig
 import com.example.data.remote.*
 import com.example.domain.economy.CompetitionEconomy
 import com.example.domain.model.*
+import com.example.domain.security.AdminPermission
+import com.example.domain.security.AdminPermissionMatrix
 import com.example.i18n.AppLanguage
 import com.example.ui.audio.ClubAudioEngine
 import com.example.ui.audio.MusicMood
@@ -109,6 +112,7 @@ data class ClubUiState(
     val remotePrivateProfile: UserPrivateProfileDoc? = null,
     val remoteAdminOperator: AdminOperatorDoc? = null,
     val remoteWallet: PlayerWalletDoc? = null,
+    val cloudTopUpRequests: List<TestTopUpRequest> = emptyList(),
     val incomingCall: CallSessionDoc? = null,
     val cloudError: String? = null
 )
@@ -123,10 +127,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _currencyPreviewRows = MutableStateFlow<List<CurrencyMigrationPreviewRow>>(emptyList())
     private val _cloudAuthUid = MutableStateFlow<String?>(null)
     private val _cloudError = MutableStateFlow<String?>(null)
+    private val _cloudTopUpRequests = MutableStateFlow<List<TestTopUpRequest>>(emptyList())
+    private val _cloudAllTransactions = MutableStateFlow<List<WalletTransaction>>(emptyList())
+    private val _cloudAuditLogs = MutableStateFlow<List<AuditLogEntry>>(emptyList())
     private val _incomingCall = MutableStateFlow<CallSessionDoc?>(null)
     private val _presenceNowTick = MutableStateFlow(System.currentTimeMillis())
     private val _adminManuallyExited = MutableStateFlow(false)
     private val settledOnlineMatchIds = mutableSetOf<String>()
+
+    private val cloudLiveTestingFlow = combine(
+        _cloudTopUpRequests,
+        _cloudAllTransactions,
+        _cloudAuditLogs
+    ) { reqs, allTxs, audits -> Triple(reqs, allTxs, audits) }
 
     private val baseDataFlow = combine(
         container.settingsRepository.language,
@@ -283,8 +296,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         combine(
             messagingFlow,
             platformV2UpgradeFlow,
-            combine(remoteSessionFlow, _cloudError, _incomingCall, _presenceNowTick) { r, err, call, nowTick ->
-                Tuple4(r, err, call, nowTick)
+            combine(
+                remoteSessionFlow,
+                combine(_cloudError, _incomingCall, _presenceNowTick) { err, call, nowTick ->
+                    Triple(err, call, nowTick)
+                },
+                cloudLiveTestingFlow
+            ) { r, errCallNow, live ->
+                Triple(r, errCallNow, live)
             }
         ) { m, p, c -> Triple(m, p, c) }
     ) { core, sys, sr, cl, tail ->
@@ -293,10 +312,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val meta = core.third
         val msg = tail.first
         val p2 = tail.second
-        val remote = tail.third.a
-        val cloudErr = tail.third.b
-        val incomingCall = tail.third.c
-        val nowMs = tail.third.d
+        val remote = tail.third.first
+        val cloudErr = tail.third.second.first
+        val incomingCall = tail.third.second.second
+        val nowMs = tail.third.second.third
+        val cloudLive = tail.third.third
         val activeUserId = base.b?.id.orEmpty()
         val normalizedRemoteWallet = remote.wallet?.normalized()
         val effectiveWallet = if (remote.uid.isNotBlank() && normalizedRemoteWallet != null) {
@@ -308,10 +328,26 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 totalSpent = normalizedRemoteWallet.totalSpent.toInt(),
                 purchasedPoints = normalizedRemoteWallet.purchasedPoints.toInt(),
                 promoPoints = normalizedRemoteWallet.promoPoints.toInt(),
-                competitionPoints = normalizedRemoteWallet.competitionPoints.toInt()
+                competitionPoints = normalizedRemoteWallet.competitionPoints.toInt(),
+                walletMode = normalizedRemoteWallet.walletMode.ifBlank { "TEST" },
+                isRealMoney = normalizedRemoteWallet.isRealMoney
             )
         } else {
             econ.c
+        }
+        val mergedTransactions = if (cloudLive.second.isEmpty()) {
+            econ.d
+        } else {
+            (econ.d + cloudLive.second)
+                .distinctBy { it.txRef.ifBlank { it.id } }
+                .sortedByDescending { it.timestamp }
+        }
+        val mergedAuditLogs = if (cloudLive.third.isEmpty()) {
+            sys.a
+        } else {
+            (cloudLive.third + sys.a)
+                .distinctBy { it.id }
+                .sortedByDescending { it.timestamp }
         }
         val effectiveChatProfiles = msg.c.map { profile ->
             if (profile.userId == OFFICIAL_SUPPORT_USER_ID) {
@@ -324,9 +360,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
         ClubUiState(
             language = base.a, currentUser = base.b, allPlayers = base.c, aiBots = base.d, games = base.e,
-            upgrades = econ.a, questions = econ.b, wallet = effectiveWallet, transactions = econ.d, packages = econ.e,
+            upgrades = econ.a, questions = econ.b, wallet = effectiveWallet, transactions = mergedTransactions, packages = econ.e,
             matchHistory = meta.a, chanceHistory = meta.b, missions = meta.c, tournaments = meta.d, promoBanners = meta.e,
-            auditLogs = sys.a, economyConfig = sys.b, activeAdminRole = sys.c, dailyLoginClaimed = sys.d,
+            auditLogs = mergedAuditLogs, economyConfig = sys.b, activeAdminRole = sys.c, dailyLoginClaimed = sys.d,
             dailyScratchLeft = sys.e.a, dailySpinsLeft = sys.e.b, daily777Left = sys.e.c,
             activeMatchSetup = sys.e.d, statusBanner = sys.e.e,
             activeAdminSession = sr.a, currentUserSession = sr.b, allSessions = sr.c,
@@ -353,6 +389,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             remotePrivateProfile = remote.privateProfile,
             remoteAdminOperator = remote.adminOperator,
             remoteWallet = normalizedRemoteWallet,
+            cloudTopUpRequests = cloudLive.first,
             incomingCall = incomingCall,
             cloudError = cloudErr
         )
@@ -570,13 +607,124 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 container.messagingRepository.blockedUsers
             ) { calls, blocked ->
                 val activeUid = _cloudAuthUid.value ?: uiState.value.currentUser?.id.orEmpty()
-                val blockedIds = blocked.filter { it.blockerUserId == activeUid }
-                    .map { it.blockedUserId }
+                val blockedIds = blocked.filter { it.blockerId == activeUid }
+                    .map { it.blockedId }
                     .toSet()
                 calls.firstOrNull { call -> call.callerId !in blockedIds }
             }.collect { incoming ->
                 _incomingCall.value = incoming
             }
+        }
+        viewModelScope.launch {
+            _cloudAuthUid.flatMapLatest { uid ->
+                if (uid.isNullOrBlank() || !container.isFirebaseAvailable) {
+                    flowOf<Pair<String, List<UserNotificationDoc>>>("" to emptyList())
+                } else {
+                    container.productionRepository.observeCloudNotifications(uid)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            if (e is FirebaseFirestoreException) {
+                                handleFirestoreError(e, OperationType.LIST, "notifications")
+                                emit(emptyList())
+                            } else throw e
+                        }
+                        .map { uid to it }
+                }
+            }.collect { (uid, docs) ->
+                if (uid.isNotBlank() && container.isFirebaseAvailable && docs.isNotEmpty()) {
+                    container.productionRepository.syncCloudNotificationsToRoom(uid, docs)
+                }
+            }
+        }
+        viewModelScope.launch {
+            remoteSessionFlow
+                .map { remote ->
+                    val repo = container.productionRepository
+                    val uid = remote.uid
+                    val isOwner = container.isFirebaseAvailable && uid.isNotBlank() && (
+                        repo.isCurrentUserBootstrappedOwner() ||
+                            (remote.platformInit?.superAdminUid?.isNotBlank() == true && remote.platformInit.superAdminUid == uid)
+                        )
+                    val role = if (remote.adminOperator?.active == true) repo.parseAdminRole(remote.adminOperator.role) else AdminRole.NONE
+                    val perms: Set<AdminPermission> = when {
+                        isOwner -> AdminPermissionMatrix.permissionsFor(AdminRole.SUPER_ADMIN)
+                        role == AdminRole.NONE -> emptySet()
+                        else -> {
+                            val raw = remote.adminOperator?.permissions.orEmpty()
+                            val parsed = raw.mapNotNull { n -> AdminPermission.entries.firstOrNull { it.name == n.trim() } }.toSet()
+                            (if (parsed.isNotEmpty()) parsed else AdminPermissionMatrix.permissionsFor(role)) - AdminPermissionMatrix.superAdminExclusivePermissions
+                        }
+                    }
+                    Triple(uid, AdminPermission.MANAGE_WALLET_ECONOMY in perms, AdminPermission.VIEW_TRANSACTIONS in perms || AdminPermission.MANAGE_WALLET_ECONOMY in perms)
+                }
+                .distinctUntilChanged()
+                .flatMapLatest { (uid, isFinanceAdmin, canViewAllTx) ->
+                    if (uid.isBlank() || !container.isFirebaseAvailable) {
+                        flowOf(emptyList<TestTopUpRequest>() to emptyList<WalletTransaction>())
+                    } else {
+                        val reqFlow = container.productionRepository.observeCloudTestTopUpRequests(uid, isFinanceAdmin)
+                            .catch { e ->
+                                if (e is CancellationException) throw e
+                                if (e is FirebaseFirestoreException) {
+                                    handleFirestoreError(e, OperationType.LIST, "test_topup_requests")
+                                    emit(emptyList())
+                                } else throw e
+                            }
+                        val allTxFlow = if (canViewAllTx) {
+                            container.productionRepository.observeCloudAllTransactions()
+                                .catch { e ->
+                                    if (e is CancellationException) throw e
+                                    if (e is FirebaseFirestoreException) {
+                                        handleFirestoreError(e, OperationType.LIST, "transactions")
+                                        emit(emptyList())
+                                    } else throw e
+                                }
+                        } else flowOf(emptyList())
+                        combine(reqFlow, allTxFlow) { reqs, txs -> reqs to txs }
+                    }
+                }
+                .collect { (reqs, txs) ->
+                    _cloudTopUpRequests.value = reqs
+                    _cloudAllTransactions.value = txs
+                }
+        }
+        viewModelScope.launch {
+            remoteSessionFlow
+                .map { remote ->
+                    val repo = container.productionRepository
+                    val uid = remote.uid
+                    val isOwner = container.isFirebaseAvailable && uid.isNotBlank() && (
+                        repo.isCurrentUserBootstrappedOwner() ||
+                            (remote.platformInit?.superAdminUid?.isNotBlank() == true && remote.platformInit.superAdminUid == uid)
+                        )
+                    val role = if (remote.adminOperator?.active == true) repo.parseAdminRole(remote.adminOperator.role) else AdminRole.NONE
+                    val perms = when {
+                        isOwner -> AdminPermissionMatrix.permissionsFor(AdminRole.SUPER_ADMIN)
+                        role == AdminRole.NONE -> emptySet()
+                        else -> {
+                            val raw = remote.adminOperator?.permissions.orEmpty()
+                            val parsed = raw.mapNotNull { n -> AdminPermission.entries.firstOrNull { it.name == n.trim() } }.toSet()
+                            (if (parsed.isNotEmpty()) parsed else AdminPermissionMatrix.permissionsFor(role)) - AdminPermissionMatrix.superAdminExclusivePermissions
+                        }
+                    }
+                    uid to (AdminPermission.VIEW_AUDIT_LOGS in perms)
+                }
+                .distinctUntilChanged()
+                .flatMapLatest { (uid, canAudit) ->
+                    if (uid.isBlank() || !canAudit || !container.isFirebaseAvailable) {
+                        flowOf(emptyList())
+                    } else {
+                        container.productionRepository.observeCloudAuditLogs()
+                            .catch { e ->
+                                if (e is CancellationException) throw e
+                                if (e is FirebaseFirestoreException) {
+                                    handleFirestoreError(e, OperationType.LIST, "admin_audit_logs")
+                                    emit(emptyList())
+                                } else throw e
+                            }
+                    }
+                }
+                .collect { logs -> _cloudAuditLogs.value = logs }
         }
     }
 
@@ -1029,14 +1177,93 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     // --- Wallet & Gameplay ---
     fun simulatePackagePurchase(pkg: PointPackage) {
+        if ((container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) || !BuildConfig.DEBUG) {
+            requestSimulatedTestTopUp(
+                amount = pkg.points + pkg.bonusPoints,
+                note = "TEST package request: ${pkg.titleEn}"
+            )
+            return
+        }
         val uid = uiState.value.currentUser?.id ?: return
         viewModelScope.launch {
             container.walletRepository.simulateTestPackagePurchase(uid, pkg)
                 .onSuccess { tx ->
                     _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
-                        "محاكاة شراء اختبارية: +${tx.amount} ل.س" else "Simulated purchase: +${tx.amount} SYP"
+                        "شحن تجريبي (TEST): +${tx.amount} ل.س (تجريبي)" else "Simulated TEST credit: +${tx.amount} SYP (TEST)"
                 }
                 .onFailure { _statusBanner.value = it.message }
+        }
+    }
+
+    fun requestSimulatedTestTopUp(amount: Int, note: String) {
+        val uid = uiState.value.currentUser?.id ?: return
+        val isAr = uiState.value.language == AppLanguage.AR
+        if (amount <= 0) {
+            _statusBanner.value = if (isAr) "أدخل مبلغاً صحيحاً موجباً" else "Enter a valid positive amount"
+            return
+        }
+        viewModelScope.launch {
+            if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
+                container.productionRepository.submitCloudTestTopUpRequest(amount, note)
+                    .onSuccess {
+                        _statusBanner.value = if (isAr)
+                            "تم إرسال طلب الشحن التجريبي ($amount ل.س تجريبي) بانتظار موافقة المشرف المالي"
+                        else
+                            "Submitted TEST top-up request ($amount SYP TEST) pending Finance Admin approval"
+                    }
+                    .onFailure { _statusBanner.value = it.localizedMessage }
+            } else {
+                container.walletRepository.submitShamCashVerification(amount, "[TEST_TOPUP] ${note.ifBlank { "Simulated TEST top-up" }}")
+                    .onSuccess { tx ->
+                        _statusBanner.value = if (isAr)
+                            "تم تسجيل طلب الشحن التجريبي (${tx.txRef}) للمراجعة"
+                        else
+                            "Logged TEST top-up request (${tx.txRef}) for Admin review"
+                    }
+                    .onFailure { _statusBanner.value = it.message }
+            }
+        }
+    }
+
+    fun executeInternalTestTransfer(recipientInput: String, amount: Int, note: String) {
+        val uid = uiState.value.currentUser?.id ?: return
+        val isAr = uiState.value.language == AppLanguage.AR
+        val clean = recipientInput.trim()
+        val handle = clean.removePrefix("@")
+        val target = uiState.value.allPlayers.firstOrNull { p ->
+            !p.isBot && p.id != OFFICIAL_SUPPORT_USER_ID && p.id != uid && (
+                p.id == clean ||
+                    p.username.equals(handle, ignoreCase = true) ||
+                    p.email.equals(clean, ignoreCase = true)
+                )
+        }
+        if (target == null) {
+            _statusBanner.value = if (isAr)
+                "لم يتم العثور على حساب مستلم مؤهل بهذا المعرّف أو الاسم"
+            else
+                "No eligible player account found matching that ID or username"
+            return
+        }
+        viewModelScope.launch {
+            if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
+                container.productionRepository.internalCloudTestTransfer(target.id, amount, note)
+                    .onSuccess {
+                        _statusBanner.value = if (isAr)
+                            "تم تحويل $amount ل.س (تجريبي) إلى @${target.username}"
+                        else
+                            "Transferred $amount SYP (TEST) to @${target.username}"
+                    }
+                    .onFailure { _statusBanner.value = it.localizedMessage }
+            } else {
+                container.walletRepository.internalTestTransfer(uid, target.id, amount, note)
+                    .onSuccess {
+                        _statusBanner.value = if (isAr)
+                            "تم تحويل $amount ل.س (تجريبي) إلى @${target.username}"
+                        else
+                            "Transferred $amount SYP (TEST) to @${target.username}"
+                    }
+                    .onFailure { _statusBanner.value = it.message }
+            }
         }
     }
 
@@ -1045,6 +1272,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.walletRepository.attemptWithdrawToCash(uid, 100)
                 .onFailure { _statusBanner.value = it.message }
+            if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
+                container.productionRepository.attemptRealWithdrawalBlocked(100)
+                    .onFailure { err -> _statusBanner.value = err.localizedMessage ?: _statusBanner.value }
+            }
         }
     }
 

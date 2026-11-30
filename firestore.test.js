@@ -562,8 +562,8 @@ test('Admin wallet credit (2500 SYP), owner fee reserve/refund, and cross-user i
     })
   );
 
-  // Owner reserves 100 SYP entry fee -> available 2400, reserved 100, current 2500
-  await assertSucceeds(
+  // Zero-trust rule: Player CANNOT directly mutate own wallet balance or switch walletMode to REAL
+  await assertFails(
     p1Db.collection('wallets').doc('player_1').update({
       currentPoints: 2500,
       availablePoints: 2400,
@@ -571,14 +571,43 @@ test('Admin wallet credit (2500 SYP), owner fee reserve/refund, and cross-user i
       updatedAt: tsPast(2000),
     })
   );
-
-  // Invalid wallet math (available + reserved != current) is rejected
   await assertFails(
-    p1Db.collection('wallets').doc('player_1').update({
+    adminDb.collection('wallets').doc('player_1').update({
+      currentPoints: 2500,
+      availablePoints: 2500,
+      reservedPoints: 0,
+      walletMode: 'REAL',
+      isRealMoney: true,
+      updatedAt: tsPast(2000),
+    })
+  );
+
+  // Invalid wallet math (available + reserved != current) is rejected even for admins
+  await assertFails(
+    adminDb.collection('wallets').doc('player_1').update({
       currentPoints: 2500,
       availablePoints: 2500,
       reservedPoints: 100,
       updatedAt: tsPast(1500),
+    })
+  );
+
+  // Player CANNOT directly forge MATCH_ENTRY_RESERVE or MATCH_REWARD_PAYOUT transaction docs
+  await assertFails(
+    p1Db.collection('wallets').doc('player_1').collection('transactions').doc('forged_payout').set({
+      userId: 'player_1',
+      txRef: 'TX-FORGE',
+      typeName: 'MATCH_REWARD_PAYOUT',
+      amount: 1000,
+      balanceBefore: 2500,
+      balanceAfter: 3500,
+      feeAmount: 0,
+      pointCategory: 'COMPETITION',
+      description: 'Forged match reward',
+      status: 'COMPLETED',
+      walletMode: 'TEST',
+      isRealMoney: false,
+      createdAt: tsPast(1200),
     })
   );
 
@@ -674,11 +703,13 @@ test('Direct chat rich messages, read receipts, reactions, and WebRTC call_sessi
   await assertFails(p3Db.collection('call_sessions').doc('call_1_2').collection('candidates').doc('cand_1').get());
 });
 
-test('Granular admin permissions, client tx spoofing prevention, XP/Elo jump limits, and idempotencyKeys lock', async () => {
+test('Granular admin permissions, SUPPORT role, test_topup_requests, admin_audit_logs, notifications, and collectionGroup ledger', async () => {
   const ownerDb = dbFor('owner_uid', { email: 'liwahaldopal092@gmail.com', email_verified: true });
   const chatModDb = dbFor('chat_mod', { email: 'mod@1v1club.prod', email_verified: true });
   const financeOpDb = dbFor('fin_op', { email: 'finance@1v1club.prod', email_verified: true });
+  const supportDb = dbFor('support_op', { email: 'support@1v1club.prod', email_verified: true });
   const p1Db = dbFor('player_1', { email: 'p1@example.com', email_verified: true });
+  const p2Db = dbFor('player_2', { email: 'p2@example.com', email_verified: true });
   const created = tsPast(5000);
 
   await assertSucceeds(
@@ -704,7 +735,21 @@ test('Granular admin permissions, client tx spoofing prevention, XP/Elo jump lim
       role: 'ADMIN',
       isPrimarySuperAdmin: false,
       active: true,
-      permissions: ['MANAGE_WALLET_ECONOMY'],
+      permissions: ['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS'],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    ownerDb.collection('admins').doc('support_op').set({
+      userId: 'support_op',
+      email: 'support@1v1club.prod',
+      username: 'support_agent',
+      displayName: 'Support Agent',
+      role: 'SUPPORT',
+      isPrimarySuperAdmin: false,
+      active: true,
+      permissions: ['VIEW_OVERVIEW', 'MANAGE_CHAT', 'VIEW_REPORTS'],
       createdAt: created,
       updatedAt: created,
     })
@@ -740,13 +785,16 @@ test('Granular admin permissions, client tx spoofing prevention, XP/Elo jump lim
       purchasedPoints: 0,
       promoPoints: 0,
       competitionPoints: 0,
+      walletMode: 'TEST',
+      isRealMoney: false,
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Chat moderator CANNOT read/write wallets or private profiles, Finance operator CAN update wallet
+  // Chat moderator and Support agent CANNOT read/write wallets or private profiles; Finance operator CAN update wallet
   await assertFails(chatModDb.collection('wallets').doc('player_1').get());
+  await assertFails(supportDb.collection('wallets').doc('player_1').get());
   await assertFails(chatModDb.collection('users_private').doc('player_1').get());
   await assertSucceeds(
     financeOpDb.collection('wallets').doc('player_1').update({
@@ -755,9 +803,108 @@ test('Granular admin permissions, client tx spoofing prevention, XP/Elo jump lim
       reservedPoints: 0,
       totalEarned: 1000,
       promoPoints: 1000,
+      walletMode: 'TEST',
+      isRealMoney: false,
       updatedAt: tsPast(3000),
     })
   );
+  await assertSucceeds(
+    financeOpDb.collection('wallets').doc('player_1').collection('transactions').doc('tx_fin_1').set({
+      userId: 'player_1',
+      txRef: 'TX-FIN-1',
+      typeName: 'ADMIN_ADJUSTMENT',
+      amount: 1000,
+      balanceBefore: 0,
+      balanceAfter: 1000,
+      feeAmount: 0,
+      pointCategory: 'PROMO',
+      description: '[TEST] Finance credit',
+      status: 'COMPLETED',
+      walletMode: 'TEST',
+      isRealMoney: false,
+      createdAt: tsPast(2500),
+    })
+  );
+
+  // Finance admin can query collectionGroup('transactions'); outsiders/support cannot
+  await assertSucceeds(financeOpDb.collectionGroup('transactions').limit(50).get());
+  await assertFails(p2Db.collectionGroup('transactions').limit(50).get());
+  await assertFails(supportDb.collectionGroup('transactions').limit(50).get());
+
+  // Simulated TEST top-up request: player creates PENDING_REVIEW, cannot create APPROVED or approve own request; fin_op updates to APPROVED
+  await assertFails(
+    p1Db.collection('test_topup_requests').doc('topup_bad').set({
+      userId: 'player_1',
+      username: 'player_one',
+      amount: 5000,
+      note: 'Self-approved attempt',
+      status: 'APPROVED',
+      walletMode: 'TEST',
+      isRealMoney: false,
+      createdAt: tsPast(2000),
+      updatedAt: tsPast(2000),
+    })
+  );
+  await assertSucceeds(
+    p1Db.collection('test_topup_requests').doc('topup_ok').set({
+      userId: 'player_1',
+      username: 'player_one',
+      amount: 5000,
+      note: 'Live test top-up request',
+      status: 'PENDING_REVIEW',
+      walletMode: 'TEST',
+      isRealMoney: false,
+      reviewedBy: null,
+      reviewNote: null,
+      createdAt: tsPast(2000),
+      updatedAt: tsPast(2000),
+      reviewedAt: null,
+    })
+  );
+  await assertFails(p1Db.collection('test_topup_requests').doc('topup_ok').update({ status: 'APPROVED', updatedAt: tsPast(1500) }));
+  await assertFails(p2Db.collection('test_topup_requests').doc('topup_ok').get());
+  await assertSucceeds(
+    financeOpDb.collection('test_topup_requests').doc('topup_ok').update({
+      status: 'APPROVED',
+      reviewedBy: 'fin_op',
+      reviewNote: 'Verified for QA',
+      reviewedAt: tsPast(1400),
+      updatedAt: tsPast(1400),
+    })
+  );
+
+  // Admin Audit Logs: owner writes immutable log, non-audit role/players blocked from reading/deleting
+  await assertSucceeds(
+    ownerDb.collection('admin_audit_logs').doc('aud_1').set({
+      actorUserId: 'owner_uid',
+      actorRole: 'SUPER_ADMIN',
+      action: 'ASSIGN_ROLE_SUPPORT',
+      targetType: 'USER',
+      targetId: 'support_op',
+      details: 'Assigned support_op to SUPPORT role',
+      createdAt: tsPast(1500),
+    })
+  );
+  await assertSucceeds(ownerDb.collection('admin_audit_logs').limit(20).get());
+  await assertFails(p1Db.collection('admin_audit_logs').limit(20).get());
+  await assertFails(ownerDb.collection('admin_audit_logs').doc('aud_1').delete());
+
+  // Persistent Notifications: owner/admin creates, target player reads & marks read, outsider blocked
+  await assertSucceeds(
+    financeOpDb.collection('notifications').doc('ntf_1').set({
+      targetUserId: 'player_1',
+      category: 'WALLET_UPDATE',
+      titleAr: 'تمت إضافة رصيد تجريبي',
+      titleEn: 'TEST Credit Added',
+      bodyAr: '+1000 ل.س (تجريبي)',
+      bodyEn: '+1000 SYP (TEST)',
+      referenceId: 'tx_fin_1',
+      isRead: false,
+      createdAt: tsPast(1300),
+    })
+  );
+  await assertFails(p2Db.collection('notifications').doc('ntf_1').get());
+  await assertSucceeds(p1Db.collection('notifications').doc('ntf_1').update({ isRead: true }));
 
   // Player CANNOT forge ADMIN_ADJUSTMENT or VERIFIED_PACKAGE_PURCHASE ledger docs
   await assertFails(
@@ -772,38 +919,6 @@ test('Granular admin permissions, client tx spoofing prevention, XP/Elo jump lim
       pointCategory: 'PROMO',
       description: 'Forged admin adjustment',
       status: 'COMPLETED',
-      createdAt: tsPast(2000),
-    })
-  );
-
-  // Player CAN submit PENDING_REVIEW Sham Cash evidence, CANNOT submit COMPLETED Sham Cash request
-  await assertFails(
-    p1Db.collection('wallets').doc('player_1').collection('transactions').doc('sham_bad').set({
-      userId: 'player_1',
-      txRef: 'SHAM-BAD',
-      typeName: 'SHAM_CASH_REQUEST',
-      amount: 1000,
-      balanceBefore: 1000,
-      balanceAfter: 1000,
-      feeAmount: 0,
-      pointCategory: 'PURCHASED',
-      description: 'Sham Cash claim',
-      status: 'COMPLETED',
-      createdAt: tsPast(2000),
-    })
-  );
-  await assertSucceeds(
-    p1Db.collection('wallets').doc('player_1').collection('transactions').doc('sham_ok').set({
-      userId: 'player_1',
-      txRef: 'SHAM-OK',
-      typeName: 'SHAM_CASH_REQUEST',
-      amount: 1000,
-      balanceBefore: 1000,
-      balanceAfter: 1000,
-      feeAmount: 0,
-      pointCategory: 'PURCHASED',
-      description: 'Sham Cash receipt #4412',
-      status: 'PENDING_REVIEW',
       createdAt: tsPast(2000),
     })
   );

@@ -615,6 +615,7 @@ class LocalMessagingRepository(
             NotificationCategory.GAME_CHALLENGE -> p.gameChallenges
             NotificationCategory.ROOM_INVITE -> p.roomInvitations
             NotificationCategory.OFFICIAL_ANNOUNCEMENT -> p.officialAnnouncements
+            NotificationCategory.WALLET_UPDATE, NotificationCategory.MATCH_SETTLEMENT -> true
         }
         if (!allowed) return
         db.messagingDao().insertNotification(

@@ -594,7 +594,7 @@ fun ClubUnifiedTopHeader(
                         ) {
                             Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = AmberGold, modifier = Modifier.size(15.dp))
                             Text(
-                                text = SypCurrencyFormatter.formatSyp(points, language),
+                                text = SypCurrencyFormatter.formatTestSyp(points, language),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -712,7 +712,7 @@ fun ClubSidebarDrawerContent(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(user?.username ?: "Player", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("${s.levelLabel} ${user?.level ?: 1} • ${SypCurrencyFormatter.formatSyp(points, language)}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
+                        Text("${s.levelLabel} ${user?.level ?: 1} • ${SypCurrencyFormatter.formatTestSyp(points, language)}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
                     }
                 }
             }

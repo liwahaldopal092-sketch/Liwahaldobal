@@ -43,6 +43,7 @@ enum class RankDivision(
 
 enum class AdminRole(val titleAr: String, val titleEn: String) {
     NONE("لاعب", "Player"),
+    SUPPORT("الدعم الفني", "Support"),
     MANAGER("مدير المحتوى والحملات", "Manager"),
     ADMIN("مشرف النظام", "Admin"),
     SUPER_ADMIN("المدير الأعلى", "Super Admin")
@@ -277,6 +278,9 @@ enum class TxType {
     UPGRADE_PURCHASE,
     ADMIN_ADJUSTMENT,
     SHAM_CASH_REQUEST,
+    TEST_TOPUP_REQUEST,
+    INTERNAL_TEST_TRANSFER_OUT,
+    INTERNAL_TEST_TRANSFER_IN,
     DEPOSIT,
     REFUND,
     PROMO_CREDIT
@@ -299,7 +303,9 @@ data class WalletTransaction(
     val pointCategory: PointCategory = PointCategory.COMPETITION,
     val balanceBefore: Int = 0,
     val feeAmount: Int = 0,
-    val metadata: String = ""
+    val metadata: String = "",
+    val walletMode: String = "TEST",
+    val isRealMoney: Boolean = false
 )
 
 data class WalletSnapshot(
@@ -313,7 +319,26 @@ data class WalletSnapshot(
     val userId: String = "",
     val purchasedPoints: Int = 0,
     val promoPoints: Int = 0,
-    val competitionPoints: Int = currentPoints
+    val competitionPoints: Int = currentPoints,
+    val walletMode: String = "TEST",
+    val isRealMoney: Boolean = false
+)
+
+enum class TopUpReviewStatus { PENDING_REVIEW, APPROVED, REJECTED }
+
+data class TestTopUpRequest(
+    val id: String,
+    val userId: String,
+    val username: String,
+    val amount: Int,
+    val note: String,
+    val status: TopUpReviewStatus,
+    val walletMode: String = "TEST",
+    val isRealMoney: Boolean = false,
+    val reviewedBy: String = "",
+    val reviewNote: String = "",
+    val createdAt: Long = 0L,
+    val reviewedAt: Long = 0L
 )
 
 data class PointPackage(

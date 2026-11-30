@@ -935,7 +935,9 @@ fun OneVOneClubRoot(
                                                 onSimulatePackagePurchase = { viewModel.simulatePackagePurchase(it) },
                                                 onSubmitShamCashEvidence = { amt, note -> viewModel.submitShamCashEvidence(amt, note) },
                                                 onBlockedWithdrawClick = { viewModel.attemptBlockedWithdraw() },
-                                                onBlockedTransferClick = { viewModel.attemptBlockedTransfer() }
+                                                onBlockedTransferClick = { viewModel.attemptBlockedTransfer() },
+                                                onRequestTestTopUp = { amt, note -> viewModel.requestSimulatedTestTopUp(amt, note) },
+                                                onInternalTestTransfer = { target, amt, note -> viewModel.executeInternalTestTransfer(target, amt, note) }
                                             )
                                         }
                                         composable(Routes.REWARDS) {
