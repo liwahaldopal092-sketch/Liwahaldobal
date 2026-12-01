@@ -368,14 +368,14 @@ class WebRtcAudioCallEngine(
     }
 
     private open class SimpleSdpObserver(private val tag: String) : SdpObserver {
-        override fun onCreateSuccess(p0: SessionDescription?) = Unit
+        override fun onCreateSuccess(sdp: SessionDescription?) = Unit
         override fun onSetSuccess() = Unit
-        override fun onCreateFailure(p0: String?) {
-            Log.w(TAG, "$tag create failure: $p0")
+        override fun onCreateFailure(err: String?) {
+            Log.w(TAG, "$tag create failure: $err")
         }
 
-        override fun onSetFailure(p0: String?) {
-            Log.w(TAG, "$tag set failure: $p0")
+        override fun onSetFailure(err: String?) {
+            Log.w(TAG, "$tag set failure: $err")
         }
     }
 

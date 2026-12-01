@@ -201,7 +201,14 @@ class ProductionStabilizationTest {
         assertFalse(CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable = false, cloudAuthUid = null))
         assertFalse(CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable = true, cloudAuthUid = ""))
         assertTrue(CallSignalingConfig.isFirestoreSignalingReady(isFirebaseAvailable = true, cloudAuthUid = "firebase_uid_123"))
-        assertFalse(CallSignalingConfig.hasTurnRelay())
+        val expectedBuildConfigTurn =
+            CallSignalingConfig.configuredTurnUrls(BuildConfig.TURN_SERVER_URL).any {
+                it.startsWith("turn:", ignoreCase = true) || it.startsWith("turns:", ignoreCase = true)
+            } &&
+                CallSignalingConfig.configuredTurnUsername(BuildConfig.TURN_USERNAME).isNotBlank() &&
+                CallSignalingConfig.configuredTurnPassword(BuildConfig.TURN_PASSWORD).isNotBlank()
+        assertEquals(expectedBuildConfigTurn, CallSignalingConfig.hasTurnRelay())
+        assertFalse(CallSignalingConfig.hasTurnRelay("UNCONFIGURED", "UNCONFIGURED", "UNCONFIGURED"))
     }
 
     @Test

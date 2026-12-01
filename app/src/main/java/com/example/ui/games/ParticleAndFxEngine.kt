@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.core.graphics.toColorInt
 import com.example.domain.model.GraphicsQuality
 import com.example.ui.theme.*
 import kotlin.math.PI
@@ -202,7 +203,7 @@ class FxWorldState {
 }
 
 fun parseHexColor(hex: String, fallback: Color = ElectricBlue): Color = try {
-    Color(android.graphics.Color.parseColor(hex.ifBlank { return fallback }))
+    Color(hex.ifBlank { return fallback }.toColorInt())
 } catch (_: Throwable) {
     fallback
 }
