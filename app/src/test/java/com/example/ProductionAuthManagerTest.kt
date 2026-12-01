@@ -162,4 +162,14 @@ class ProductionAuthManagerTest {
         assertEquals(AuthFailureKind.DEVELOPER_CONFIG_ERROR, devConfigInNoCred.kind)
         assertEquals("28444", devConfigInNoCred.errorCode)
     }
+
+    @Test
+    fun `shouldFallbackToGoogleIdOption triggers on NoCredential and GMS 16 but never on user cancel or developer error`() {
+        assertTrue(ProductionAuthManager.shouldFallbackToGoogleIdOption(NoCredentialException("No credentials available")))
+        assertTrue(ProductionAuthManager.shouldFallbackToGoogleIdOption(GetCredentialCancellationException("Account reauth required")))
+        assertTrue(ProductionAuthManager.shouldFallbackToGoogleIdOption(GetCredentialCancellationException("16: Cannot find a matching credential.")))
+
+        assertFalse(ProductionAuthManager.shouldFallbackToGoogleIdOption(GetCredentialCancellationException("activity is cancelled by the user.")))
+        assertFalse(ProductionAuthManager.shouldFallbackToGoogleIdOption(GetCredentialCancellationException("[28444] Developer console is not set up correctly.")))
+    }
 }

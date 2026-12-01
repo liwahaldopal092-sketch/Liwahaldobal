@@ -83,9 +83,9 @@ fun ProductionAuthGateScreen(
             ) {
                 StatusBadge(
                     text = if (BuildConfig.DEBUG) {
-                        if (isAr) "نسخة التطوير DEBUG" else "DEBUG BUILD"
+                        if (isAr) "نسخة التطوير DEBUG • v${BuildConfig.VERSION_NAME}" else "DEBUG BUILD • v${BuildConfig.VERSION_NAME}"
                     } else {
-                        if (isAr) "الإصدار الرسمي 1V1" else "PRODUCTION LAUNCH"
+                        if (isAr) "الإصدار الرسمي 1V1 • v${BuildConfig.VERSION_NAME}" else "PRODUCTION LAUNCH • v${BuildConfig.VERSION_NAME}"
                     },
                     color = if (BuildConfig.DEBUG) colors.gold else colors.win
                 )

@@ -3,6 +3,7 @@ package com.example.data.remote
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -279,6 +280,24 @@ object ProductionAuthManager {
         }
     }
 
+    internal fun shouldFallbackToGoogleIdOption(throwable: Throwable): Boolean {
+        if (throwable is NoCredentialException) return true
+        val failure = classifyException(throwable)
+        return failure.kind == AuthFailureKind.NO_CREDENTIAL ||
+            (failure.kind == AuthFailureKind.CREDENTIAL_CANCELLED_BY_PROVIDER && failure.errorCode == "16")
+    }
+
+    internal fun inspectPlayServicesState(context: Context): String {
+        return try {
+            val info = context.packageManager.getApplicationInfo("com.google.android.gms", 0)
+            if (info.enabled) "gms=enabled" else "gms=disabled"
+        } catch (_: PackageManager.NameNotFoundException) {
+            "gms=missing"
+        } catch (_: Throwable) {
+            "gms=unknown"
+        }
+    }
+
     private fun isDeveloperConfigSignal(lower: String): Boolean {
         return lower.contains("28444") ||
             lower.contains("developer console") ||
@@ -489,7 +508,7 @@ object ProductionAuthManager {
             onUnauthenticated()
             return
         }
-        val credentialManager = CredentialManager.create(activity)
+        val credentialManager = CredentialManager.create(activity.applicationContext)
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
             .setServerClientId(clientId)
@@ -571,7 +590,7 @@ object ProductionAuthManager {
             return
         }
 
-        val credentialManager = CredentialManager.create(activity)
+        val credentialManager = CredentialManager.create(activity.applicationContext)
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
@@ -590,11 +609,11 @@ object ProductionAuthManager {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (primaryError: Throwable) {
-                    val primaryFailure = classifyException(primaryError)
-                    if (primaryError is NoCredentialException || primaryFailure.kind == AuthFailureKind.NO_CREDENTIAL) {
+                    if (shouldFallbackToGoogleIdOption(primaryError)) {
+                        val primaryFailure = classifyException(primaryError)
                         Log.w(
                             TAG,
-                            "Stage=SIWG_FALLBACK_TO_GOOGLE_ID reason=${primaryFailure.kind} summary=${primaryFailure.diagnosticSummary}"
+                            "Stage=SIWG_FALLBACK_TO_GOOGLE_ID reason=${primaryFailure.kind} code=${primaryFailure.errorCode} summary=${primaryFailure.diagnosticSummary}"
                         )
                         val fallbackOption = GetGoogleIdOption.Builder()
                             .setFilterByAuthorizedAccounts(false)
@@ -664,7 +683,17 @@ object ProductionAuthManager {
                 Log.i(TAG, "Stage=COROUTINE_CANCELLED")
                 throw e
             } catch (e: Throwable) {
-                val failure = classifyException(e)
+                val baseFailure = classifyException(e)
+                val failure = if (baseFailure.kind == AuthFailureKind.NO_CREDENTIAL) {
+                    val gmsState = inspectPlayServicesState(context)
+                    val combinedSummary = listOfNotNull(
+                        baseFailure.diagnosticSummary?.takeIf { it.isNotBlank() && it != "no_credential" },
+                        gmsState.takeIf { it != "gms=enabled" }
+                    ).joinToString("; ").ifBlank { baseFailure.diagnosticSummary }
+                    baseFailure.copy(diagnosticSummary = combinedSummary)
+                } else {
+                    baseFailure
+                }
                 Log.w(
                     TAG,
                     "Stage=AUTH_FAILED kind=${failure.kind} exClass=${e::class.java.simpleName} type=${failure.providerType} code=${failure.errorCode} summary=${failure.diagnosticSummary} package=${context.packageName}",
