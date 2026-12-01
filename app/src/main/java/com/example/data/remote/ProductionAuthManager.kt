@@ -3,7 +3,6 @@ package com.example.data.remote
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.MutableContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -36,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -129,11 +129,36 @@ object ProductionAuthManager {
                 providerType = throwable.type,
                 diagnosticSummary = sanitizeDiagnosticText(throwable.errorMessage ?: throwable.message).ifBlank { "interrupted" }
             )
-            is NoCredentialException -> AuthFailure(
-                kind = AuthFailureKind.NO_CREDENTIAL,
-                providerType = throwable.type,
-                diagnosticSummary = sanitizeDiagnosticText(throwable.errorMessage ?: throwable.message).ifBlank { "no_credential" }
-            )
+            is NoCredentialException -> {
+                val raw = sanitizeDiagnosticText(throwable.errorMessage ?: throwable.message)
+                val lower = raw.lowercase()
+                when {
+                    isDeveloperConfigSignal(lower) -> AuthFailure(
+                        kind = AuthFailureKind.DEVELOPER_CONFIG_ERROR,
+                        errorCode = extractNumericCode(lower),
+                        providerType = throwable.type,
+                        diagnosticSummary = raw
+                    )
+                    isRateLimitSignal(lower) -> AuthFailure(
+                        kind = AuthFailureKind.RATE_LIMITED_OR_BLOCKED,
+                        errorCode = extractNumericCode(lower),
+                        providerType = throwable.type,
+                        diagnosticSummary = raw
+                    )
+                    isNetworkSignal(lower) -> AuthFailure(
+                        kind = AuthFailureKind.NETWORK_ERROR,
+                        errorCode = extractNumericCode(lower),
+                        providerType = throwable.type,
+                        diagnosticSummary = raw
+                    )
+                    else -> AuthFailure(
+                        kind = AuthFailureKind.NO_CREDENTIAL,
+                        errorCode = extractNumericCode(lower),
+                        providerType = throwable.type,
+                        diagnosticSummary = raw.ifBlank { "no_credential" }
+                    )
+                }
+            }
             is GetCredentialProviderConfigurationException,
             is GetCredentialUnsupportedException -> AuthFailure(
                 kind = AuthFailureKind.PROVIDER_UNAVAILABLE,
@@ -335,10 +360,16 @@ object ProductionAuthManager {
                 "Google Sign-In configuration is missing or invalid (default_web_client_id)."
             }
 
-            AuthFailureKind.NO_CREDENTIAL -> if (isAr) {
-                "لا يوجد حساب Google جاهز للمصادقة على هذا الجهاز، أو يحتاج الحساب إلى إعادة تسجيل الدخول في خدمات Google Play."
-            } else {
-                "No eligible Google account is available on this device, or the account requires reauthentication in Google Play Services."
+            AuthFailureKind.NO_CREDENTIAL -> {
+                val detail = failure.diagnosticSummary
+                    ?.takeIf { it.isNotBlank() && it != "no_credential" }
+                    ?.let { " ($it)" }
+                    .orEmpty()
+                if (isAr) {
+                    "لا يوجد حساب Google جاهز للمصادقة على هذا الجهاز، أو يحتاج الحساب إلى إعادة تسجيل الدخول في خدمات Google Play$codeSuffix$detail."
+                } else {
+                    "No eligible Google account is available on this device, or the account requires reauthentication in Google Play Services$codeSuffix$detail."
+                }
             }
 
             AuthFailureKind.INTERRUPTED -> if (isAr) {
@@ -458,8 +489,7 @@ object ProductionAuthManager {
             onUnauthenticated()
             return
         }
-        val activityContext = MutableContextWrapper(activity)
-        val credentialManager = CredentialManager.create(activityContext)
+        val credentialManager = CredentialManager.create(activity)
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
             .setServerClientId(clientId)
@@ -473,7 +503,7 @@ object ProductionAuthManager {
         val job = scope.launch {
             Log.i(TAG, "Stage=AUTO_SIGNIN_START package=${context.packageName} webClientSuffix=${clientId.takeLast(12)}")
             try {
-                val cred = credentialManager.getCredential(activityContext, request).credential
+                val cred = credentialManager.getCredential(activity, request).credential
                 Log.i(TAG, "Stage=AUTO_SIGNIN_CREDENTIAL_RECEIVED credClass=${cred::class.java.simpleName} credType=${cred.type}")
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
@@ -517,7 +547,7 @@ object ProductionAuthManager {
             Log.w(TAG, "Stage=MANUAL_SIGNIN_IGNORED reason=already_in_progress")
             return
         }
-        activeAutoSignInJob?.cancel()
+        val pendingAutoSignInJob = activeAutoSignInJob
         activeAutoSignInJob = null
 
         val rawClientId = try {
@@ -541,8 +571,7 @@ object ProductionAuthManager {
             return
         }
 
-        val activityContext = MutableContextWrapper(activity)
-        val credentialManager = CredentialManager.create(activityContext)
+        val credentialManager = CredentialManager.create(activity)
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
@@ -550,12 +579,36 @@ object ProductionAuthManager {
 
         lateinit var launchedJob: Job
         launchedJob = scope.launch {
+            pendingAutoSignInJob?.cancelAndJoin()
             Log.i(
                 TAG,
                 "Stage=ACCOUNT_SELECTOR_LAUNCH package=${context.packageName} webClientSuffix=${clientId.takeLast(12)}"
             )
             try {
-                val response = credentialManager.getCredential(activityContext, request)
+                val response = try {
+                    credentialManager.getCredential(activity, request)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (primaryError: Throwable) {
+                    val primaryFailure = classifyException(primaryError)
+                    if (primaryError is NoCredentialException || primaryFailure.kind == AuthFailureKind.NO_CREDENTIAL) {
+                        Log.w(
+                            TAG,
+                            "Stage=SIWG_FALLBACK_TO_GOOGLE_ID reason=${primaryFailure.kind} summary=${primaryFailure.diagnosticSummary}"
+                        )
+                        val fallbackOption = GetGoogleIdOption.Builder()
+                            .setFilterByAuthorizedAccounts(false)
+                            .setServerClientId(clientId)
+                            .setAutoSelectEnabled(false)
+                            .build()
+                        val fallbackRequest = GetCredentialRequest.Builder()
+                            .addCredentialOption(fallbackOption)
+                            .build()
+                        credentialManager.getCredential(activity, fallbackRequest)
+                    } else {
+                        throw primaryError
+                    }
+                }
                 val cred = response.credential
                 Log.i(
                     TAG,

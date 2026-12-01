@@ -146,4 +146,20 @@ class ProductionAuthManagerTest {
         assertTrue(clean.contains("[redacted-email]"))
         assertTrue(clean.contains("[redacted-token]"))
     }
+
+    @Test
+    fun `NoCredentialException preserves diagnostic detail and detects embedded developer config signal`() {
+        val plain = ProductionAuthManager.classifyException(NoCredentialException("16: Account reauth required"))
+        assertEquals(AuthFailureKind.NO_CREDENTIAL, plain.kind)
+        assertEquals("16", plain.errorCode)
+        val arMsg = ProductionAuthManager.formatFailureMessage(plain, AppLanguage.AR)
+        assertTrue(arMsg.contains("[16]"))
+        assertTrue(arMsg.contains("Account reauth required"))
+
+        val devConfigInNoCred = ProductionAuthManager.classifyException(
+            NoCredentialException("[28444] Developer console is not set up correctly")
+        )
+        assertEquals(AuthFailureKind.DEVELOPER_CONFIG_ERROR, devConfigInNoCred.kind)
+        assertEquals("28444", devConfigInNoCred.errorCode)
+    }
 }

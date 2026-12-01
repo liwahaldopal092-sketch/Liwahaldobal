@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.remote.JoinQueueOutcome
 import com.example.data.remote.MatchSessionDoc
@@ -81,8 +82,12 @@ fun ProductionAuthGateScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatusBadge(
-                    text = if (isAr) "الإصدار الرسمي 1V1" else "PRODUCTION LAUNCH",
-                    color = colors.win
+                    text = if (BuildConfig.DEBUG) {
+                        if (isAr) "نسخة التطوير DEBUG" else "DEBUG BUILD"
+                    } else {
+                        if (isAr) "الإصدار الرسمي 1V1" else "PRODUCTION LAUNCH"
+                    },
+                    color = if (BuildConfig.DEBUG) colors.gold else colors.win
                 )
                 OutlinedButton(
                     onClick = onToggleLanguage,
