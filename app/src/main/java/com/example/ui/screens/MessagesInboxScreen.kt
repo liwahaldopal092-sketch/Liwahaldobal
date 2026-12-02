@@ -80,13 +80,14 @@ fun MessagesInboxScreen(
             )
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("messages_inbox_screen"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    ChatCalmBackground {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("messages_inbox_screen"),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         // Header + Quick Social Actions
         item {
             Row(
@@ -235,6 +236,7 @@ fun MessagesInboxScreen(
                     onDeleteForMe = { chatActions.deleteConversationForMe(conv.id) }
                 )
             }
+        }
         }
     }
 

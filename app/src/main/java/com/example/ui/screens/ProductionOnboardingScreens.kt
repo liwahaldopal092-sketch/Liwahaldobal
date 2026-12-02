@@ -64,7 +64,7 @@ fun ProductionAuthGateScreen(
     var busy by remember { mutableStateOf(false) }
     var statusMessage by remember(cloudError) { mutableStateOf(cloudError) }
 
-    EsportsScreenBackground {
+    LoginArenaBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1100,5 +1100,49 @@ fun RealMatchmakingScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LoginArenaBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = OneVOneTheme.colors
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_login_arena_bg),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    if (colors.isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                ObsidianGraphite.copy(alpha = 0.22f),
+                                ObsidianGraphite.copy(alpha = 0.46f),
+                                ObsidianGraphite.copy(alpha = 0.58f),
+                                ObsidianGraphite.copy(alpha = 0.64f)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                colors.canvasBg.copy(alpha = 0.78f),
+                                colors.canvasBg.copy(alpha = 0.86f)
+                            )
+                        )
+                    }
+                )
+        )
+        content()
     }
 }

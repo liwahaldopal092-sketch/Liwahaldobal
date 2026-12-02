@@ -11,6 +11,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -30,9 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.domain.model.*
 import com.example.i18n.AppLanguage
 import com.example.ui.ChatViewModelActions
@@ -212,7 +216,7 @@ fun ChatThreadScreen(
         if (granted) startVoiceCapture()
     }
 
-    EsportsScreenBackground {
+    ChatCalmBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -817,5 +821,49 @@ private fun ChatMessageBubble(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ChatCalmBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = OneVOneTheme.colors
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_chat_calm_bg),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    if (colors.isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                ObsidianGraphite.copy(alpha = 0.28f),
+                                ObsidianGraphite.copy(alpha = 0.48f),
+                                ObsidianGraphite.copy(alpha = 0.44f),
+                                ObsidianGraphite.copy(alpha = 0.34f)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                colors.canvasBg.copy(alpha = 0.80f),
+                                colors.canvasBg.copy(alpha = 0.86f)
+                            )
+                        )
+                    }
+                )
+        )
+        content()
     }
 }
