@@ -197,6 +197,57 @@ jobs:
             --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
+      - name: Print failed unit test details
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
+
+          if not files:
+              print("No unit test XML reports were generated.")
+              raise SystemExit(0)
+
+          failed = 0
+
+          for path in files:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception as exc:
+                  print(f"Could not read {path}: {exc}")
+                  continue
+
+              for case in root.iter("testcase"):
+                  for problem in list(case.findall("failure")) + list(case.findall("error")):
+                      failed += 1
+                      print("\n" + "=" * 80)
+                      print(f"FAILED TEST: {case.get('classname', '')}.{case.get('name', '')}")
+                      print(f"TYPE: {problem.get('type', 'Unknown')}")
+                      print(f"MESSAGE: {problem.get('message', 'No message')}")
+                      print("DETAILS:")
+                      print((problem.text or "No stack trace provided").strip())
+                      print("=" * 80)
+
+          if failed == 0:
+              print("No failed tests were found in the XML reports.")
+          else:
+              print(f"\nTotal failed tests reported: {failed}")
+          PY
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: 1V1-CLUB-unit-test-reports-${{ github.run_number }}
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Verify persistent release signing secrets
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -339,13 +390,13 @@ jobs:
 
           {
             echo "## 1V1 CLUB Build Summary"
-            echo "- **Event:** `${{ github.event_name }}`"
-            echo "- **Build Mode:** `release_only`"
-            echo "- **Version:** `${{ steps.meta.outputs.version_name }}` (`versionCode=${{ steps.meta.outputs.version_code }}`)"
-            echo "- **Commit:** `${{ github.sha }}`"
-            echo "- **Job Status:** `${{ job.status }}`"
+            echo "- **Event:** ${{ github.event_name }}"
+            echo "- **Build Mode:** release_only"
+            echo "- **Version:** ${{ steps.meta.outputs.version_name }} (versionCode=${{ steps.meta.outputs.version_code }})"
+            echo "- **Commit:** ${{ github.sha }}"
+            echo "- **Job Status:** ${{ job.status }}"
 
             if [ -n "${{ steps.verify_release.outputs.apk_bytes }}" ]; then
-              echo "- **Release APK Size:** `${{ steps.verify_release.outputs.apk_bytes }}` bytes"
+              echo "- **Release APK Size:** ${{ steps.verify_release.outputs.apk_bytes }} bytes"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
