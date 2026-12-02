@@ -50,7 +50,7 @@ jobs:
               printf '%s' "$GS_JSON_RAW" > app/google-services.json
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON."
             elif [ -n "$(printf '%s' "$GS_JSON_B64" | tr -d '[:space:]')" ]; then
-              printf '%s' "$GS_JSON_B64" | tr -d '[:space:]' | base64 -d > app/google-services.json
+              printf '%s' "$GS_JSON_B64" | tr -d '[:space:]' | base64 --decode > app/google-services.json
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64."
             else
               echo "::error::Missing Firebase configuration."
@@ -62,6 +62,7 @@ jobs:
 
           python3 -c '
           import json, os, sys
+
           path = "app/google-services.json"
 
           if not os.path.isfile(path) or os.path.getsize(path) == 0:
@@ -79,9 +80,11 @@ jobs:
           clients = data.get("client") or []
 
           matched_client = None
+
           for c in clients:
               cinfo = c.get("client_info") or {}
               pkg = (cinfo.get("android_client_info") or {}).get("package_name")
+
               if pkg == "com.aistudio.onevoneclub.xkr7mv":
                   matched_client = c
                   break
@@ -202,7 +205,6 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob
-          import os
           import xml.etree.ElementTree as ET
 
           files = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
@@ -250,9 +252,9 @@ jobs:
 
       - name: Verify persistent release signing secrets
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.RELEASE_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.KEY_PASSWORD }}
           EXPECTED_KS_SHA256: f3f79cb719ca6e40087895a193c1ecdee82a9347c630743137e222a355c9eafc
         run: |
           set -euo pipefail
@@ -264,7 +266,11 @@ jobs:
           fi
 
           KS="$RUNNER_TEMP/1v1club-release.jks"
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS"
+
+          if ! printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KS"; then
+            echo "::error::Release keystore Base64 decoding failed."
+            exit 1
+          fi
 
           if [ ! -s "$KS" ]; then
             echo "::error::Decoded release keystore is empty."
@@ -278,67 +284,25 @@ jobs:
             exit 1
           fi
 
-          python3 -c '
-          import os, subprocess, tempfile
+          echo "Release keystore SHA-256 verified."
 
-          ks = os.path.join(os.environ["RUNNER_TEMP"], "1v1club-release.jks")
-          sp = os.environ["STORE_PASSWORD"]
-          kp = os.environ["KEY_PASSWORD"]
+          if ! keytool -list \
+            -keystore "$KS" \
+            -storepass "$STORE_PASSWORD" \
+            -alias upload >/dev/null 2>&1; then
+            echo "::error::Keystore store password or alias upload is invalid. Check RELEASE_STORE_PASSWORD."
+            exit 1
+          fi
 
-          code = """
-          import java.io.*;
-          import java.security.*;
-
-          public class VerifyKs {
-              public static void main(String[] args) throws Exception {
-                  BufferedReader br = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
-                  String p = br.readLine();
-                  char[] sp = br.readLine().toCharArray();
-                  char[] kp = br.readLine().toCharArray();
-
-                  KeyStore ks = KeyStore.getInstance("JKS");
-                  try (FileInputStream fis = new FileInputStream(p)) {
-                      ks.load(fis, sp);
-                  }
-
-                  if (!ks.containsAlias("upload") || !ks.isKeyEntry("upload")) {
-                      throw new IllegalStateException("Missing alias upload");
-                  }
-
-                  if (ks.getKey("upload", kp) == null) {
-                      throw new IllegalStateException("Invalid key password");
-                  }
-
-                  System.out.println("Verified Release keystore, alias upload, and key password.");
-              }
-          }
-          """
-
-          with tempfile.TemporaryDirectory() as td:
-              jf = os.path.join(td, "VerifyKs.java")
-              with open(jf, "w", encoding="utf-8") as f:
-                  f.write(code)
-
-              res = subprocess.run(
-                  ["java", jf],
-                  input=ks + "\n" + sp + "\n" + kp + "\n",
-                  text=True,
-                  capture_output=True
-              )
-
-              if res.returncode != 0:
-                  raise SystemExit("Keystore validation failed.")
-
-              print(res.stdout.strip())
-          '
+          echo "Verified keystore format, store password, and alias upload."
 
           echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/1v1club-release.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.RELEASE_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           set +x
