@@ -1,4 +1,5 @@
-name: Build 1V1 CLUB APK
+
+name: Build 1V1 CLUB Release APK
 
 on:
   push:
@@ -6,15 +7,6 @@ on:
       - main
       - development
   workflow_dispatch:
-    inputs:
-      build_mode:
-        description: 'Build mode (manual release requires explicit release_only selection)'
-        required: true
-        default: 'debug_only'
-        type: choice
-        options:
-          - debug_only
-          - release_only
 
 jobs:
   verify_and_build:
@@ -29,20 +21,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            MODE="${{ inputs.build_mode }}"
-          else
-            MODE="debug_only"
-          fi
-
-          if [ "$MODE" = "release_only" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RUN_DEBUG="false"
-            RUN_RELEASE="true"
-          else
-            MODE="debug_only"
-            RUN_DEBUG="true"
-            RUN_RELEASE="false"
-          fi
+          MODE="release_only"
+          RUN_DEBUG="false"
+          RUN_RELEASE="true"
 
           VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
           VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
@@ -55,7 +36,7 @@ jobs:
           echo "version_name=${VERSION_NAME:-unknown}" >> "$GITHUB_OUTPUT"
           echo "short_sha=${SHORT_SHA:-local}" >> "$GITHUB_OUTPUT"
 
-          echo "Build mode: $MODE (event=${{ github.event_name }}, version=${VERSION_NAME:-unknown} [${VERSION_CODE:-unknown}])"
+          echo "Build mode: $MODE (version=${VERSION_NAME:-unknown} [${VERSION_CODE:-unknown}])"
 
       - name: Verify or restore Firebase configuration file
         env:
@@ -73,30 +54,31 @@ jobs:
               printf '%s' "$GS_JSON_B64" | tr -d '[:space:]' | base64 -d > app/google-services.json
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64."
             else
-              echo "::error::Missing Firebase configuration: app/google-services.json was not found or is empty."
+              echo "::error::Missing Firebase configuration."
               exit 1
             fi
           else
-            echo "Using existing non-empty app/google-services.json from repository."
+            echo "Using existing Firebase configuration."
           fi
 
           python3 -c '
           import json, os, sys
           path = "app/google-services.json"
+
           if not os.path.isfile(path) or os.path.getsize(path) == 0:
-              print("::error::app/google-services.json is missing or empty.", file=sys.stderr)
-              sys.exit(1)
+              sys.exit("::error::Firebase configuration is missing or empty.")
+
           try:
               with open(path, "r", encoding="utf-8") as f:
                   data = json.load(f)
           except Exception as exc:
-              print(f"::error::app/google-services.json is not valid JSON ({exc.__class__.__name__}).", file=sys.stderr)
-              sys.exit(1)
+              sys.exit(f"::error::Invalid Firebase JSON: {exc.__class__.__name__}")
 
           pinfo = data.get("project_info") or {}
           project_id = pinfo.get("project_id")
           project_number = str(pinfo.get("project_number") or "")
           clients = data.get("client") or []
+
           matched_client = None
           for c in clients:
               cinfo = c.get("client_info") or {}
@@ -106,16 +88,15 @@ jobs:
                   break
 
           if project_id != "gen-lang-client-0599204369" or project_number != "483534031213" or matched_client is None:
-              print("::error::Invalid app/google-services.json: expected project_id=gen-lang-client-0599204369, project_number=483534031213, package_name=com.aistudio.onevoneclub.xkr7mv", file=sys.stderr)
-              sys.exit(1)
+              sys.exit("::error::Invalid Firebase project or package configuration.")
 
           app_id = (matched_client.get("client_info") or {}).get("mobilesdk_app_id")
           oauth_clients = matched_client.get("oauth_client") or []
-          if app_id != "1:483534031213:android:c97e6eb762fd0acf4fb264" or len(oauth_clients) == 0:
-              print("::error::Invalid app/google-services.json: missing expected mobilesdk_app_id or oauth_client entries.", file=sys.stderr)
-              sys.exit(1)
 
-          print(f"Verified app/google-services.json (project_id={project_id}, package=com.aistudio.onevoneclub.xkr7mv, oauth_clients={len(oauth_clients)}).")
+          if app_id != "1:483534031213:android:c97e6eb762fd0acf4fb264" or len(oauth_clients) == 0:
+              sys.exit("::error::Missing expected Firebase app ID or OAuth clients.")
+
+          print(f"Verified Firebase project={project_id}, package=com.aistudio.onevoneclub.xkr7mv, oauth_clients={len(oauth_clients)}.")
           '
 
       - name: Configure optional Metered TURN secrets
@@ -129,6 +110,7 @@ jobs:
 
           python3 -c '
           import os
+
           def clean(k):
               v = (os.environ.get(k) or "").strip()
               return "" if v.upper() == "UNCONFIGURED" else v
@@ -145,11 +127,11 @@ jobs:
                   f.write(f"TURN_SERVER_URL={esc(url)}\n")
                   f.write(f"TURN_USERNAME={esc(user)}\n")
                   f.write(f"TURN_PASSWORD={esc(pwd)}\n")
-              print("Metered TURN secrets detected; wrote BuildConfig .env properties (values hidden).")
+              print("Metered TURN secrets configured (values hidden).")
           elif url or user or pwd:
-              print("::warning::Partial TURN secrets found in GitHub Actions; all of TURN_SERVER_URL, TURN_USERNAME, TURN_PASSWORD must be set. Falling back to STUN-only.", flush=True)
+              print("::warning::Partial TURN secrets. Falling back to STUN-only.")
           else:
-              print("No TURN secrets configured in GitHub Actions; building with STUN fallback.")
+              print("No TURN secrets configured; using STUN fallback.")
           '
 
       - name: Set up JDK 21
@@ -192,33 +174,6 @@ jobs:
               "platform-tools" || true
           fi
 
-      - name: Restore or generate debug keystore
-        env:
-          DEBUG_STORE_PASSWORD: android
-          DEBUG_KEY_PASSWORD: android
-        run: |
-          set -euo pipefail
-
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          fi
-
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair \
-              -keystore debug.keystore \
-              -storetype JKS \
-              -storepass "$DEBUG_STORE_PASSWORD" \
-              -alias androiddebugkey \
-              -keypass "$DEBUG_KEY_PASSWORD" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -noprompt
-
-            echo "Generated standard Android debug keystore."
-          fi
-
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -243,51 +198,7 @@ jobs:
             --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
-      - name: Build Debug APK
-        if: steps.meta.outputs.run_debug == 'true'
-        run: |
-          set -euo pipefail
-
-          gradle :app:assembleDebug \
-            --no-daemon \
-            --max-workers=2 \
-            --stacktrace \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
-
-      - name: Verify Debug APK
-        if: steps.meta.outputs.run_debug == 'true'
-        id: verify_debug
-        run: |
-          set -euo pipefail
-
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$APK" ]; then
-            echo "::error::Debug APK was not generated."
-            exit 1
-          fi
-
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          if [ -z "$APKSIGNER" ]; then
-            echo "::error::apksigner was not found."
-            exit 1
-          fi
-
-          "$APKSIGNER" verify --print-certs "$APK"
-          APK_BYTES=$(stat -c '%s' "$APK")
-          echo "apk_bytes=$APK_BYTES" >> "$GITHUB_OUTPUT"
-          echo "Debug APK verified ($APK_BYTES bytes)."
-
-      - name: Upload 1V1 CLUB Debug APK
-        if: steps.meta.outputs.run_debug == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          name: 1V1-CLUB-debug-v${{ steps.meta.outputs.version_name }}-b${{ github.run_number }}-${{ steps.meta.outputs.short_sha }}
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 90
-          if-no-files-found: error
-
       - name: Verify persistent release signing secrets
-        if: steps.meta.outputs.run_release == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD }}
@@ -298,7 +209,7 @@ jobs:
           set +x
 
           if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Missing required Release signing GitHub Secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD)."
+            echo "::error::Missing required Release signing GitHub Secrets."
             exit 1
           fi
 
@@ -306,13 +217,14 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS"
 
           if [ ! -s "$KS" ]; then
-            echo "::error::Decoded release keystore file is empty."
+            echo "::error::Decoded release keystore is empty."
             exit 1
           fi
 
           ACTUAL_SHA256=$(sha256sum "$KS" | awk '{print $1}')
+
           if [ "$ACTUAL_SHA256" != "$EXPECTED_KS_SHA256" ]; then
-            echo "::error::Restored release keystore SHA-256 mismatch; refusing to sign with an unrecognized key."
+            echo "::error::Release keystore SHA-256 mismatch."
             exit 1
           fi
 
@@ -322,43 +234,57 @@ jobs:
           ks = os.path.join(os.environ["RUNNER_TEMP"], "1v1club-release.jks")
           sp = os.environ["STORE_PASSWORD"]
           kp = os.environ["KEY_PASSWORD"]
+
           code = """
           import java.io.*;
           import java.security.*;
+
           public class VerifyKs {
               public static void main(String[] args) throws Exception {
                   BufferedReader br = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
                   String p = br.readLine();
                   char[] sp = br.readLine().toCharArray();
                   char[] kp = br.readLine().toCharArray();
+
                   KeyStore ks = KeyStore.getInstance("JKS");
                   try (FileInputStream fis = new FileInputStream(p)) {
                       ks.load(fis, sp);
                   }
+
                   if (!ks.containsAlias("upload") || !ks.isKeyEntry("upload")) {
-                      throw new IllegalStateException("Missing PrivateKeyEntry alias upload");
+                      throw new IllegalStateException("Missing alias upload");
                   }
+
                   if (ks.getKey("upload", kp) == null) {
-                      throw new IllegalStateException("Key password invalid for alias upload");
+                      throw new IllegalStateException("Invalid key password");
                   }
-                  System.out.println("Verified JKS keystore, alias upload PrivateKeyEntry, and key password.");
+
+                  System.out.println("Verified Release keystore, alias upload, and key password.");
               }
           }
           """
+
           with tempfile.TemporaryDirectory() as td:
               jf = os.path.join(td, "VerifyKs.java")
               with open(jf, "w", encoding="utf-8") as f:
                   f.write(code)
-              res = subprocess.run(["java", jf], input=ks + "\n" + sp + "\n" + kp + "\n", text=True, capture_output=True)
+
+              res = subprocess.run(
+                  ["java", jf],
+                  input=ks + "\n" + sp + "\n" + kp + "\n",
+                  text=True,
+                  capture_output=True
+              )
+
               if res.returncode != 0:
-                  raise SystemExit("Keystore validation failed: " + (res.stderr.strip().splitlines()[-1] if res.stderr.strip() else "unknown error"))
+                  raise SystemExit("Keystore validation failed.")
+
               print(res.stdout.strip())
           '
 
           echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
-        if: steps.meta.outputs.run_release == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/1v1club-release.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD }}
@@ -374,30 +300,32 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
       - name: Verify Signed Release APK
-        if: steps.meta.outputs.run_release == 'true'
         id: verify_release
         run: |
           set -euo pipefail
 
           APK="app/build/outputs/apk/release/app-release.apk"
+
           if [ ! -f "$APK" ]; then
             echo "::error::Release APK was not generated."
             exit 1
           fi
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+
           if [ -z "$APKSIGNER" ]; then
             echo "::error::apksigner was not found."
             exit 1
           fi
 
           "$APKSIGNER" verify --print-certs "$APK"
+
           APK_BYTES=$(stat -c '%s' "$APK")
           echo "apk_bytes=$APK_BYTES" >> "$GITHUB_OUTPUT"
+
           echo "Signed Release APK verified ($APK_BYTES bytes)."
 
       - name: Upload 1V1 CLUB Release APK
-        if: steps.meta.outputs.run_release == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: 1V1-CLUB-release-v${{ steps.meta.outputs.version_name }}-b${{ github.run_number }}-${{ steps.meta.outputs.short_sha }}
@@ -409,17 +337,16 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+
           {
             echo "## 1V1 CLUB Build Summary"
-            echo "- **Event:** \`${{ github.event_name }}\`"
-            echo "- **Build Mode:** \`${{ steps.meta.outputs.build_mode }}\`"
-            echo "- **Version:** \`${{ steps.meta.outputs.version_name }}\` (\`versionCode=${{ steps.meta.outputs.version_code }}\`)"
-            echo "- **Commit:** \`${{ github.sha }}\`"
-            echo "- **Job Status:** \`${{ job.status }}\`"
-            if [ "${{ steps.meta.outputs.run_debug }}" = "true" ] && [ -n "${{ steps.verify_debug.outputs.apk_bytes }}" ]; then
-              echo "- **Debug APK Size:** \`${{ steps.verify_debug.outputs.apk_bytes }}\` bytes"
-            fi
-            if [ "${{ steps.meta.outputs.run_release }}" = "true" ] && [ -n "${{ steps.verify_release.outputs.apk_bytes }}" ]; then
-              echo "- **Release APK Size:** \`${{ steps.verify_release.outputs.apk_bytes }}\` bytes"
+            echo "- **Event:** `${{ github.event_name }}`"
+            echo "- **Build Mode:** `release_only`"
+            echo "- **Version:** `${{ steps.meta.outputs.version_name }}` (`versionCode=${{ steps.meta.outputs.version_code }}`)"
+            echo "- **Commit:** `${{ github.sha }}`"
+            echo "- **Job Status:** `${{ job.status }}`"
+
+            if [ -n "${{ steps.verify_release.outputs.apk_bytes }}" ]; then
+              echo "- **Release APK Size:** `${{ steps.verify_release.outputs.apk_bytes }}` bytes"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
