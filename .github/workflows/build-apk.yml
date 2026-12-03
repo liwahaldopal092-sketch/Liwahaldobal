@@ -395,6 +395,7 @@ jobs:
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/1v1club-release.jks
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || secrets.STORE_PASSWORD }}
+          EXPECTED_CERT_SHA256: 2C:12:9B:D4:0B:4A:CF:19:8F:80:F9:F3:D0:15:6B:B9:9C:CC:1E:CE:66:ED:6C:24:4D:59:DC:15:1E:8E:23:36
         run: |
           set -euo pipefail
           set +x
@@ -424,17 +425,30 @@ jobs:
           VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$APK")
           printf '%s\n' "$VERIFY_OUTPUT"
 
-          APK_CERT_SHA256=$(printf '%s\n' "$VERIFY_OUTPUT" | python3 -c '
+          APK_CERT_SHA256=$(printf '%s\n' "$VERIFY_OUTPUT" | python3 - <<'PY'
           import re, sys
+
+          def normalize_hex(value: str) -> str:
+              return re.sub(r"[\s:,]+", "", value).lower()
+
           text = sys.stdin.read()
-          m = re.search(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", text)
-          if not m:
-              raise SystemExit("Could not extract Signer #1 certificate SHA-256 digest from apksigner output.")
-          print(m.group(1).lower())
-          ')
+          matches = re.findall(
+              r"^(?!.*SourceStamp)\s*(?:V\d+(?:\.\d+)?\s+Signer(?:\s*\([^)]*\))?:|Signer\s+#1(?:\s*\([^)]*\))?:?)\s*certificate SHA-256 digest:\s*([0-9a-fA-F][0-9a-fA-F: ,]+[0-9a-fA-F])\s*$",
+              text,
+              flags=re.IGNORECASE | re.MULTILINE,
+          )
+          digests = [normalize_hex(m) for m in matches if re.fullmatch(r"[0-9a-f]{64}", normalize_hex(m))]
+          if not digests:
+              raise SystemExit("Could not extract signer certificate SHA-256 digest from apksigner output.")
+          unique = sorted(set(digests))
+          if len(unique) != 1:
+              raise SystemExit(f"Multiple differing signer certificate SHA-256 digests found: {unique}")
+          print(unique[0])
+          PY
+          )
 
           KS_CERT_SHA256=$(python3 - <<'PY'
-          import os, subprocess, tempfile
+          import os, re, subprocess, tempfile
 
           env = os.environ.copy()
           env["STORE_PASSWORD"] = env.get("STORE_PASSWORD", "").strip()
@@ -470,12 +484,19 @@ jobs:
               res = subprocess.run(["java", jf], env=env, text=True, capture_output=True)
               if res.returncode != 0:
                   raise SystemExit("Keystore cert extraction failed: " + (res.stderr.strip().splitlines()[0] if res.stderr.strip() else "unknown error"))
-              print(res.stdout.strip().lower())
+              print(re.sub(r"[\s:,]+", "", res.stdout).lower())
           PY
           )
 
+          EXPECTED_CERT_NORM=$(python3 -c 'import os, re; print(re.sub(r"[\s:,]+", "", os.environ["EXPECTED_CERT_SHA256"]).lower())')
+
           if [ "$APK_CERT_SHA256" != "$KS_CERT_SHA256" ]; then
             echo "::error::APK signing certificate SHA-256 ($APK_CERT_SHA256) does not match keystore upload certificate ($KS_CERT_SHA256)."
+            exit 1
+          fi
+
+          if [ "$APK_CERT_SHA256" != "$EXPECTED_CERT_NORM" ]; then
+            echo "::error::APK signing certificate SHA-256 ($APK_CERT_SHA256) does not match expected certificate ($EXPECTED_CERT_NORM)."
             exit 1
           fi
 
