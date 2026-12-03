@@ -264,9 +264,14 @@ fun AdminAuthPortalScreen(
             )
     }
 
-    LaunchedEffect(state.activeAdminSession) {
-        if (state.activeAdminSession != null && state.activeAdminRole != AdminRole.NONE) {
+    var didNavigate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.activeAdminSession, state.activeAdminRole) {
+        if (state.activeAdminSession != null && state.activeAdminRole != AdminRole.NONE && !didNavigate) {
+            didNavigate = true
             onAuthenticatedNavigate()
+        } else if (state.activeAdminSession == null || state.activeAdminRole == AdminRole.NONE) {
+            didNavigate = false
         }
     }
 
@@ -355,7 +360,10 @@ fun AdminAuthPortalScreen(
                     onClick = {
                         onAuthenticate(identifier, password, selectedRole) {
                             password = ""
-                            onAuthenticatedNavigate()
+                            if (!didNavigate) {
+                                didNavigate = true
+                                onAuthenticatedNavigate()
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

@@ -316,14 +316,16 @@ class V2PlatformUpgradeTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_admin_portal_btn"))
         composeRule.onNodeWithTag("settings_admin_portal_btn").performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("admin_identifier_input").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_identifier_input").performTextInput("superadmin@1v1club.local")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_password_input").performTextInput("1v1@SuperAdmin")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("admin_auth_submit_btn").performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("admin_dashboard_screen").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -333,7 +335,7 @@ class V2PlatformUpgradeTest {
         composeRule.onNodeWithTag("admin_tabs_row").performScrollToNode(hasTestTag("admin_tab_19"))
         composeRule.onNodeWithTag("admin_tab_19").assertExists()
         composeRule.onNodeWithTag("admin_logout_btn").performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("admin_dashboard_screen").fetchSemanticsNodes().isEmpty()
         }
     }

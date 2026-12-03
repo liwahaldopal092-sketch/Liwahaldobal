@@ -75,8 +75,9 @@ fun AdminDashboardScreen(
     var didTriggerLogout by remember { mutableStateOf(false) }
 
     if (session == null || session.revoked || role == AdminRole.NONE) {
-        LaunchedEffect(didTriggerLogout) {
+        LaunchedEffect(session?.id, session?.revoked, role, didTriggerLogout) {
             if (!didTriggerLogout) {
+                kotlinx.coroutines.delay(180)
                 onUnauthorizedRedirect()
             }
         }

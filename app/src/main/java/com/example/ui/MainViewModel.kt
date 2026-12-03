@@ -23,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 data class MatchSetup(
@@ -362,7 +363,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             language = base.a, currentUser = base.b, allPlayers = base.c, aiBots = base.d, games = base.e,
             upgrades = econ.a, questions = econ.b, wallet = effectiveWallet, transactions = mergedTransactions, packages = econ.e,
             matchHistory = meta.a, chanceHistory = meta.b, missions = meta.c, tournaments = meta.d, promoBanners = meta.e,
-            auditLogs = mergedAuditLogs, economyConfig = sys.b, activeAdminRole = sys.c, dailyLoginClaimed = sys.d,
+            auditLogs = mergedAuditLogs, economyConfig = sys.b, activeAdminRole = sr.a?.adminRole ?: AdminRole.NONE, dailyLoginClaimed = sys.d,
             dailyScratchLeft = sys.e.a, dailySpinsLeft = sys.e.b, daily777Left = sys.e.c,
             activeMatchSetup = sys.e.d, statusBanner = sys.e.e,
             activeAdminSession = sr.a, currentUserSession = sr.b, allSessions = sr.c,
@@ -1448,7 +1449,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun authenticateAdminPortal(identifier: String, password: String, role: AdminRole, onResult: (Result<UserSession>) -> Unit) {
         viewModelScope.launch {
             val res = container.authRepository.authenticateAdminPortal(identifier, password, role)
-            res.onSuccess { _adminManuallyExited.value = false }
+            res.onSuccess { session ->
+                _adminManuallyExited.value = false
+                withTimeoutOrNull(2_000) {
+                    uiState.first {
+                        it.activeAdminSession?.token == session.token &&
+                            it.activeAdminRole != AdminRole.NONE
+                    }
+                }
+            }
             res.onFailure { _statusBanner.value = it.message }
             onResult(res)
         }
