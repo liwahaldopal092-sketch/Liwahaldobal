@@ -425,30 +425,24 @@ jobs:
           VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$APK")
           printf '%s\n' "$VERIFY_OUTPUT"
 
-          APK_CERT_SHA256=$(printf '%s\n' "$VERIFY_OUTPUT" | python3 - <<'PY'
-          import re, sys
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUTPUT" | awk -F': ' '/Signer: certificate SHA-256 digest:/ {print $NF; exit}' | tr -d '[:space:]:,' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_NORM="$(printf '%s\n' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:,' | tr '[:upper:]' '[:lower:]')"
 
-          def normalize_hex(value: str) -> str:
-              return re.sub(r"[\s:,]+", "", value).lower()
+          if [ -z "$ACTUAL_CERT_SHA256" ]; then
+            echo "::error::Could not extract signer certificate SHA-256 digest from apksigner output."
+            printf '%s\n' "$VERIFY_OUTPUT"
+            exit 1
+          fi
 
-          text = sys.stdin.read()
-          matches = re.findall(
-              r"^(?!.*SourceStamp)\s*(?:V\d+(?:\.\d+)?\s+Signer(?:\s*\([^)]*\))?:|Signer\s+#1(?:\s*\([^)]*\))?:?)\s*certificate SHA-256 digest:\s*([0-9a-fA-F][0-9a-fA-F: ,]+[0-9a-fA-F])\s*$",
-              text,
-              flags=re.IGNORECASE | re.MULTILINE,
-          )
-          digests = [normalize_hex(m) for m in matches if re.fullmatch(r"[0-9a-f]{64}", normalize_hex(m))]
-          if not digests:
-              raise SystemExit("Could not extract signer certificate SHA-256 digest from apksigner output.")
-          unique = sorted(set(digests))
-          if len(unique) != 1:
-              raise SystemExit(f"Multiple differing signer certificate SHA-256 digests found: {unique}")
-          print(unique[0])
-          PY
-          )
+          if [ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_NORM" ]; then
+            echo "::error::APK signing certificate SHA-256 mismatch."
+            echo "Actual certificate SHA-256:   $ACTUAL_CERT_SHA256"
+            echo "Expected certificate SHA-256: $EXPECTED_CERT_NORM"
+            exit 1
+          fi
 
           KS_CERT_SHA256=$(python3 - <<'PY'
-          import os, re, subprocess, tempfile
+          import os, subprocess, tempfile
 
           env = os.environ.copy()
           env["STORE_PASSWORD"] = env.get("STORE_PASSWORD", "").strip()
@@ -484,19 +478,15 @@ jobs:
               res = subprocess.run(["java", jf], env=env, text=True, capture_output=True)
               if res.returncode != 0:
                   raise SystemExit("Keystore cert extraction failed: " + (res.stderr.strip().splitlines()[0] if res.stderr.strip() else "unknown error"))
-              print(re.sub(r"[\s:,]+", "", res.stdout).lower())
+              print(res.stdout.strip())
           PY
           )
+          KS_CERT_NORM="$(printf '%s\n' "$KS_CERT_SHA256" | tr -d '[:space:]:,' | tr '[:upper:]' '[:lower:]')"
 
-          EXPECTED_CERT_NORM=$(python3 -c 'import os, re; print(re.sub(r"[\s:,]+", "", os.environ["EXPECTED_CERT_SHA256"]).lower())')
-
-          if [ "$APK_CERT_SHA256" != "$KS_CERT_SHA256" ]; then
-            echo "::error::APK signing certificate SHA-256 ($APK_CERT_SHA256) does not match keystore upload certificate ($KS_CERT_SHA256)."
-            exit 1
-          fi
-
-          if [ "$APK_CERT_SHA256" != "$EXPECTED_CERT_NORM" ]; then
-            echo "::error::APK signing certificate SHA-256 ($APK_CERT_SHA256) does not match expected certificate ($EXPECTED_CERT_NORM)."
+          if [ "$ACTUAL_CERT_SHA256" != "$KS_CERT_NORM" ]; then
+            echo "::error::APK signing certificate SHA-256 does not match keystore upload certificate."
+            echo "Actual APK certificate SHA-256:   $ACTUAL_CERT_SHA256"
+            echo "Keystore upload cert SHA-256:     $KS_CERT_NORM"
             exit 1
           fi
 
@@ -504,9 +494,9 @@ jobs:
           APK_SHA256=$(sha256sum "$APK" | awk '{print $1}')
           echo "apk_bytes=$APK_BYTES" >> "$GITHUB_OUTPUT"
           echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
-          echo "cert_sha256=$APK_CERT_SHA256" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$ACTUAL_CERT_SHA256" >> "$GITHUB_OUTPUT"
 
-          echo "Signed Release APK verified ($APK_BYTES bytes, APK SHA-256=$APK_SHA256, Cert SHA-256=$APK_CERT_SHA256)."
+          echo "Verified Release APK signature and certificate SHA-256 match ($ACTUAL_CERT_SHA256, $APK_BYTES bytes, APK SHA-256=$APK_SHA256)."
 
       - name: Upload 1V1 CLUB Release APK
         uses: actions/upload-artifact@v6
