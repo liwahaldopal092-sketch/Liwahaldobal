@@ -153,11 +153,21 @@ fun AdminMediaLibraryModule(state: ClubUiState, actions: V2ViewModelActions) {
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))) {
-                        LocalMediaAssetImage(filePath = asset.filePath, contentDescription = asset.titleEn, modifier = Modifier.fillMaxSize())
+                        LocalMediaAssetImage(
+                            filePath = asset.filePath,
+                            remoteUrl = asset.remoteUrl,
+                            contentDescription = asset.titleEn,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(asset.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
-                        StatusBadge("${asset.placement.name} (${asset.targetId})", ElectricBlue)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            StatusBadge("${asset.placement.name} (${asset.targetId})", ElectricBlue)
+                            if (asset.remoteUrl.startsWith("http", ignoreCase = true)) {
+                                StatusBadge("CLOUD", EmeraldWin)
+                            }
+                        }
                     }
                     IconButton(onClick = { actions.deleteMedia(asset.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CrimsonAlert) }
                 }

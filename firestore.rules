@@ -97,12 +97,13 @@ service cloud.firestore {
 
     function isValidPublicProfile(data) {
       return data.keys().hasAll(['userId', 'username', 'displayName', 'avatarTag', 'level', 'xp', 'eloRating', 'wins', 'losses', 'winStreak', 'favoriteGame', 'online', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['userId', 'username', 'displayName', 'avatarTag', 'photoUrl', 'level', 'xp', 'eloRating', 'wins', 'losses', 'winStreak', 'favoriteGame', 'online', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'username', 'displayName', 'avatarTag', 'photoUrl', 'photoStoragePath', 'level', 'xp', 'eloRating', 'wins', 'losses', 'winStreak', 'favoriteGame', 'online', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
              data.userId is string && isValidId(data.userId) &&
              data.username is string && data.username.size() >= 3 && data.username.size() <= 30 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
              data.avatarTag is string && data.avatarTag.size() >= 1 && data.avatarTag.size() <= 4 &&
-             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 1024)) &&
+             (!('photoStoragePath' in data) || data.photoStoragePath == null || (data.photoStoragePath is string && data.photoStoragePath.size() <= 512)) &&
              data.level is int && data.level >= 1 && data.level <= 200 &&
              data.xp is int && data.xp >= 0 &&
              data.eloRating is int && data.eloRating >= 100 && data.eloRating <= 5000 &&
@@ -131,7 +132,7 @@ service cloud.firestore {
 
     function isValidWallet(data) {
       return data.keys().hasAll(['userId', 'currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['userId', 'currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'purchasedPoints', 'promoPoints', 'competitionPoints', 'walletMode', 'isRealMoney', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'currentPoints', 'availablePoints', 'reservedPoints', 'totalEarned', 'totalSpent', 'purchasedPoints', 'promoPoints', 'competitionPoints', 'walletMode', 'unit', 'mode', 'isRealMoney', 'createdAt', 'updatedAt']) &&
              data.userId is string && isValidId(data.userId) &&
              data.currentPoints is int && data.currentPoints >= 0 &&
              data.availablePoints is int && data.availablePoints >= 0 &&
@@ -142,7 +143,9 @@ service cloud.firestore {
              (!('purchasedPoints' in data) || (data.purchasedPoints is int && data.purchasedPoints >= 0)) &&
              (!('promoPoints' in data) || (data.promoPoints is int && data.promoPoints >= 0)) &&
              (!('competitionPoints' in data) || (data.competitionPoints is int && data.competitionPoints >= 0)) &&
-             (!('walletMode' in data) || data.walletMode == 'TEST') &&
+             (!('walletMode' in data) || data.walletMode in ['TEST', 'SANDBOX_POINTS']) &&
+             (!('unit' in data) || data.unit == 'CLUB_POINTS') &&
+             (!('mode' in data) || data.mode == 'SANDBOX_POINTS') &&
              (!('isRealMoney' in data) || data.isRealMoney == false) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -150,7 +153,12 @@ service cloud.firestore {
 
     function isValidWalletTx(data) {
       return data.keys().hasAll(['userId', 'txRef', 'typeName', 'amount', 'balanceBefore', 'balanceAfter', 'feeAmount', 'pointCategory', 'description', 'status', 'createdAt']) &&
-             data.keys().hasOnly(['userId', 'txRef', 'typeName', 'amount', 'balanceBefore', 'balanceAfter', 'feeAmount', 'pointCategory', 'description', 'status', 'walletMode', 'isRealMoney', 'createdAt']) &&
+             data.keys().hasOnly([
+               'txId', 'uid', 'userId', 'txRef', 'type', 'typeName', 'points', 'amount',
+               'balanceBefore', 'balanceAfter', 'feeAmount', 'pointCategory', 'description',
+               'status', 'sourceAccount', 'destinationAccount', 'idempotencyKey', 'referenceId',
+               'unit', 'mode', 'walletMode', 'isRealMoney', 'conversionNote', 'reservedAmount', 'createdAt'
+             ]) &&
              data.userId is string && isValidId(data.userId) &&
              data.txRef is string && data.txRef.size() >= 3 && data.txRef.size() <= 64 &&
              data.typeName is string && data.typeName.size() >= 2 && data.typeName.size() <= 48 &&
@@ -161,7 +169,8 @@ service cloud.firestore {
              data.pointCategory is string && data.pointCategory.size() >= 2 && data.pointCategory.size() <= 32 &&
              data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
              data.status is string && data.status.size() >= 2 && data.status.size() <= 32 &&
-             (!('walletMode' in data) || data.walletMode == 'TEST') &&
+             (!('walletMode' in data) || data.walletMode in ['TEST', 'SANDBOX_POINTS']) &&
+             (!('unit' in data) || data.unit == 'CLUB_POINTS') &&
              (!('isRealMoney' in data) || data.isRealMoney == false) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
@@ -229,7 +238,14 @@ service cloud.firestore {
 
     function isValidMatchSession(data) {
       return data.keys().hasAll(['hostUid', 'guestUid', 'hostUsername', 'guestUsername', 'participantUids', 'gameId', 'mode', 'playStyle', 'entryFeePerPlayer', 'totalPool', 'platformFee', 'winnerReward', 'status', 'hostReady', 'guestReady', 'hostScore', 'guestScore', 'hostSubmitted', 'guestSubmitted', 'stateSeq', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['hostUid', 'guestUid', 'hostUsername', 'guestUsername', 'participantUids', 'gameId', 'mode', 'playStyle', 'entryFeePerPlayer', 'totalPool', 'platformFee', 'winnerReward', 'status', 'hostReady', 'guestReady', 'hostScore', 'guestScore', 'hostSubmitted', 'guestSubmitted', 'winnerUid', 'stateSeq', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'hostUid', 'guestUid', 'hostUsername', 'guestUsername', 'participantUids',
+               'gameId', 'mode', 'playStyle', 'entryFeePerPlayer', 'totalPool', 'platformFee',
+               'winnerReward', 'status', 'hostReady', 'guestReady', 'hostScore', 'guestScore',
+               'hostSubmitted', 'guestSubmitted', 'hostReport', 'guestReport', 'firstSubmittedAtMs',
+               'disputedAtMs', 'winnerUid', 'settledMatchId', 'settledAt', 'platformFeeApplied',
+               'winnerRewardApplied', 'resolutionNote', 'stateSeq', 'createdAt', 'updatedAt'
+             ]) &&
              data.hostUid is string && isValidId(data.hostUid) &&
              data.guestUid is string && isValidId(data.guestUid) &&
              data.hostUid != data.guestUid &&
@@ -246,7 +262,7 @@ service cloud.firestore {
              data.platformFee * 100 <= data.totalPool * 25 &&
              (data.platformFee + 1) * 100 > data.totalPool * 25 &&
              data.winnerReward is int && data.winnerReward == data.totalPool - data.platformFee &&
-             data.status in ['PREPARING', 'ACTIVE', 'COMPLETED', 'CANCELLED'] &&
+             data.status in ['PREPARING', 'ACTIVE', 'AWAITING_CONFIRMATION', 'DISPUTED', 'COMPLETED', 'CANCELLED'] &&
              data.hostReady is bool &&
              data.guestReady is bool &&
              data.hostScore is int && data.hostScore >= 0 &&
@@ -356,14 +372,15 @@ service cloud.firestore {
 
     // ==================== COLLECTION RULES ====================
 
-    // 1. One-time platform initialization singleton
+    // 1. Platform configuration singletons (init + economy feature gate)
     match /config/{docId} {
-      allow get: if isSignedIn() && docId == 'platform_init';
+      allow get: if isSignedIn() && (docId == 'platform_init' || docId == 'platform_economy');
       allow list: if false;
       allow create: if docId == 'platform_init' &&
                        isVerifiedEmail() &&
                        !exists(/databases/$(database)/documents/config/platform_init) &&
                        isValidPlatformInit(incoming());
+      allow create, update: if docId == 'platform_economy' && isSuperAdmin();
       allow update, delete: if false;
     }
 
@@ -416,7 +433,7 @@ service cloud.firestore {
                          hasAdminPerm('MANAGE_USERS') ||
                          (
                            request.auth.uid == userId &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'avatarTag', 'photoUrl', 'favoriteGame', 'online', 'lastSeenAt', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'avatarTag', 'photoUrl', 'photoStoragePath', 'favoriteGame', 'online', 'lastSeenAt', 'updatedAt'])
                          ) ||
                          (
                            request.auth.uid == userId &&
@@ -562,11 +579,20 @@ service cloud.firestore {
                          isAdmin() ||
                          (
                            request.auth.uid in existing().participantUids &&
-                           !(existing().status in ['COMPLETED', 'CANCELLED']) && (
-                             incoming().diff(existing()).affectedKeys().hasOnly(['hostReady', 'guestReady', 'status', 'updatedAt']) ||
-                             incoming().diff(existing()).affectedKeys().hasOnly(['hostScore', 'guestScore', 'stateSeq', 'updatedAt']) ||
-                             incoming().diff(existing()).affectedKeys().hasOnly(['hostScore', 'guestScore', 'hostSubmitted', 'guestSubmitted', 'winnerUid', 'status', 'stateSeq', 'updatedAt']) ||
-                             (incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                           !(existing().status in ['AWAITING_CONFIRMATION', 'DISPUTED', 'COMPLETED', 'CANCELLED']) && (
+                             (
+                               incoming().status in ['PREPARING', 'ACTIVE'] &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['hostReady', 'guestReady', 'status', 'updatedAt'])
+                             ) ||
+                             (
+                               incoming().status == existing().status &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['hostScore', 'guestScore', 'stateSeq', 'updatedAt'])
+                             ) ||
+                             (
+                               existing().status == 'PREPARING' &&
+                               incoming().status == 'CANCELLED' &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                             )
                            )
                          )
                        );
@@ -754,6 +780,33 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
       allow delete: if false;
+    }
+
+    // 15. Server-only Financial Core Collections (platform_ledger, platform_treasury, match_disputes, withdrawal_requests)
+    match /platform_ledger/{txId} {
+      allow get, list: if isSignedIn() && hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS', 'VIEW_AUDIT_LOGS']);
+      allow create, update, delete: if false;
+    }
+
+    match /platform_treasury/{docId} {
+      allow get, list: if isSignedIn() && hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS', 'VIEW_OVERVIEW']);
+      allow create, update, delete: if false;
+    }
+
+    match /match_disputes/{matchId} {
+      allow get, list: if isSignedIn() && (
+        request.auth.uid in resource.data.participantUids ||
+        hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'MANAGE_USERS', 'VIEW_REPORTS'])
+      );
+      allow create, update, delete: if false;
+    }
+
+    match /withdrawal_requests/{reqId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        hasAnyAdminPerm(['MANAGE_WALLET_ECONOMY', 'VIEW_TRANSACTIONS'])
+      );
+      allow create, update, delete: if false;
     }
   }
 }

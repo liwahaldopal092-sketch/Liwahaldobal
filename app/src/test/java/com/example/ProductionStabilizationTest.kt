@@ -209,6 +209,12 @@ class ProductionStabilizationTest {
                 CallSignalingConfig.configuredTurnPassword(BuildConfig.TURN_PASSWORD).isNotBlank()
         assertEquals(expectedBuildConfigTurn, CallSignalingConfig.hasTurnRelay())
         assertFalse(CallSignalingConfig.hasTurnRelay("UNCONFIGURED", "UNCONFIGURED", "UNCONFIGURED"))
+        assertEquals(TurnConfigurationState.NOT_CONFIGURED, CallSignalingConfig.turnState("UNCONFIGURED", "UNCONFIGURED", "UNCONFIGURED"))
+        assertEquals(TurnConfigurationState.INCOMPLETE, CallSignalingConfig.turnState("turn:global.relay.metered.ca:80", "", ""))
+        assertEquals(TurnConfigurationState.CONFIGURED, CallSignalingConfig.turnState("turn:global.relay.metered.ca:80", "u", "p"))
+        assertEquals(SignalingTransportState.FIREBASE_UNAVAILABLE, CallSignalingConfig.signalingState(false, "uid_1"))
+        assertEquals(SignalingTransportState.SIGN_IN_REQUIRED, CallSignalingConfig.signalingState(true, ""))
+        assertEquals(SignalingTransportState.FIRESTORE_READY, CallSignalingConfig.signalingState(true, "uid_1"))
     }
 
     @Test

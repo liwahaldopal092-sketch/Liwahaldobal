@@ -486,7 +486,9 @@ class LocalUserRepository(
         email: String,
         phone: String,
         favoriteGame: GameId,
-        avatarMediaId: String
+        avatarMediaId: String,
+        photoUrl: String?,
+        photoStoragePath: String?
     ): Result<PlayerAccount> {
         val existing = db.playerDao().getPlayerById(userId) ?: return Result.failure(IllegalArgumentException("User not found"))
         val cleanEmail = email.trim().lowercase()
@@ -512,7 +514,9 @@ class LocalUserRepository(
             email = cleanEmail,
             phone = cleanPhone,
             favoriteGameCode = favoriteGame.code,
-            avatarMediaId = avatarMediaId
+            avatarMediaId = avatarMediaId,
+            photoUrl = photoUrl?.takeIf { it.isNotBlank() } ?: existing.photoUrl,
+            photoStoragePath = photoStoragePath?.takeIf { it.isNotBlank() } ?: existing.photoStoragePath
         )
         db.playerDao().upsert(updated)
         return Result.success(updated.toDomain())

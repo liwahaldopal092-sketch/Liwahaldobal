@@ -400,7 +400,8 @@ fun PlayerOnboardingScreen(
         pickedAvatarUri: Uri?,
         onResult: (Result<Unit>) -> Unit
     ) -> Unit,
-    onSwitchGoogleAccount: () -> Unit
+    onSwitchGoogleAccount: () -> Unit,
+    registrationDiagnostic: RegistrationDiagnostic = RegistrationDiagnostic()
 ) {
     val isAr = language == AppLanguage.AR
     val colors = OneVOneTheme.colors
@@ -536,9 +537,32 @@ fun PlayerOnboardingScreen(
                     }
                 }
 
+                if (busy || registrationDiagnostic.stage != RegistrationStage.IDLE) {
+                    if (busy) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("onboarding_diagnostic_progress")
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = if (isAr) registrationDiagnostic.stage.titleAr else registrationDiagnostic.stage.titleEn,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.cyan
+                            )
+                        }
+                    }
+                }
+
                 if (!errorMsg.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Text(errorMsg!!, color = colors.alert, style = MaterialTheme.typography.bodySmall)
+                    val stageHint = if (registrationDiagnostic.stage == RegistrationStage.FAILED && registrationDiagnostic.message.isNotBlank()) {
+                        " (${registrationDiagnostic.message})"
+                    } else if (registrationDiagnostic.stage != RegistrationStage.IDLE) {
+                        " [${if (isAr) registrationDiagnostic.stage.titleAr else registrationDiagnostic.stage.titleEn}]"
+                    } else ""
+                    Text("${errorMsg!!}$stageHint", color = colors.alert, style = MaterialTheme.typography.bodySmall)
                 }
 
                 Spacer(Modifier.height(14.dp))

@@ -7,6 +7,7 @@ import com.example.i18n.AppLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class V2ViewModelActions(
     private val container: AppContainer,
@@ -517,8 +518,50 @@ class V2ViewModelActions(
 
     fun importAdminMedia(uri: Uri, titleAr: String, titleEn: String, placement: MediaPlacement, targetId: String) {
         scope.launch {
-            val res = container.cmsRepository.importMediaFromUri(token(), false, uri, titleAr, titleEn, placement, targetId)
-            handleResult(res, "تم رفع وحفظ الصورة بنجاح", "Media uploaded & saved", targetId.ifBlank { "media" })
+            if (isCloudSession()) {
+                val assetId = "media_${UUID.randomUUID().toString().take(8)}"
+                val uploadRes = container.productionRepository.uploadCmsMedia(
+                    context = container.appContext,
+                    assetId = assetId,
+                    uri = uri,
+                    placement = placement
+                )
+                if (uploadRes.isFailure) {
+                    statusBanner.value = uploadRes.exceptionOrNull()?.localizedMessage ?: "Cloud media upload failed"
+                    return@launch
+                }
+                val (remoteUrl, storagePath) = uploadRes.getOrThrow()
+                val res = container.cmsRepository.importMediaFromUri(
+                    adminToken = token(),
+                    allowPlayerAvatar = false,
+                    uri = uri,
+                    titleAr = titleAr,
+                    titleEn = titleEn,
+                    placement = placement,
+                    targetId = targetId,
+                    remoteUrl = remoteUrl,
+                    storagePath = storagePath
+                )
+                handleResult(res, "تم رفع الوسائط سحابياً وحفظها بنجاح", "Cloud media uploaded & saved", targetId.ifBlank { assetId })
+            } else {
+                val res = container.cmsRepository.importMediaFromUri(token(), false, uri, titleAr, titleEn, placement, targetId)
+                handleResult(res, "تم رفع وحفظ الصورة بنجاح", "Media uploaded & saved", targetId.ifBlank { "media" })
+            }
+        }
+    }
+
+    fun adminResolveMatchDispute(matchId: String, outcome: String, reason: String) {
+        scope.launch {
+            if (!isCloudSession()) {
+                statusBanner.value = if (isAr()) "تتطلب معالجة النزاعات اتصالاً سحابياً" else "Dispute resolution requires cloud session"
+                return@launch
+            }
+            val res = container.productionRepository.adminResolveMatchDispute(matchId, outcome, reason)
+            if (res.isSuccess) {
+                statusBanner.value = if (isAr()) "تم حسم النزاع وتحديث السجل المالي" else "Match dispute resolved & ledger updated"
+            } else {
+                statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Dispute resolution failed"
+            }
         }
     }
 

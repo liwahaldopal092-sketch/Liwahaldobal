@@ -325,11 +325,19 @@ data class IceServerSpec(
     val password: String = ""
 )
 
-object CallSignalingConfig {
-    // Legacy external WebRTC WSS URL (unused when Firestore WebRTC signaling is active)
-    const val SIGNALING_WSS_URL: String = ""
-    const val TURN_SERVER_URL: String = ""
+enum class TurnConfigurationState {
+    CONFIGURED,
+    INCOMPLETE,
+    NOT_CONFIGURED
+}
 
+enum class SignalingTransportState {
+    FIRESTORE_READY,
+    SIGN_IN_REQUIRED,
+    FIREBASE_UNAVAILABLE
+}
+
+object CallSignalingConfig {
     private val meteredFallbackTurnUrls = listOf(
         "turn:global.relay.metered.ca:80",
         "turn:global.relay.metered.ca:80?transport=tcp",
@@ -388,6 +396,16 @@ object CallSignalingConfig {
         return hasAnyField && !hasTurnRelay(rawUrl, rawUsername, rawPassword)
     }
 
+    fun turnState(
+        rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL,
+        rawUsername: String = com.example.BuildConfig.TURN_USERNAME,
+        rawPassword: String = com.example.BuildConfig.TURN_PASSWORD
+    ): TurnConfigurationState = when {
+        hasTurnRelay(rawUrl, rawUsername, rawPassword) -> TurnConfigurationState.CONFIGURED
+        isTurnPartiallyConfigured(rawUrl, rawUsername, rawPassword) -> TurnConfigurationState.INCOMPLETE
+        else -> TurnConfigurationState.NOT_CONFIGURED
+    }
+
     fun resolvedMeteredTurnUrls(rawUrl: String = com.example.BuildConfig.TURN_SERVER_URL): List<String> {
         val explicit = configuredTurnUrls(rawUrl).filter(::isValidTurnScheme)
         if (explicit.isEmpty()) return emptyList()
@@ -422,11 +440,17 @@ object CallSignalingConfig {
         }
     }
 
-    fun isFirestoreSignalingReady(isFirebaseAvailable: Boolean, cloudAuthUid: String?): Boolean =
-        isFirebaseAvailable && !cloudAuthUid.isNullOrBlank()
+    fun signalingState(isFirebaseAvailable: Boolean, cloudAuthUid: String?): SignalingTransportState = when {
+        !isFirebaseAvailable -> SignalingTransportState.FIREBASE_UNAVAILABLE
+        cloudAuthUid.isNullOrBlank() -> SignalingTransportState.SIGN_IN_REQUIRED
+        else -> SignalingTransportState.FIRESTORE_READY
+    }
 
-    fun isConfigured(): Boolean =
-        SIGNALING_WSS_URL.isNotBlank() && hasTurnRelay()
+    fun isFirestoreSignalingReady(isFirebaseAvailable: Boolean, cloudAuthUid: String?): Boolean =
+        signalingState(isFirebaseAvailable, cloudAuthUid) == SignalingTransportState.FIRESTORE_READY
+
+    fun isConfigured(isFirebaseAvailable: Boolean = false, cloudAuthUid: String? = null): Boolean =
+        isFirestoreSignalingReady(isFirebaseAvailable, cloudAuthUid) && hasTurnRelay()
 }
 
 

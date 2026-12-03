@@ -15,6 +15,7 @@ class AppContainer(
     private val application: Application,
     revokeStaleAdminSessions: Boolean = false
 ) {
+    internal val appContext: Application get() = application
     val database: OneVOneDatabase = OneVOneDatabase.build(application)
     val adminGuard: AdminAuthorizationGuard = AdminAuthorizationGuard(database)
 

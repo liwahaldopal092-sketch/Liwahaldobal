@@ -8,6 +8,7 @@ import com.example.AppContainer
 import com.example.BuildConfig
 import com.example.data.remote.*
 import com.example.domain.economy.CompetitionEconomy
+import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
 import com.example.domain.security.AdminPermission
 import com.example.domain.security.AdminPermissionMatrix
@@ -15,6 +16,7 @@ import com.example.i18n.AppLanguage
 import com.example.ui.audio.ClubAudioEngine
 import com.example.ui.audio.MusicMood
 import com.example.ui.audio.SfxCue
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -115,7 +117,17 @@ data class ClubUiState(
     val remoteWallet: PlayerWalletDoc? = null,
     val cloudTopUpRequests: List<TestTopUpRequest> = emptyList(),
     val incomingCall: CallSessionDoc? = null,
-    val cloudError: String? = null
+    val cloudError: String? = null,
+    // Live Testing Repair State
+    val registrationDiagnostic: RegistrationDiagnostic = RegistrationDiagnostic(),
+    val transferRecipientPreview: TransferRecipientPreview? = null,
+    val transferPreviewLoading: Boolean = false,
+    val transferPreviewError: String? = null,
+    val adminPagedUsers: List<PlayerAccount> = emptyList(),
+    val adminUsersHasMore: Boolean = false,
+    val adminUsersLoading: Boolean = false,
+    val adminUsersError: String? = null,
+    val lastOnlineSettlement: OnlineMatchSettlementResult? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -135,12 +147,46 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _presenceNowTick = MutableStateFlow(System.currentTimeMillis())
     private val _adminManuallyExited = MutableStateFlow(false)
     private val settledOnlineMatchIds = mutableSetOf<String>()
+    private val inFlightOnlineMatchSubmissions = mutableSetOf<String>()
+    private val _registrationDiagnostic = MutableStateFlow(RegistrationDiagnostic())
+    private val _transferRecipientPreview = MutableStateFlow<TransferRecipientPreview?>(null)
+    private val _transferPreviewLoading = MutableStateFlow(false)
+    private val _transferPreviewError = MutableStateFlow<String?>(null)
+    private val _adminPagedUsers = MutableStateFlow<List<PlayerAccount>>(emptyList())
+    private val _adminUsersHasMore = MutableStateFlow(false)
+    private val _adminUsersLoading = MutableStateFlow(false)
+    private val _adminUsersError = MutableStateFlow<String?>(null)
+    private val _lastOnlineSettlement = MutableStateFlow<OnlineMatchSettlementResult?>(null)
+    private var adminLastCursor: DocumentSnapshot? = null
+
+    private val registrationTransferFlow = combine(
+        _registrationDiagnostic,
+        _transferRecipientPreview,
+        _transferPreviewLoading,
+        _transferPreviewError
+    ) { regDiag, preview, prevLoad, prevErr ->
+        Tuple4(regDiag, preview, prevLoad, prevErr)
+    }
+
+    private val adminPagingSettlementFlow = combine(
+        _adminPagedUsers,
+        _adminUsersHasMore,
+        _adminUsersLoading,
+        _adminUsersError,
+        _lastOnlineSettlement
+    ) { pagedUsers, hasMore, loading, err, settlement ->
+        Tuple5(pagedUsers, hasMore, loading, err, settlement)
+    }
 
     private val cloudLiveTestingFlow = combine(
-        _cloudTopUpRequests,
-        _cloudAllTransactions,
-        _cloudAuditLogs
-    ) { reqs, allTxs, audits -> Triple(reqs, allTxs, audits) }
+        combine(
+            _cloudTopUpRequests,
+            _cloudAllTransactions,
+            _cloudAuditLogs
+        ) { reqs, allTxs, audits -> Triple(reqs, allTxs, audits) },
+        registrationTransferFlow,
+        adminPagingSettlementFlow
+    ) { coreLive, regTr, admSet -> Triple(coreLive, regTr, admSet) }
 
     private val baseDataFlow = combine(
         container.settingsRepository.language,
@@ -317,7 +363,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val cloudErr = tail.third.second.first
         val incomingCall = tail.third.second.second
         val nowMs = tail.third.second.third
-        val cloudLive = tail.third.third
+        val cloudLiveBundle = tail.third.third
+        val cloudLive = cloudLiveBundle.first
+        val regTransfer = cloudLiveBundle.second
+        val admSettlement = cloudLiveBundle.third
         val activeUserId = base.b?.id.orEmpty()
         val normalizedRemoteWallet = remote.wallet?.normalized()
         val effectiveWallet = if (remote.uid.isNotBlank() && normalizedRemoteWallet != null) {
@@ -330,7 +379,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 purchasedPoints = normalizedRemoteWallet.purchasedPoints.toInt(),
                 promoPoints = normalizedRemoteWallet.promoPoints.toInt(),
                 competitionPoints = normalizedRemoteWallet.competitionPoints.toInt(),
-                walletMode = normalizedRemoteWallet.walletMode.ifBlank { "TEST" },
+                walletMode = normalizedRemoteWallet.walletMode.ifBlank { "CLUB_POINTS" },
                 isRealMoney = normalizedRemoteWallet.isRealMoney
             )
         } else {
@@ -392,7 +441,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             remoteWallet = normalizedRemoteWallet,
             cloudTopUpRequests = cloudLive.first,
             incomingCall = incomingCall,
-            cloudError = cloudErr
+            cloudError = cloudErr,
+            registrationDiagnostic = regTransfer.a,
+            transferRecipientPreview = regTransfer.b,
+            transferPreviewLoading = regTransfer.c,
+            transferPreviewError = regTransfer.d,
+            adminPagedUsers = admSettlement.a,
+            adminUsersHasMore = admSettlement.b,
+            adminUsersLoading = admSettlement.c,
+            adminUsersError = admSettlement.d,
+            lastOnlineSettlement = admSettlement.e
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClubUiState())
 
@@ -781,7 +839,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
     fun playSfx(cue: SfxCue) { ClubAudioEngine.playSfx(cue) }
     fun setMusicMood(mood: MusicMood) { ClubAudioEngine.setMood(mood) }
-    fun updateMatchSetup(setup: MatchSetup) { _activeMatchSetup.value = setup }
+    fun updateMatchSetup(setup: MatchSetup) {
+        _lastOnlineSettlement.value = null
+        _activeMatchSetup.value = setup
+    }
 
     fun logCallRecord(
         peerId: String,
@@ -853,6 +914,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val prev = _cloudAuthUid.value
         if (prev != uid) {
             _adminManuallyExited.value = false
+            _transferRecipientPreview.value = null
+            _transferPreviewLoading.value = false
+            _transferPreviewError.value = null
+            _adminPagedUsers.value = emptyList()
+            _adminUsersHasMore.value = false
+            _adminUsersLoading.value = false
+            _adminUsersError.value = null
+            adminLastCursor = null
+            _lastOnlineSettlement.value = null
+            _registrationDiagnostic.value = RegistrationDiagnostic()
         }
         _cloudAuthUid.value = uid
         if (uid.isNullOrBlank() && !prev.isNullOrBlank() && container.isFirebaseAvailable) {
@@ -885,10 +956,26 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         onResult: (Result<Unit>) -> Unit
     ) {
         viewModelScope.launch {
+            _registrationDiagnostic.value = RegistrationDiagnostic(RegistrationStage.IDLE)
             val res = container.productionRepository.registerProductionPlayer(
-                username, displayName, phone, favoriteGame, referralCode, avatarPhotoUrl
+                usernameInput = username,
+                displayNameInput = displayName,
+                phoneInput = phone,
+                favoriteGame = favoriteGame,
+                referralCodeInput = referralCode,
+                avatarPhotoUrl = avatarPhotoUrl,
+                onStageChanged = { st ->
+                    val detail = if (uiState.value.language == AppLanguage.AR) st.titleAr else st.titleEn
+                    _registrationDiagnostic.value = RegistrationDiagnostic(stage = st, message = detail)
+                }
             )
-            res.onFailure { _statusBanner.value = it.localizedMessage }
+            res.onFailure { err ->
+                _registrationDiagnostic.value = RegistrationDiagnostic(
+                    stage = RegistrationStage.FAILED,
+                    message = err.localizedMessage.orEmpty()
+                )
+                _statusBanner.value = err.localizedMessage
+            }
             onResult(res)
         }
     }
@@ -1081,6 +1168,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     suspend fun prepareCloudSignOut() {
+        _transferRecipientPreview.value = null
+        _transferPreviewLoading.value = false
+        _transferPreviewError.value = null
+        _adminPagedUsers.value = emptyList()
+        _adminUsersHasMore.value = false
+        _adminUsersLoading.value = false
+        _adminUsersError.value = null
+        adminLastCursor = null
+        _lastOnlineSettlement.value = null
+        _registrationDiagnostic.value = RegistrationDiagnostic()
         if (!container.isFirebaseAvailable) return
         withContext(NonCancellable) {
             container.productionRepository.setPresenceOnline(false)
@@ -1146,16 +1243,46 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun uploadPlayerAvatar(uri: Uri) {
+    fun uploadPlayerAvatar(uri: Uri, onComplete: (Result<Unit>) -> Unit = {}) {
         val user = uiState.value.currentUser ?: return
+        val isAr = uiState.value.language == AppLanguage.AR
         viewModelScope.launch {
-            container.cmsRepository.importMediaFromUri(
-                adminToken = null, allowPlayerAvatar = true, uri = uri,
-                titleAr = "صورة ${user.username}", titleEn = "${user.username} Avatar",
-                placement = MediaPlacement.AVATAR, targetId = user.id
-            ).onSuccess {
-                _statusBanner.value = if (uiState.value.language == AppLanguage.AR) "تم تحديث الصورة الشخصية" else "Avatar updated"
-            }.onFailure { _statusBanner.value = it.message }
+            if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
+                container.productionRepository.uploadAvatarPhoto(
+                    context = container.appContext,
+                    uri = uri,
+                    previousStoragePath = user.photoStoragePath.ifBlank { null }
+                ).onSuccess { (downloadUrl, storagePath) ->
+                    container.cmsRepository.importMediaFromUri(
+                        adminToken = null,
+                        allowPlayerAvatar = true,
+                        uri = uri,
+                        titleAr = "صورة ${user.username}",
+                        titleEn = "${user.username} Avatar",
+                        placement = MediaPlacement.AVATAR,
+                        targetId = user.id,
+                        remoteUrl = downloadUrl,
+                        storagePath = storagePath
+                    )
+                    _statusBanner.value = if (isAr) "تم رفع وتحديث الصورة الشخصية سحابياً" else "Avatar uploaded & synced"
+                    onComplete(Result.success(Unit))
+                }.onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: if (isAr) "فشل رفع الصورة الشخصية" else "Avatar upload failed"
+                    onComplete(Result.failure(err))
+                }
+            } else {
+                container.cmsRepository.importMediaFromUri(
+                    adminToken = null, allowPlayerAvatar = true, uri = uri,
+                    titleAr = "صورة ${user.username}", titleEn = "${user.username} Avatar",
+                    placement = MediaPlacement.AVATAR, targetId = user.id
+                ).onSuccess {
+                    _statusBanner.value = if (isAr) "تم تحديث الصورة الشخصية" else "Avatar updated"
+                    onComplete(Result.success(Unit))
+                }.onFailure { err ->
+                    _statusBanner.value = err.message
+                    onComplete(Result.failure(err))
+                }
+            }
         }
     }
 
@@ -1169,8 +1296,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.referralRepository.redeemReferralCode(uid, code)
                 .onSuccess { rec ->
+                    val pts = SypCurrencyFormatter.formatClubPoints(rec.inviteeReward, uiState.value.language)
                     _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
-                        "تم تفعيل رمز الإحالة (+${rec.inviteeReward} ل.س)" else "Referral applied (+${rec.inviteeReward} SYP)"
+                        "تم تفعيل رمز الإحالة (+$pts)" else "Referral applied (+$pts)"
                 }
                 .onFailure { _statusBanner.value = it.message }
         }
@@ -1181,7 +1309,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         if ((container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) || !BuildConfig.DEBUG) {
             requestSimulatedTestTopUp(
                 amount = pkg.points + pkg.bonusPoints,
-                note = "TEST package request: ${pkg.titleEn}"
+                note = "SANDBOX package request: ${pkg.titleEn}"
             )
             return
         }
@@ -1189,8 +1317,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.walletRepository.simulateTestPackagePurchase(uid, pkg)
                 .onSuccess { tx ->
+                    val pts = SypCurrencyFormatter.formatClubPoints(tx.amount, uiState.value.language)
                     _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
-                        "شحن تجريبي (TEST): +${tx.amount} ل.س (تجريبي)" else "Simulated TEST credit: +${tx.amount} SYP (TEST)"
+                        "شحن تجريبي (CLUB POINTS): +$pts" else "Sandbox credit: +$pts"
                 }
                 .onFailure { _statusBanner.value = it.message }
         }
@@ -1204,67 +1333,192 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         viewModelScope.launch {
+            val formatted = SypCurrencyFormatter.formatClubPoints(amount, uiState.value.language)
             if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
                 container.productionRepository.submitCloudTestTopUpRequest(amount, note)
                     .onSuccess {
                         _statusBanner.value = if (isAr)
-                            "تم إرسال طلب الشحن التجريبي ($amount ل.س تجريبي) بانتظار موافقة المشرف المالي"
+                            "تم إرسال طلب شحن ($formatted) بانتظار موافقة المشرف المالي"
                         else
-                            "Submitted TEST top-up request ($amount SYP TEST) pending Finance Admin approval"
+                            "Submitted CLUB POINTS top-up ($formatted) pending Finance Admin approval"
                     }
                     .onFailure { _statusBanner.value = it.localizedMessage }
             } else {
-                container.walletRepository.submitShamCashVerification(amount, "[TEST_TOPUP] ${note.ifBlank { "Simulated TEST top-up" }}")
+                container.walletRepository.submitShamCashVerification(amount, "[SANDBOX_TOPUP] ${note.ifBlank { "Sandbox top-up" }}")
                     .onSuccess { tx ->
                         _statusBanner.value = if (isAr)
                             "تم تسجيل طلب الشحن التجريبي (${tx.txRef}) للمراجعة"
                         else
-                            "Logged TEST top-up request (${tx.txRef}) for Admin review"
+                            "Logged sandbox top-up request (${tx.txRef}) for Admin review"
                     }
                     .onFailure { _statusBanner.value = it.message }
             }
         }
     }
 
-    fun executeInternalTestTransfer(recipientInput: String, amount: Int, note: String) {
+    fun clearTransferPreview() {
+        _transferRecipientPreview.value = null
+        _transferPreviewError.value = null
+        _transferPreviewLoading.value = false
+    }
+
+    fun lookupTransferRecipient(query: String) {
+        val uid = uiState.value.currentUser?.id ?: return
+        val isAr = uiState.value.language == AppLanguage.AR
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            _transferRecipientPreview.value = null
+            _transferPreviewError.value = if (isAr) "أدخل اسم المستخدم أو معرّف الحساب" else "Enter recipient @username or UID"
+            return
+        }
+        viewModelScope.launch {
+            _transferPreviewLoading.value = true
+            _transferPreviewError.value = null
+            if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
+                container.productionRepository.resolveCloudTransferRecipient(clean)
+                    .onSuccess { preview ->
+                        _transferRecipientPreview.value = preview
+                        _transferPreviewError.value = if (!preview.hasWallet) {
+                            if (isAr) "حساب المستلم لا يمتلك محفظة نقاط بعد" else "Recipient wallet is not initialized yet"
+                        } else null
+                    }
+                    .onFailure { err ->
+                        _transferRecipientPreview.value = null
+                        _transferPreviewError.value = err.localizedMessage ?: if (isAr) "تعذر العثور على المستلم" else "Recipient lookup failed"
+                    }
+            } else {
+                val handle = clean.removePrefix("@")
+                val target = uiState.value.allPlayers.firstOrNull { p ->
+                    !p.isBot && p.id != OFFICIAL_SUPPORT_USER_ID && p.id != uid && (
+                        p.id == clean ||
+                            p.username.equals(handle, ignoreCase = true) ||
+                            p.email.equals(clean, ignoreCase = true)
+                        )
+                }
+                if (target != null) {
+                    _transferRecipientPreview.value = TransferRecipientPreview(
+                        uid = target.id,
+                        username = target.username,
+                        displayName = if (isAr) target.displayNameAr else target.displayNameEn,
+                        avatarTag = target.avatarTag,
+                        photoUrl = target.photoUrl,
+                        accountStatus = target.accountStatus.name,
+                        hasWallet = true
+                    )
+                } else {
+                    _transferRecipientPreview.value = null
+                    _transferPreviewError.value = if (isAr) "لم يتم العثور على مستلم مؤهل" else "No eligible recipient found"
+                }
+            }
+            _transferPreviewLoading.value = false
+        }
+    }
+
+    fun executeInternalTestTransfer(
+        recipientInput: String,
+        amount: Int,
+        note: String,
+        idempotencyKey: String? = null
+    ) {
         val uid = uiState.value.currentUser?.id ?: return
         val isAr = uiState.value.language == AppLanguage.AR
         val clean = recipientInput.trim()
         val handle = clean.removePrefix("@")
-        val target = uiState.value.allPlayers.firstOrNull { p ->
+        val preview = _transferRecipientPreview.value?.takeIf {
+            it.uid == clean || it.username.equals(handle, ignoreCase = true)
+        }
+        val localTarget = uiState.value.allPlayers.firstOrNull { p ->
             !p.isBot && p.id != OFFICIAL_SUPPORT_USER_ID && p.id != uid && (
                 p.id == clean ||
                     p.username.equals(handle, ignoreCase = true) ||
                     p.email.equals(clean, ignoreCase = true)
                 )
         }
-        if (target == null) {
+        val isCloud = container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()
+        if (!isCloud && preview == null && localTarget == null) {
             _statusBanner.value = if (isAr)
                 "لم يتم العثور على حساب مستلم مؤهل بهذا المعرّف أو الاسم"
             else
                 "No eligible player account found matching that ID or username"
             return
         }
+        if (preview != null && !preview.hasWallet && isCloud) {
+            _statusBanner.value = if (isAr)
+                "لا يمكن التحويل قبل تهيئة محفظة المستلم"
+            else
+                "Cannot transfer until recipient wallet is initialized"
+            return
+        }
+        val resolvedUid = preview?.uid ?: localTarget?.id.orEmpty()
+        val resolvedLabel = (preview?.username ?: localTarget?.username ?: handle).ifBlank { clean }
+        val key = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString().replace("-", "").take(24)
+
         viewModelScope.launch {
-            if (container.isFirebaseAvailable && !_cloudAuthUid.value.isNullOrBlank()) {
-                container.productionRepository.internalCloudTestTransfer(target.id, amount, note)
-                    .onSuccess {
-                        _statusBanner.value = if (isAr)
-                            "تم تحويل $amount ل.س (تجريبي) إلى @${target.username}"
-                        else
-                            "Transferred $amount SYP (TEST) to @${target.username}"
-                    }
-                    .onFailure { _statusBanner.value = it.localizedMessage }
+            val formattedPts = SypCurrencyFormatter.formatClubPoints(amount, uiState.value.language)
+            if (isCloud) {
+                container.productionRepository.internalCloudTestTransfer(
+                    toUid = resolvedUid,
+                    recipientQuery = clean,
+                    amount = amount,
+                    note = note,
+                    idempotencyKey = key
+                ).onSuccess {
+                    _transferRecipientPreview.value = null
+                    _transferPreviewError.value = null
+                    _statusBanner.value = if (isAr)
+                        "تم تحويل $formattedPts إلى @$resolvedLabel"
+                    else
+                        "Transferred $formattedPts to @$resolvedLabel"
+                }.onFailure { err ->
+                    _statusBanner.value = err.localizedMessage
+                }
             } else {
-                container.walletRepository.internalTestTransfer(uid, target.id, amount, note)
+                val targetId = resolvedUid.ifBlank { return@launch }
+                container.walletRepository.internalTestTransfer(uid, targetId, amount, note)
                     .onSuccess {
+                        _transferRecipientPreview.value = null
+                        _transferPreviewError.value = null
                         _statusBanner.value = if (isAr)
-                            "تم تحويل $amount ل.س (تجريبي) إلى @${target.username}"
+                            "تم تحويل $formattedPts إلى @$resolvedLabel"
                         else
-                            "Transferred $amount SYP (TEST) to @${target.username}"
+                            "Transferred $formattedPts to @$resolvedLabel"
                     }
                     .onFailure { _statusBanner.value = it.message }
             }
+        }
+    }
+
+    fun loadAdminUsersPage(reset: Boolean = false) {
+        if (_adminUsersLoading.value) return
+        val state = uiState.value
+        viewModelScope.launch {
+            _adminUsersLoading.value = true
+            _adminUsersError.value = null
+            if (!container.isFirebaseAvailable || _cloudAuthUid.value.isNullOrBlank()) {
+                _adminPagedUsers.value = state.allPlayers.filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID }
+                _adminUsersHasMore.value = false
+                _adminUsersLoading.value = false
+                return@launch
+            }
+            if (reset) {
+                adminLastCursor = null
+            }
+            container.productionRepository.fetchAdminUsersPage(
+                lastCursor = if (reset) null else adminLastCursor,
+                pageSize = 50L
+            ).onSuccess { page ->
+                adminLastCursor = page.lastSnapshot
+                _adminUsersHasMore.value = page.hasMore
+                _adminPagedUsers.value = if (reset) {
+                    page.users
+                } else {
+                    (_adminPagedUsers.value + page.users).distinctBy { it.id }
+                }
+            }.onFailure { err ->
+                _adminUsersError.value = err.localizedMessage ?: "Failed to load users"
+            }
+            _adminUsersLoading.value = false
         }
     }
 
@@ -1307,8 +1561,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val state = uiState.value
         val user = state.currentUser ?: return null
         val matchSessionId = state.activeMatchSetup.matchSessionId
-        if (!matchSessionId.isNullOrBlank() && !settledOnlineMatchIds.add(matchSessionId)) {
-            return null
+        if (!matchSessionId.isNullOrBlank()) {
+            if (matchSessionId in settledOnlineMatchIds || !inFlightOnlineMatchSubmissions.add(matchSessionId)) {
+                return null
+            }
+            _lastOnlineSettlement.value = null
         }
         val game = state.games.firstOrNull { it.id == gameId }
         val entryFee = if (mode == GameMode.PRACTICE) 0 else (game?.entryFeeDemo ?: 100)
@@ -1337,20 +1594,79 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     myFinalScore = playerScore,
                     opponentFinalScore = opponentScore,
                     isHost = state.activeMatchSetup.isHost
-                ).onFailure { _statusBanner.value = it.localizedMessage }
-            }
-            container.matchRepository.saveMatchRecord(record)
-            container.matchRepository.recordMatchForGameStats(user.id, record)
-            if (!isOnlineCloudMatch) {
+                ).onSuccess { outcome ->
+                    inFlightOnlineMatchSubmissions.remove(matchSessionId)
+                    _lastOnlineSettlement.value = outcome
+                    when (outcome) {
+                        is OnlineMatchSettlementResult.Settled -> {
+                            settledOnlineMatchIds.add(matchSessionId)
+                            val actualWon = outcome.winnerUid == user.id
+                            val actualDraw = outcome.draw
+                            val actualRecord = record.copy(
+                                won = actualWon,
+                                draw = actualDraw,
+                                platformCommission = outcome.platformFee,
+                                winnerReward = outcome.winnerReward
+                            )
+                            container.matchRepository.saveMatchRecord(actualRecord)
+                            container.matchRepository.recordMatchForGameStats(user.id, actualRecord)
+                            if (gameId == GameId.BRAIN_DUEL) container.rewardsRepository.incrementMissionProgress("mis_d1", 1)
+                            if (gameId == GameId.TANK_BATTLE) container.rewardsRepository.incrementMissionProgress("mis_d2", 1)
+                            if (actualWon) container.rewardsRepository.incrementMissionProgress("mis_w1", 1)
+                        }
+                        is OnlineMatchSettlementResult.Cancelled -> {
+                            settledOnlineMatchIds.add(matchSessionId)
+                        }
+                        is OnlineMatchSettlementResult.AwaitingConfirmation -> {
+                            _statusBanner.value = if (state.language == AppLanguage.AR)
+                                "تم إرسال نتيجتك — بانتظار تأكيد الخصم لتوزيع الجائزة"
+                            else
+                                "Result submitted — awaiting opponent confirmation"
+                        }
+                        is OnlineMatchSettlementResult.Disputed -> {
+                            settledOnlineMatchIds.add(matchSessionId)
+                            _statusBanner.value = if (state.language == AppLanguage.AR)
+                                "تعارض في نتائج المباراة — تم تجميد الحصيلة لمراجعة الإدارة"
+                            else
+                                "Result mismatch detected — match frozen for admin dispute review"
+                        }
+                    }
+                }.onFailure { err ->
+                    inFlightOnlineMatchSubmissions.remove(matchSessionId)
+                    _statusBanner.value = err.localizedMessage
+                }
+            } else {
+                container.matchRepository.saveMatchRecord(record)
+                container.matchRepository.recordMatchForGameStats(user.id, record)
                 container.walletRepository.recordMatchSettlement(txRef, gameId, mode, entryFee, won, draw, payout.platformCommission, payout.winnerReward)
                 container.userRepository.addXpAndRecordMatch(won, draw, eloDelta, if (won) 120 else if (draw) 65 else 40)
+                if (gameId == GameId.BRAIN_DUEL) container.rewardsRepository.incrementMissionProgress("mis_d1", 1)
+                if (gameId == GameId.TANK_BATTLE) container.rewardsRepository.incrementMissionProgress("mis_d2", 1)
+                if (won) container.rewardsRepository.incrementMissionProgress("mis_w1", 1)
             }
-            if (gameId == GameId.BRAIN_DUEL) container.rewardsRepository.incrementMissionProgress("mis_d1", 1)
-            if (gameId == GameId.TANK_BATTLE) container.rewardsRepository.incrementMissionProgress("mis_d2", 1)
-            if (won) container.rewardsRepository.incrementMissionProgress("mis_w1", 1)
         }
         if (won) playSfx(SfxCue.VICTORY) else playSfx(SfxCue.DEFEAT)
         return record
+    }
+
+    fun claimOnlineMatchTimeout(matchId: String) {
+        if (!container.isFirebaseAvailable || matchId.isBlank()) return
+        viewModelScope.launch {
+            container.productionRepository.claimMatchTimeoutResolution(matchId)
+                .onSuccess { outcome ->
+                    _lastOnlineSettlement.value = outcome
+                    if (outcome is OnlineMatchSettlementResult.Settled || outcome is OnlineMatchSettlementResult.Cancelled) {
+                        settledOnlineMatchIds.add(matchId)
+                    }
+                    _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
+                        "تمت معالجة انتهاء مهلة التأكيد"
+                    else
+                        "Confirmation timeout resolution completed"
+                }
+                .onFailure { err ->
+                    _statusBanner.value = err.localizedMessage
+                }
+        }
     }
 
     fun purchaseOrEquipUpgrade(upgradeId: String) {
@@ -1404,8 +1720,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 )
                 container.userRepository.addXpAndRecordMatch(false, true, 0, cfg.dailyLoginXp)
                 playSfx(SfxCue.REWARD_CELEBRATION)
-                _statusBanner.value = if (uiState.value.language == AppLanguage.AR)
-                    "+${cfg.dailyLoginPoints} ل.س ترويجية + ${cfg.dailyLoginXp} XP" else "+${cfg.dailyLoginPoints} Promo SYP & +${cfg.dailyLoginXp} XP"
+                val pts = SypCurrencyFormatter.formatClubPoints(cfg.dailyLoginPoints, uiState.value.language)
+                _statusBanner.value = "+$pts + ${cfg.dailyLoginXp} XP"
             }
         }
     }
@@ -1415,7 +1731,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             container.rewardsRepository.claimMission(missionId).onSuccess { m ->
                 container.userRepository.addXpAndRecordMatch(false, true, 0, m.rewardXp)
                 playSfx(SfxCue.REWARD_CELEBRATION)
-                _statusBanner.value = if (uiState.value.language == AppLanguage.AR) "تم استلام +${m.rewardPoints} ل.س" else "Claimed +${m.rewardPoints} SYP!"
+                val pts = SypCurrencyFormatter.formatClubPoints(m.rewardPoints, uiState.value.language)
+                _statusBanner.value = if (uiState.value.language == AppLanguage.AR) "تم استلام +$pts" else "Claimed +$pts!"
             }.onFailure { _statusBanner.value = it.message }
         }
     }

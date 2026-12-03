@@ -84,7 +84,9 @@ data class MediaAsset(
     val targetId: String = "",
     val mimeType: String = "image/jpeg",
     val sizeBytes: Long = 0L,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val remoteUrl: String = "",
+    val storagePath: String = ""
 )
 
 data class LuckActivityConfig(

@@ -12,13 +12,17 @@ const {
   handleAdminAdjustWallet,
   handleReserveMatchEntry,
   handleSettleMatch,
+  handleResolveMatchDispute,
   handleAdminSetAccountStatus,
   handleAttemptRealWithdrawal,
   handleRequestTestTopUp,
   handleAdminReviewTestTopUp,
+  handleResolveTransferRecipient,
   handleInternalTestTransfer,
   handleCancelMatchAndRefund,
   handleAdminAssignRole,
+  handleRequestWithdrawal,
+  handleAdvanceWithdrawalLifecycle,
 } = require('../lib/financialCore');
 
 /**
@@ -37,15 +41,57 @@ function createInMemoryFirestore(seed = {}) {
       collection(sub) {
         return colRef(`${path}/${sub}`);
       },
+      async get() {
+        const val = store.get(path);
+        if (val === undefined) {
+          return { exists: false, id: path.split('/').pop(), data: () => undefined };
+        }
+        return { exists: true, id: path.split('/').pop(), data: () => structuredClone(val) };
+      },
+    };
+  }
+
+  function makeQuery(basePath, filters = [], limitVal = null) {
+    return {
+      where(field, op, value) {
+        return makeQuery(basePath, [...filters, { field, op, value }], limitVal);
+      },
+      limit(n) {
+        return makeQuery(basePath, filters, n);
+      },
+      async get() {
+        const prefix = `${basePath}/`;
+        let docs = [];
+        for (const [k, v] of store.entries()) {
+          if (!k.startsWith(prefix)) continue;
+          const rest = k.slice(prefix.length);
+          if (rest.includes('/')) continue;
+          const matches = filters.every((f) => {
+            if (f.op === '==') return v && v[f.field] === f.value;
+            return false;
+          });
+          if (matches) {
+            docs.push({ id: rest, exists: true, data: () => structuredClone(v) });
+          }
+        }
+        if (typeof limitVal === 'number') {
+          docs = docs.slice(0, limitVal);
+        }
+        return { empty: docs.length === 0, size: docs.length, docs };
+      },
     };
   }
 
   function colRef(path) {
+    const queryBase = makeQuery(path);
     return {
       path,
       doc(id) {
         return docRef(`${path}/${id}`);
       },
+      where: queryBase.where,
+      limit: queryBase.limit,
+      get: queryBase.get,
     };
   }
 
@@ -148,13 +194,19 @@ test('purchasePackage enforces idempotency replay protection after verified purc
   assert.equal(db._store.get('wallets/p1').promoPoints, 50);
 });
 
-test('adminAdjustWallet blocks non-admins and operators missing MANAGE_WALLET_ECONOMY, prevents negative balance', async () => {
+test('adminAdjustWallet blocks non-admins, SUPPORT role, and operators missing MANAGE_WALLET_ECONOMY, prevents negative balance', async () => {
   const db = createInMemoryFirestore({
     'admins/mod_chat': {
       userId: 'mod_chat',
       role: 'MANAGER',
       active: true,
       permissions: ['MANAGE_CHAT'],
+    },
+    'admins/support_op': {
+      userId: 'support_op',
+      role: 'SUPPORT',
+      active: true,
+      permissions: ['MANAGE_WALLET_ECONOMY'],
     },
     'admins/fin_admin': {
       userId: 'fin_admin',
@@ -193,6 +245,18 @@ test('adminAdjustWallet blocks non-admins and operators missing MANAGE_WALLET_EC
         db,
         auth: { uid: 'mod_chat' },
         payload: { targetUid: 'p1', idempotencyKey: 'hack2', delta: 1000, category: 'PROMO' },
+        now,
+        serverTimestamp,
+      }),
+    (err) => err.code === 'permission-denied'
+  );
+
+  await assert.rejects(
+    () =>
+      handleAdminAdjustWallet({
+        db,
+        auth: { uid: 'support_op' },
+        payload: { targetUid: 'p1', idempotencyKey: 'hack_sup', delta: 1000, category: 'PROMO' },
         now,
         serverTimestamp,
       }),
@@ -283,10 +347,21 @@ test('Sham Cash verification flow requires admin review and prevents double-cred
   assert.equal(db._store.get('wallets/p1').currentPoints, 1500);
 });
 
-test('reserveMatchEntry + settleMatch enforce atomic escrow, 25%/75% split, idempotent payout, and real Elo opponent rating', async () => {
+test('reserveMatchEntry + two-party settleMatch enforce dual escrow, 25%/75% treasury split, idempotency, and real Elo rating', async () => {
   const db = createInMemoryFirestore({
     'wallets/host': {
       userId: 'host',
+      currentPoints: 1000,
+      availablePoints: 1000,
+      reservedPoints: 0,
+      totalEarned: 1000,
+      totalSpent: 0,
+      purchasedPoints: 0,
+      promoPoints: 1000,
+      competitionPoints: 0,
+    },
+    'wallets/guest': {
+      userId: 'guest',
       currentPoints: 1000,
       availablePoints: 1000,
       reservedPoints: 0,
@@ -318,28 +393,190 @@ test('reserveMatchEntry + settleMatch enforce atomic escrow, 25%/75% split, idem
     payload: { matchId: 'm_1', entryFee: 100, gameId: 'tank_battle' },
     serverTimestamp,
   });
+  await handleReserveMatchEntry({
+    db,
+    auth: { uid: 'guest' },
+    payload: { matchId: 'm_1', entryFee: 100, gameId: 'tank_battle' },
+    serverTimestamp,
+  });
   assert.equal(db._store.get('wallets/host').reservedPoints, 100);
   assert.equal(db._store.get('wallets/host').availablePoints, 900);
+  assert.equal(db._store.get('wallets/guest').reservedPoints, 100);
 
-  const res = await handleSettleMatch({
+  // First player submission transitions to AWAITING_CONFIRMATION without minting payout
+  const firstSubmit = await handleSettleMatch({
     db,
     auth: { uid: 'host' },
     payload: { matchId: 'm_1', myScore: 5, opponentScore: 2 },
+    now,
     serverTimestamp,
   });
-  assert.equal(res.winnerUid, 'host');
-  assert.equal(res.netDelta, 50); // +150 reward (75% of 200) - 100 entry
-  assert.equal(res.balanceAfter, 1050);
-  assert.equal(res.nextElo, 1229); // vs 1600 opp rating -> +29 Elo (not +16 vs 1200)
+  assert.equal(firstSubmit.status, 'AWAITING_CONFIRMATION');
+  assert.equal(firstSubmit.awaitConfirmation, true);
+  assert.equal(db._store.get('wallets/host').currentPoints, 1000);
 
-  const replay = await handleSettleMatch({
+  // Host replay while awaiting still stays AWAITING_CONFIRMATION
+  const firstReplay = await handleSettleMatch({
     db,
     auth: { uid: 'host' },
     payload: { matchId: 'm_1', myScore: 5, opponentScore: 2 },
+    now,
     serverTimestamp,
   });
-  assert.equal(replay.idempotentReplay, true);
+  assert.equal(firstReplay.idempotentReplay, true);
+  assert.equal(firstReplay.status, 'AWAITING_CONFIRMATION');
+
+  // Guest submits matching score (guest=2, host=5) -> COMPLETED + 25% treasury + ledger
+  const secondSubmit = await handleSettleMatch({
+    db,
+    auth: { uid: 'guest' },
+    payload: { matchId: 'm_1', myScore: 2, opponentScore: 5 },
+    now,
+    serverTimestamp,
+  });
+  assert.equal(secondSubmit.status, 'COMPLETED');
+  assert.equal(secondSubmit.settled, true);
+  assert.equal(secondSubmit.winnerUid, 'host');
+  assert.equal(secondSubmit.netDelta, -100);
+  assert.equal(secondSubmit.balanceAfter, 900);
   assert.equal(db._store.get('wallets/host').currentPoints, 1050);
+  assert.equal(db._store.get('wallets/host').reservedPoints, 0);
+  assert.equal(db._store.get('wallets/guest').currentPoints, 900);
+  assert.equal(db._store.get('wallets/guest').reservedPoints, 0);
+  assert.equal(db._store.get('users_public/host').eloRating, 1229); // vs 1600 opp rating -> +29 Elo
+  assert.equal(db._store.get('platform_treasury/club_points').totalCommissionPoints, 50);
+  assert.equal(db._store.get('platform_ledger/fee_m_1').points, 50);
+
+  const replayAfterComplete = await handleSettleMatch({
+    db,
+    auth: { uid: 'host' },
+    payload: { matchId: 'm_1', myScore: 5, opponentScore: 2 },
+    now,
+    serverTimestamp,
+  });
+  assert.equal(replayAfterComplete.idempotentReplay, true);
+  assert.equal(replayAfterComplete.netDelta, 50);
+  assert.equal(replayAfterComplete.balanceAfter, 1050);
+});
+
+test('settleMatch rejects missing guest escrow hold and escalates score conflicts to DISPUTED until Admin resolution', async () => {
+  const db = createInMemoryFirestore({
+    'admins/fin_1': { userId: 'fin_1', role: 'ADMIN', active: true, permissions: ['MANAGE_WALLET_ECONOMY'] },
+    'wallets/h1': { userId: 'h1', currentPoints: 1000, availablePoints: 1000, reservedPoints: 0, totalEarned: 1000, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
+    'wallets/g1': { userId: 'g1', currentPoints: 1000, availablePoints: 1000, reservedPoints: 0, totalEarned: 1000, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
+    'users_public/h1': { userId: 'h1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
+    'users_public/g1': { userId: 'g1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
+    'match_sessions/m_no_guest_hold': {
+      hostUid: 'h1',
+      guestUid: 'g1',
+      participantUids: ['h1', 'g1'],
+      gameId: 'tank_battle',
+      mode: 'RANKED',
+      entryFeePerPlayer: 100,
+      status: 'ACTIVE',
+      hostScore: 0,
+      guestScore: 0,
+      stateSeq: 1,
+    },
+    'match_sessions/m_dispute': {
+      hostUid: 'h1',
+      guestUid: 'g1',
+      participantUids: ['h1', 'g1'],
+      gameId: 'tank_battle',
+      mode: 'RANKED',
+      entryFeePerPlayer: 100,
+      status: 'ACTIVE',
+      hostScore: 0,
+      guestScore: 0,
+      stateSeq: 1,
+    },
+  });
+
+  // Only host holds fee -> both report agreeing scores -> rejected because guest hold is missing
+  await handleReserveMatchEntry({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_no_guest_hold', entryFee: 100, gameId: 'tank_battle' }, serverTimestamp });
+  await handleSettleMatch({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_no_guest_hold', myScore: 4, opponentScore: 1 }, now, serverTimestamp });
+  await assert.rejects(
+    () => handleSettleMatch({ db, auth: { uid: 'g1' }, payload: { matchId: 'm_no_guest_hold', myScore: 1, opponentScore: 4 }, now, serverTimestamp }),
+    (err) => err.code === 'failed-precondition'
+  );
+
+  // Release first hold back to available before testing dispute flow
+  await handleCancelMatchAndRefund({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_no_guest_hold', reason: 'Cleanup' }, serverTimestamp });
+
+  // Reserve both holds for m_dispute, then submit conflicting reports
+  await handleReserveMatchEntry({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_dispute', entryFee: 100, gameId: 'tank_battle' }, serverTimestamp });
+  await handleReserveMatchEntry({ db, auth: { uid: 'g1' }, payload: { matchId: 'm_dispute', entryFee: 100, gameId: 'tank_battle' }, serverTimestamp });
+  await handleSettleMatch({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_dispute', myScore: 10, opponentScore: 3 }, now, serverTimestamp });
+  const conflict = await handleSettleMatch({ db, auth: { uid: 'g1' }, payload: { matchId: 'm_dispute', myScore: 9, opponentScore: 2 }, now, serverTimestamp });
+  assert.equal(conflict.status, 'DISPUTED');
+  assert.equal(conflict.disputed, true);
+  assert.equal(db._store.get('match_disputes/m_dispute').status, 'OPEN');
+  // Escrow remains frozen during dispute
+  assert.equal(db._store.get('wallets/h1').reservedPoints, 100);
+  assert.equal(db._store.get('wallets/g1').reservedPoints, 100);
+
+  // Admin resolves dispute -> HOST_WIN settles pool and releases holds
+  const resolved = await handleResolveMatchDispute({
+    db,
+    auth: { uid: 'fin_1' },
+    payload: { matchId: 'm_dispute', outcome: 'HOST_WIN', reason: 'Verified server logs' },
+    now,
+    serverTimestamp,
+  });
+  assert.equal(resolved.status, 'COMPLETED');
+  assert.equal(resolved.winnerUid, 'h1');
+  assert.equal(db._store.get('wallets/h1').currentPoints, 1050);
+  assert.equal(db._store.get('wallets/g1').currentPoints, 900);
+  assert.equal(db._store.get('wallets/h1').reservedPoints, 0);
+  assert.equal(db._store.get('wallets/g1').reservedPoints, 0);
+  assert.equal(db._store.get('match_disputes/m_dispute').status, 'RESOLVED');
+});
+
+test('settleMatch timeout auto-claim unlocks escrow after DISPUTE_TIMEOUT_MS when opponent stalls', async () => {
+  let fakeClock = 1_750_000_000_000;
+  const clockNow = () => fakeClock;
+  const db = createInMemoryFirestore({
+    'wallets/h1': { userId: 'h1', currentPoints: 500, availablePoints: 500, reservedPoints: 0, totalEarned: 500, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
+    'wallets/g1': { userId: 'g1', currentPoints: 500, availablePoints: 500, reservedPoints: 0, totalEarned: 500, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
+    'users_public/h1': { userId: 'h1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
+    'users_public/g1': { userId: 'g1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
+    'match_sessions/m_timeout': {
+      hostUid: 'h1',
+      guestUid: 'g1',
+      participantUids: ['h1', 'g1'],
+      gameId: 'brain_duel',
+      mode: 'RANKED',
+      entryFeePerPlayer: 100,
+      status: 'ACTIVE',
+      hostScore: 0,
+      guestScore: 0,
+      stateSeq: 1,
+    },
+  });
+
+  await handleReserveMatchEntry({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_timeout', entryFee: 100, gameId: 'brain_duel' }, serverTimestamp });
+  await handleReserveMatchEntry({ db, auth: { uid: 'g1' }, payload: { matchId: 'm_timeout', entryFee: 100, gameId: 'brain_duel' }, serverTimestamp });
+  await handleSettleMatch({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_timeout', myScore: 7, opponentScore: 3 }, now: clockNow, serverTimestamp });
+
+  // Before timeout expires -> rejected
+  await assert.rejects(
+    () => handleResolveMatchDispute({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_timeout', outcome: 'HOST_WIN', timeoutClaim: true }, now: clockNow, serverTimestamp }),
+    (err) => err.code === 'failed-precondition'
+  );
+
+  // Advance clock past 120s -> succeeds
+  fakeClock += 125_000;
+  const timedOut = await handleResolveMatchDispute({
+    db,
+    auth: { uid: 'h1' },
+    payload: { matchId: 'm_timeout', outcome: 'HOST_WIN', timeoutClaim: true, reason: 'Opponent no-show timeout' },
+    now: clockNow,
+    serverTimestamp,
+  });
+  assert.equal(timedOut.status, 'COMPLETED');
+  assert.equal(timedOut.winnerUid, 'h1');
+  assert.equal(db._store.get('wallets/h1').currentPoints, 550);
+  assert.equal(db._store.get('wallets/g1').currentPoints, 400);
 });
 
 test('adminSetAccountStatus protects Primary Super Admin from suspension', async () => {
@@ -429,13 +666,15 @@ test('Simulated TEST top-up request -> Finance Admin approval/rejection -> repla
   assert.equal(db._store.get('wallets/p1').currentPoints, 3000);
 });
 
-test('Internal TEST transfer enforces atomicity, replay idempotency, balance/reservation limits, active non-real accounts', async () => {
+test('resolveTransferRecipient + internalTestTransfer enforce @username lookup, initialized receiver wallet, replay idempotency, and balance limits', async () => {
   const db = createInMemoryFirestore({
-    'users_public/p1': { userId: 'p1', username: 'sender_one' },
-    'users_public/p2': { userId: 'p2', username: 'receiver_two' },
+    'users_public/p1': { userId: 'p1', username: 'sender_one', displayName: 'Sender One', avatarTag: 'S1' },
+    'users_public/p2': { userId: 'p2', username: 'receiver_two', displayName: 'Receiver Two', avatarTag: 'R2' },
+    'users_public/p_no_wallet': { userId: 'p_no_wallet', username: 'no_wallet_user' },
     'users_public/p_susp': { userId: 'p_susp', username: 'suspended_u' },
     'users_private/p1': { userId: 'p1', accountStatus: 'ACTIVE' },
     'users_private/p2': { userId: 'p2', accountStatus: 'ACTIVE' },
+    'users_private/p_no_wallet': { userId: 'p_no_wallet', accountStatus: 'ACTIVE' },
     'users_private/p_susp': { userId: 'p_susp', accountStatus: 'SUSPENDED' },
     'wallets/p1': {
       userId: 'p1',
@@ -450,6 +689,27 @@ test('Internal TEST transfer enforces atomicity, replay idempotency, balance/res
       walletMode: 'TEST',
       isRealMoney: false,
     },
+    'wallets/p2': {
+      userId: 'p2',
+      currentPoints: 0,
+      availablePoints: 0,
+      reservedPoints: 0,
+      totalEarned: 0,
+      totalSpent: 0,
+      purchasedPoints: 0,
+      promoPoints: 0,
+      competitionPoints: 0,
+      walletMode: 'TEST',
+      isRealMoney: false,
+    },
+    'wallets/p_susp': {
+      userId: 'p_susp',
+      currentPoints: 100,
+      availablePoints: 100,
+      reservedPoints: 0,
+      walletMode: 'TEST',
+      isRealMoney: false,
+    },
     'wallets/p_real': {
       userId: 'p_real',
       currentPoints: 500,
@@ -460,7 +720,27 @@ test('Internal TEST transfer enforces atomicity, replay idempotency, balance/res
     },
   });
 
-  // Self-transfer, negative, suspended, insufficient unlocked (trying to spend reservedPoints), REAL wallet all blocked
+  // Lookup by @username resolves p2
+  const preview = await handleResolveTransferRecipient({
+    db,
+    auth: { uid: 'p1' },
+    payload: { recipientQuery: '@receiver_two' },
+  });
+  assert.equal(preview.uid, 'p2');
+  assert.equal(preview.username, 'receiver_two');
+  assert.equal(preview.hasWallet, true);
+
+  // Self-lookup and missing-wallet lookup fail cleanly
+  await assert.rejects(
+    () => handleResolveTransferRecipient({ db, auth: { uid: 'p1' }, payload: { recipientQuery: '@sender_one' } }),
+    (err) => err.code === 'invalid-argument'
+  );
+  await assert.rejects(
+    () => handleResolveTransferRecipient({ db, auth: { uid: 'p1' }, payload: { recipientQuery: '@no_wallet_user' } }),
+    (err) => err.code === 'failed-precondition'
+  );
+
+  // Self-transfer, negative, suspended, missing receiver wallet, insufficient unlocked, REAL wallet all blocked
   await assert.rejects(
     () => handleInternalTestTransfer({ db, auth: { uid: 'p1' }, payload: { toUid: 'p1', amount: 100, idempotencyKey: 'x0' }, now, serverTimestamp }),
     (err) => err.code === 'invalid-argument'
@@ -474,8 +754,8 @@ test('Internal TEST transfer enforces atomicity, replay idempotency, balance/res
     (err) => err.code === 'failed-precondition'
   );
   await assert.rejects(
-    () => handleInternalTestTransfer({ db, auth: { uid: 'p1' }, payload: { toUid: 'p1', amount: 100, idempotencyKey: 'x3' }, now, serverTimestamp }),
-    (err) => err.code === 'invalid-argument'
+    () => handleInternalTestTransfer({ db, auth: { uid: 'p1' }, payload: { toUid: 'p_no_wallet', amount: 100, idempotencyKey: 'x3' }, now, serverTimestamp }),
+    (err) => err.code === 'failed-precondition'
   );
   await assert.rejects(
     () => handleInternalTestTransfer({ db, auth: { uid: 'p1' }, payload: { toUid: 'p2', amount: 800, idempotencyKey: 'x4' }, now, serverTimestamp }),
@@ -486,14 +766,15 @@ test('Internal TEST transfer enforces atomicity, replay idempotency, balance/res
     (err) => err.code === 'failed-precondition'
   );
 
-  // Valid transfer & replay idempotency
+  // Valid transfer by @username & replay idempotency
   const ok = await handleInternalTestTransfer({
     db,
     auth: { uid: 'p1' },
-    payload: { toUid: 'p2', amount: 400, idempotencyKey: 'xfer_good_1', note: 'Practice test gift' },
+    payload: { recipientQuery: '@receiver_two', amount: 400, idempotencyKey: 'xfer_good_1', note: 'Practice test gift' },
     now,
     serverTimestamp,
   });
+  assert.equal(ok.toUid, 'p2');
   assert.equal(ok.senderBalanceAfter, 600);
   assert.equal(ok.receiverBalanceAfter, 400);
   assert.equal(db._store.get('wallets/p1').availablePoints, 300);
@@ -512,15 +793,63 @@ test('Internal TEST transfer enforces atomicity, replay idempotency, balance/res
   assert.equal(db._store.get('wallets/p2').currentPoints, 400);
 });
 
-test('attemptRealWithdrawal is permanently blocked and creates security audit log', async () => {
-  const db = createInMemoryFirestore();
+test('attemptRealWithdrawal and requestWithdrawal are hard-blocked when withdrawalsEnabled is false, while roadmap lifecycle works when enabled', async () => {
+  const db = createInMemoryFirestore({
+    'admins/fin': { userId: 'fin', role: 'ADMIN', active: true, permissions: ['MANAGE_WALLET_ECONOMY'] },
+    'config/platform_economy': { withdrawalsEnabled: false },
+    'wallets/p1': { userId: 'p1', currentPoints: 1000, availablePoints: 1000, reservedPoints: 0, totalEarned: 1000, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
+  });
+
   await assert.rejects(
     () => handleAttemptRealWithdrawal({ db, auth: { uid: 'p1' }, payload: { amount: 5000 }, serverTimestamp }),
     (err) => err.code === 'permission-denied'
   );
-  const auditEntries = [...db._store.entries()].filter(([k]) => k.startsWith('admin_audit_logs/'));
-  assert.equal(auditEntries.length, 1);
-  assert.equal(auditEntries[0][1].action, 'BLOCKED_REAL_WITHDRAWAL');
+  await assert.rejects(
+    () => handleRequestWithdrawal({
+      db,
+      auth: { uid: 'p1' },
+      payload: { amount: 300, idempotencyKey: 'wd_1', payoutMethod: 'SHAM_CASH', destinationAccount: 'SC-99887766' },
+      now,
+      serverTimestamp,
+    }),
+    (err) => err.code === 'failed-precondition'
+  );
+  assert.equal(db._store.get('wallets/p1').reservedPoints, 0);
+
+  // When future flag withdrawalsEnabled=true, lifecycle enforces state transitions and provider verification
+  db._store.set('config/platform_economy', { withdrawalsEnabled: true });
+  const req = await handleRequestWithdrawal({
+    db,
+    auth: { uid: 'p1' },
+    payload: { amount: 300, idempotencyKey: 'wd_2', payoutMethod: 'SHAM_CASH', destinationAccount: 'SC-99887766' },
+    now,
+    serverTimestamp,
+  });
+  assert.equal(req.status, 'PENDING');
+  assert.equal(db._store.get('wallets/p1').reservedPoints, 300);
+  assert.equal(db._store.get('wallets/p1').availablePoints, 700);
+
+  await handleAdvanceWithdrawalLifecycle({ db, auth: { uid: 'fin' }, payload: { requestId: req.requestId, nextStatus: 'UNDER_REVIEW' }, now, serverTimestamp });
+  await handleAdvanceWithdrawalLifecycle({ db, auth: { uid: 'fin' }, payload: { requestId: req.requestId, nextStatus: 'APPROVED' }, now, serverTimestamp });
+  await handleAdvanceWithdrawalLifecycle({ db, auth: { uid: 'fin' }, payload: { requestId: req.requestId, nextStatus: 'PROCESSING' }, now, serverTimestamp });
+
+  // Paid Sham Cash without providerVerified fails
+  await assert.rejects(
+    () => handleAdvanceWithdrawalLifecycle({ db, auth: { uid: 'fin' }, payload: { requestId: req.requestId, nextStatus: 'PAID', providerVerified: false, providerTransferRef: 'SC123456' }, now, serverTimestamp }),
+    (err) => err.code === 'failed-precondition'
+  );
+
+  // Verified Sham Cash payout finalizes debit
+  const paid = await handleAdvanceWithdrawalLifecycle({
+    db,
+    auth: { uid: 'fin' },
+    payload: { requestId: req.requestId, nextStatus: 'PAID', providerVerified: true, providerTransferRef: 'SC-VERIFIED-7788' },
+    now,
+    serverTimestamp,
+  });
+  assert.equal(paid.status, 'PAID');
+  assert.equal(db._store.get('wallets/p1').currentPoints, 700);
+  assert.equal(db._store.get('wallets/p1').reservedPoints, 0);
 });
 
 test('cancelMatchAndRefund releases both players entry fee holds idempotently and blocks completed matches', async () => {
@@ -556,40 +885,6 @@ test('cancelMatchAndRefund releases both players entry fee holds idempotently an
   assert.equal(db._store.get('wallets/g1').currentPoints, 1000);
 });
 
-test('settleMatch uses authoritative persisted winnerUid for second caller', async () => {
-  const db = createInMemoryFirestore({
-    'wallets/h1': { userId: 'h1', currentPoints: 1000, availablePoints: 1000, reservedPoints: 0, totalEarned: 1000, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
-    'wallets/g1': { userId: 'g1', currentPoints: 1000, availablePoints: 1000, reservedPoints: 0, totalEarned: 1000, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
-    'users_public/h1': { userId: 'h1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
-    'users_public/g1': { userId: 'g1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
-    'match_sessions/m_auth': {
-      hostUid: 'h1',
-      guestUid: 'g1',
-      participantUids: ['h1', 'g1'],
-      gameId: 'tank_battle',
-      mode: 'RANKED',
-      entryFeePerPlayer: 100,
-      status: 'ACTIVE',
-      hostScore: 0,
-      guestScore: 0,
-      stateSeq: 1,
-    },
-  });
-
-  await handleReserveMatchEntry({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_auth', entryFee: 100, gameId: 'tank_battle' }, serverTimestamp });
-  await handleReserveMatchEntry({ db, auth: { uid: 'g1' }, payload: { matchId: 'm_auth', entryFee: 100, gameId: 'tank_battle' }, serverTimestamp });
-
-  const hRes = await handleSettleMatch({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_auth', myScore: 10, opponentScore: 3 }, serverTimestamp });
-  assert.equal(hRes.winnerUid, 'h1');
-  assert.equal(hRes.balanceAfter, 1050);
-
-  // Even if guest submits reversed scores, match is already COMPLETED with winnerUid='h1'
-  const gRes = await handleSettleMatch({ db, auth: { uid: 'g1' }, payload: { matchId: 'm_auth', myScore: 99, opponentScore: 0 }, serverTimestamp });
-  assert.equal(gRes.winnerUid, 'h1');
-  assert.equal(gRes.netDelta, -100);
-  assert.equal(gRes.balanceAfter, 900);
-});
-
 test('adminAssignRole assigns existing user to SUPPORT without creating duplicate accounts', async () => {
   const db = createInMemoryFirestore({
     'admins/owner': { userId: 'owner', role: 'SUPER_ADMIN', isPrimarySuperAdmin: true, active: true, permissions: ['ALL_ACCESS'] },
@@ -613,9 +908,10 @@ test('adminAssignRole assigns existing user to SUPPORT without creating duplicat
   );
 });
 
-test('Queue hold q_<gameId>_<uid> cancels cleanly, permits subsequent re-queue, and releases on match settlement', async () => {
+test('Queue hold q_<gameId>_<uid> cancels cleanly, permits subsequent re-queue, and releases on two-party match settlement', async () => {
   const db = createInMemoryFirestore({
     'wallets/h1': { userId: 'h1', currentPoints: 1000, availablePoints: 1000, reservedPoints: 0, totalEarned: 1000, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
+    'wallets/g1': { userId: 'g1', currentPoints: 1000, availablePoints: 1000, reservedPoints: 0, totalEarned: 1000, totalSpent: 0, walletMode: 'TEST', isRealMoney: false },
     'users_public/h1': { userId: 'h1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
     'users_public/g1': { userId: 'g1', level: 1, xp: 0, eloRating: 1200, wins: 0, losses: 0, winStreak: 0 },
     'match_sessions/m_q_1': {
@@ -636,15 +932,20 @@ test('Queue hold q_<gameId>_<uid> cancels cleanly, permits subsequent re-queue, 
   assert.equal(qCancel.refundedAmount, 100);
   assert.equal(db._store.get('wallets/h1').reservedPoints, 0);
 
-  // 2) Re-queue for same game after RELEASED, then match gets settled
+  // 2) Re-queue for same game after RELEASED, guest reserves queue hold too, then both settle
   const reQ = await handleReserveMatchEntry({ db, auth: { uid: 'h1' }, payload: { matchId: 'q_tank_battle_h1', entryFee: 100, gameId: 'tank_battle' }, serverTimestamp });
+  await handleReserveMatchEntry({ db, auth: { uid: 'g1' }, payload: { matchId: 'q_tank_battle_g1', entryFee: 100, gameId: 'tank_battle' }, serverTimestamp });
   assert.equal(reQ.idempotentReplay, false);
   assert.equal(db._store.get('wallets/h1').reservedPoints, 100);
 
-  const settle = await handleSettleMatch({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_q_1', myScore: 5, opponentScore: 1 }, serverTimestamp });
-  assert.equal(settle.balanceAfter, 1050);
+  const pending = await handleSettleMatch({ db, auth: { uid: 'h1' }, payload: { matchId: 'm_q_1', myScore: 5, opponentScore: 1 }, now, serverTimestamp });
+  assert.equal(pending.status, 'AWAITING_CONFIRMATION');
+  const settle = await handleSettleMatch({ db, auth: { uid: 'g1' }, payload: { matchId: 'm_q_1', myScore: 1, opponentScore: 5 }, now, serverTimestamp });
+  assert.equal(settle.status, 'COMPLETED');
+  assert.equal(settle.winnerUid, 'h1');
+  assert.equal(db._store.get('wallets/h1').currentPoints, 1050);
   assert.equal(db._store.get('wallets/h1').reservedPoints, 0);
   assert.equal(db._store.get('wallets/h1').availablePoints, 1050);
   assert.equal(db._store.get('wallets/h1/transactions/res_q_tank_battle_h1').status, 'RELEASED');
+  assert.equal(db._store.get('wallets/g1/transactions/res_q_tank_battle_g1').status, 'RELEASED');
 });
-

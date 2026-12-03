@@ -58,7 +58,9 @@ class LocalCmsRepository(
         titleAr: String,
         titleEn: String,
         placement: MediaPlacement,
-        targetId: String
+        targetId: String,
+        remoteUrl: String,
+        storagePath: String
     ): Result<MediaAsset> = runCatching {
         if (!allowPlayerAvatar) {
             guard.requirePermission(adminToken.orEmpty(), AdminPermission.MANAGE_MEDIA)
@@ -69,9 +71,12 @@ class LocalCmsRepository(
         val fileId = "med_${UUID.randomUUID().toString().take(8)}"
         val destFile = File(mediaDir, "$fileId.jpg")
         val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+        require(mime.startsWith("image/", ignoreCase = true)) { "Only image files are supported" }
         context.contentResolver.openInputStream(uri)?.use { input ->
             destFile.outputStream().use { output -> input.copyTo(output) }
         } ?: throw IllegalStateException("Unable to open selected image")
+        val maxBytes = if (placement == MediaPlacement.AVATAR) 5L * 1024L * 1024L else 8L * 1024L * 1024L
+        require(destFile.length() in 1..maxBytes) { "Image exceeds maximum allowed size (${maxBytes / (1024 * 1024)} MB)" }
 
         val asset = MediaAsset(
             id = fileId,
@@ -82,7 +87,9 @@ class LocalCmsRepository(
             targetId = targetId,
             mimeType = mime,
             sizeBytes = destFile.length(),
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            remoteUrl = remoteUrl.trim(),
+            storagePath = storagePath.trim()
         )
         db.cmsDao().upsertMedia(MediaAssetEntity.fromDomain(asset))
         applyPlacementTarget(asset)
@@ -127,7 +134,13 @@ class LocalCmsRepository(
             }
             MediaPlacement.AVATAR -> if (asset.targetId.isNotBlank()) {
                 db.playerDao().getPlayerById(asset.targetId)?.let { p ->
-                    db.playerDao().upsert(p.copy(avatarMediaId = asset.id))
+                    db.playerDao().upsert(
+                        p.copy(
+                            avatarMediaId = asset.id,
+                            photoUrl = asset.remoteUrl.ifBlank { p.photoUrl },
+                            photoStoragePath = asset.storagePath.ifBlank { p.photoStoragePath }
+                        )
+                    )
                 }
             }
             else -> Unit

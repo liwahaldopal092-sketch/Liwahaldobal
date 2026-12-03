@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.room.withTransaction
 import com.example.R
@@ -14,6 +15,7 @@ import com.example.domain.security.ReferralCodeGenerator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -21,6 +23,8 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.storageMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -65,6 +69,10 @@ class FirebaseProductionRepository(
 
     private val functions: FirebaseFunctions by lazy {
         FirebaseFunctions.getInstance(db.app, "us-central1")
+    }
+
+    private val storage: FirebaseStorage by lazy {
+        FirebaseStorage.getInstance(db.app)
     }
 
     private fun requireUserId(): String =
@@ -552,13 +560,17 @@ class FirebaseProductionRepository(
         phoneInput: String,
         favoriteGame: GameId,
         referralCodeInput: String?,
-        avatarPhotoUrl: String?
+        avatarPhotoUrl: String?,
+        onStageChanged: (RegistrationStage) -> Unit = {}
     ): Result<Unit> {
         var docPath = "users_public"
+        var stage = RegistrationStage.IDLE
         return try {
             val user = auth.currentUser
                 ?: throw IllegalStateException("Google Sign-In required first.")
             val uid = user.uid
+            stage = RegistrationStage.AUTH_VERIFIED
+            onStageChanged(stage)
             val email = user.email?.trim().orEmpty().ifBlank { "$uid@google.user" }
             val cleanUsername = usernameInput.trim().replace(" ", "_")
             require(cleanUsername.length in 3..30) { "Username must be 3–30 characters." }
@@ -573,6 +585,7 @@ class FirebaseProductionRepository(
                 .get()
                 .await()
             if (existingUsernames.documents.any { it.id != uid }) {
+                onStageChanged(RegistrationStage.FAILED)
                 return Result.failure(IllegalStateException("Username already exists"))
             }
 
@@ -621,9 +634,10 @@ class FirebaseProductionRepository(
             )
             val walletDoc = existingWallet ?: PlayerWalletDoc(userId = uid)
 
-            val batch = db.batch()
+            // Write verified stage-by-stage with idempotency
+            docPath = "users_public/$uid"
             if (existingPub == null) {
-                batch.set(db.collection("users_public").document(uid), pubDoc.toCreateMap())
+                db.collection("users_public").document(uid).set(pubDoc.toCreateMap()).await()
             } else {
                 val updates = mutableMapOf<String, Any>(
                     "username" to cleanUsername,
@@ -635,22 +649,31 @@ class FirebaseProductionRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 if (!pubDoc.photoUrl.isNullOrBlank()) updates["photoUrl"] = pubDoc.photoUrl
-                batch.update(db.collection("users_public").document(uid), updates)
+                db.collection("users_public").document(uid).update(updates).await()
             }
+            stage = RegistrationStage.PUBLIC_PROFILE_WRITTEN
+            onStageChanged(stage)
+
+            docPath = "users_private/$uid"
             if (existingPriv == null) {
-                batch.set(db.collection("users_private").document(uid), privDoc.toCreateMap())
+                db.collection("users_private").document(uid).set(privDoc.toCreateMap()).await()
             } else if (!cleanPhone.isNullOrBlank() || !refInput.isNullOrBlank()) {
                 val privUpdates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
                 if (!cleanPhone.isNullOrBlank()) privUpdates["phone"] = cleanPhone
                 if (!refInput.isNullOrBlank() && existingPriv.referredByCode.isNullOrBlank()) {
                     privUpdates["referredByCode"] = refInput
                 }
-                batch.update(db.collection("users_private").document(uid), privUpdates)
+                db.collection("users_private").document(uid).update(privUpdates).await()
             }
+            stage = RegistrationStage.PRIVATE_PROFILE_WRITTEN
+            onStageChanged(stage)
+
+            docPath = "wallets/$uid"
             if (existingWallet == null) {
-                batch.set(db.collection("wallets").document(uid), walletDoc.toZeroCreateMap(uid))
+                db.collection("wallets").document(uid).set(walletDoc.toZeroCreateMap(uid)).await()
             }
-            batch.commit().await()
+            stage = RegistrationStage.WALLET_CREATED
+            onStageChanged(stage)
 
             syncCloudAccountToRoom(
                 uid = uid,
@@ -660,11 +683,175 @@ class FirebaseProductionRepository(
                 adminOp = existingAdmin,
                 grantAdminSession = existingAdmin?.active == true
             )
+            stage = RegistrationStage.ROOM_SYNCED
+            onStageChanged(stage)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            onStageChanged(RegistrationStage.FAILED)
+            Log.e("FirebaseRegister", "Registration failed at stage $stage ($docPath): ${e.message}", e)
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(IllegalStateException("[$stage] ${e.message ?: "Registration failed"}", e))
+        }
+    }
+
+    suspend fun uploadAvatarPhoto(
+        context: Context,
+        uri: Uri,
+        previousStoragePath: String? = null
+    ): Result<Pair<String, String>> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val pubPath = "users_public/$uid"
+        return try {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            require(mime.startsWith("image/", ignoreCase = true)) { "Only image files are supported" }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Unable to read selected image")
+            require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) {
+                "Avatar image must be between 1 byte and 5 MB"
+            }
+            val storagePath = "avatars/$uid/avatar_${System.currentTimeMillis()}.jpg"
+            val ref = storage.reference.child(storagePath)
+            val meta = storageMetadata { contentType = mime }
+            ref.putBytes(bytes, meta).await()
+            val downloadUrl = ref.downloadUrl.await().toString()
+
+            db.collection("users_public").document(uid).update(
+                mapOf(
+                    "photoUrl" to downloadUrl,
+                    "photoStoragePath" to storagePath,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            roomDb.playerDao().getPlayerById(uid)?.let { prev ->
+                roomDb.playerDao().upsert(
+                    prev.copy(
+                        photoUrl = downloadUrl,
+                        photoStoragePath = storagePath
+                    )
+                )
+            }
+
+            if (!previousStoragePath.isNullOrBlank() &&
+                previousStoragePath != storagePath &&
+                previousStoragePath.startsWith("avatars/$uid/")
+            ) {
+                runCatching { storage.reference.child(previousStoragePath).delete().await() }
+            }
+            Result.success(downloadUrl to storagePath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, pubPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun uploadCmsMedia(
+        context: Context,
+        assetId: String,
+        uri: Uri,
+        placement: MediaPlacement
+    ): Result<Pair<String, String>> {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        return try {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            require(mime.startsWith("image/", ignoreCase = true)) { "Only image files are supported" }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Unable to read selected image")
+            require(bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) {
+                "CMS media image must be between 1 byte and 8 MB"
+            }
+            val cleanId = sanitizeDocId(assetId)
+            val storagePath = "cms_media/${placement.name.lowercase()}/$cleanId.jpg"
+            val ref = storage.reference.child(storagePath)
+            val meta = storageMetadata {
+                contentType = mime
+                setCustomMetadata("uploadedBy", uid)
+            }
+            ref.putBytes(bytes, meta).await()
+            val downloadUrl = ref.downloadUrl.await().toString()
+            Result.success(downloadUrl to storagePath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchAdminUsersPage(
+        lastCursor: DocumentSnapshot? = null,
+        pageSize: Long = 50L
+    ): Result<AdminUsersPage> {
+        val path = "users_public"
+        return try {
+            requireUserId()
+            val safeLimit = pageSize.coerceIn(10L, 100L)
+            var query: Query = db.collection("users_public")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(safeLimit + 1L)
+            if (lastCursor != null) {
+                query = query.startAfter(lastCursor)
+            }
+            val snap = query.get().await()
+            val docs = snap.documents
+            val hasMore = docs.size > safeLimit.toInt()
+            val pageDocs = docs.take(safeLimit.toInt())
+            val existingRoom = roomDb.playerDao().getAllOnce().associateBy { it.id }
+            val mapped = pageDocs.mapNotNull { docSnap ->
+                val pub = docSnap.toObject(UserPublicProfileDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+                    ?: return@mapNotNull null
+                val targetId = pub.userId.ifBlank { docSnap.id }
+                val prev = existingRoom[targetId]?.toDomain()
+                PlayerAccount(
+                    id = targetId,
+                    username = pub.username.ifBlank { prev?.username ?: targetId.take(8) },
+                    displayNameAr = pub.displayName.ifBlank { prev?.displayNameAr ?: pub.username },
+                    displayNameEn = pub.displayName.ifBlank { prev?.displayNameEn ?: pub.username },
+                    avatarTag = pub.avatarTag.ifBlank { prev?.avatarTag ?: "1V" },
+                    level = pub.level.toInt().coerceAtLeast(1),
+                    xp = pub.xp.toInt().coerceAtLeast(0),
+                    eloRating = pub.eloRating.toInt().coerceIn(100, 5000),
+                    wins = pub.wins.toInt().coerceAtLeast(0),
+                    losses = pub.losses.toInt().coerceAtLeast(0),
+                    winStreak = pub.winStreak.toInt().coerceAtLeast(0),
+                    lossStreak = prev?.lossStreak ?: 0,
+                    isCurrentUser = prev?.isCurrentUser ?: false,
+                    isDemoAccount = false,
+                    isBot = false,
+                    isSuspended = prev?.isSuspended ?: false,
+                    adminRole = prev?.adminRole ?: AdminRole.NONE,
+                    badges = prev?.badges ?: emptyList(),
+                    favoriteGame = GameId.fromCode(pub.favoriteGame.ifBlank { prev?.favoriteGame?.code ?: GameId.BRAIN_DUEL.code }),
+                    email = prev?.email.orEmpty(),
+                    phone = prev?.phone.orEmpty(),
+                    accountStatus = prev?.accountStatus ?: AccountStatus.ACTIVE,
+                    referralCode = prev?.referralCode.orEmpty(),
+                    referredByCode = prev?.referredByCode.orEmpty(),
+                    avatarMediaId = prev?.avatarMediaId.orEmpty(),
+                    photoUrl = pub.photoUrl.orEmpty().ifBlank { prev?.photoUrl.orEmpty() },
+                    photoStoragePath = pub.photoStoragePath.orEmpty().ifBlank { prev?.photoStoragePath.orEmpty() },
+                    createdAt = pub.createdAt?.toDate()?.time ?: prev?.createdAt ?: 0L,
+                    lastLoginAt = pub.lastSeenAt?.toDate()?.time ?: prev?.lastLoginAt ?: 0L,
+                    isPrimarySuperAdmin = prev?.isPrimarySuperAdmin ?: false,
+                    customPermissions = prev?.customPermissions
+                )
+            }
+            Result.success(
+                AdminUsersPage(
+                    users = mapped,
+                    lastSnapshot = pageDocs.lastOrNull(),
+                    hasMore = hasMore
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
             Result.failure(e)
         }
     }
@@ -673,7 +860,8 @@ class FirebaseProductionRepository(
         displayName: String,
         phone: String,
         favoriteGame: GameId,
-        photoUrl: String?
+        photoUrl: String?,
+        photoStoragePath: String? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
         val pubPath = "users_public/$uid"
@@ -689,6 +877,9 @@ class FirebaseProductionRepository(
             )
             if (!photoUrl.isNullOrBlank() && photoUrl.length <= 500) {
                 pubUpdates["photoUrl"] = photoUrl
+            }
+            if (!photoStoragePath.isNullOrBlank() && photoStoragePath.length <= 300) {
+                pubUpdates["photoStoragePath"] = photoStoragePath
             }
             db.collection("users_public").document(uid).update(pubUpdates).await()
 
@@ -819,27 +1010,56 @@ class FirebaseProductionRepository(
         }
     }
 
-    suspend fun internalCloudTestTransfer(
-        toUid: String,
-        amount: Int,
-        note: String = ""
-    ): Result<Unit> {
-        val cleanTarget = sanitizeDocId(toUid)
-        val path = "wallets/$cleanTarget"
+    suspend fun resolveCloudTransferRecipient(query: String): Result<TransferRecipientPreview> {
+        val cleanQuery = query.trim()
         return try {
-            val uid = requireUserId()
-            require(cleanTarget.isNotBlank() && cleanTarget != uid) { "Cannot transfer TEST balance to your own account." }
-            require(amount in 1..10_000_000) { "Transfer amount must be positive SYP (TEST)." }
-            val idemKey = UUID.randomUUID().toString().replace("-", "").take(24)
-            callFunction(
-                "internalTestTransfer",
-                mapOf(
-                    "toUid" to cleanTarget,
-                    "amount" to amount,
-                    "idempotencyKey" to idemKey,
-                    "note" to note.trim().ifBlank { "Internal TEST transfer" }.take(160)
+            requireUserId()
+            require(cleanQuery.isNotBlank()) { "Recipient username or ID is required." }
+            val res = callFunction("resolveTransferRecipient", mapOf("query" to cleanQuery))
+            Result.success(
+                TransferRecipientPreview(
+                    uid = (res["uid"] as? String).orEmpty(),
+                    username = (res["username"] as? String).orEmpty(),
+                    displayName = (res["displayName"] as? String).orEmpty(),
+                    avatarTag = (res["avatarTag"] as? String).orEmpty().ifBlank { "1V" },
+                    photoUrl = (res["photoUrl"] as? String).orEmpty(),
+                    accountStatus = (res["accountStatus"] as? String).orEmpty().ifBlank { "ACTIVE" },
+                    hasWallet = res["hasWallet"] as? Boolean ?: false
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "users_public")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun internalCloudTestTransfer(
+        toUid: String = "",
+        recipientQuery: String = "",
+        amount: Int,
+        note: String = "",
+        idempotencyKey: String = UUID.randomUUID().toString().replace("-", "").take(24)
+    ): Result<Unit> {
+        val cleanTarget = if (toUid.isNotBlank()) sanitizeDocId(toUid) else ""
+        val cleanQuery = recipientQuery.trim()
+        val path = if (cleanTarget.isNotBlank()) "wallets/$cleanTarget" else "wallets"
+        return try {
+            val uid = requireUserId()
+            require(cleanTarget.isNotBlank() || cleanQuery.isNotBlank()) { "Recipient username or ID is required." }
+            if (cleanTarget.isNotBlank()) {
+                require(cleanTarget != uid) { "Cannot transfer CLUB POINTS to your own account." }
+            }
+            require(amount in 1..10_000_000) { "Transfer amount must be positive CLUB POINTS." }
+            val payload = mutableMapOf<String, Any?>(
+                "amount" to amount,
+                "idempotencyKey" to idempotencyKey.trim().ifBlank { UUID.randomUUID().toString().replace("-", "").take(24) },
+                "note" to note.trim().ifBlank { "CLUB POINTS sandbox transfer" }.take(160)
+            )
+            if (cleanTarget.isNotBlank()) payload["toUid"] = cleanTarget
+            if (cleanQuery.isNotBlank()) payload["recipientQuery"] = cleanQuery
+            callFunction("internalTestTransfer", payload)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1599,7 +1819,7 @@ class FirebaseProductionRepository(
         myFinalScore: Int,
         opponentFinalScore: Int,
         isHost: Boolean
-    ): Result<Unit> {
+    ): Result<OnlineMatchSettlementResult> {
         val cleanId = sanitizeDocId(matchId)
         val sessionPath = "match_sessions/$cleanId"
         return try {
@@ -1610,10 +1830,10 @@ class FirebaseProductionRepository(
 
             if (session.status == "CANCELLED") {
                 refundCancelledMatchIfNeeded(cleanId)
-                return Result.success(Unit)
+                return Result.success(OnlineMatchSettlementResult.Cancelled(cleanId))
             }
 
-            callFunction(
+            val res = callFunction(
                 "settleMatch",
                 mapOf(
                     "matchId" to cleanId,
@@ -1621,8 +1841,122 @@ class FirebaseProductionRepository(
                     "opponentScore" to opponentFinalScore.coerceAtLeast(0)
                 )
             )
-            acknowledgeMatchedTicketCleanup(GameId.fromCode(session.gameId))
-            Result.success(Unit)
+            val status = (res["status"] as? String).orEmpty().uppercase()
+            val awaitConf = (res["awaitConfirmation"] as? Boolean) ?: false
+            val disputed = (res["disputed"] as? Boolean) ?: false
+            val settled = (res["settled"] as? Boolean) ?: false
+
+            when {
+                disputed || status == "DISPUTED" -> Result.success(
+                    OnlineMatchSettlementResult.Disputed(
+                        matchId = cleanId,
+                        reason = (res["reason"] as? String).orEmpty().ifBlank { "Player result reports did not match" }
+                    )
+                )
+                awaitConf || status == "AWAITING_CONFIRMATION" -> Result.success(
+                    OnlineMatchSettlementResult.AwaitingConfirmation(
+                        matchId = cleanId,
+                        confirmationDeadlineMs = (res["confirmationDeadlineMs"] as? Number)?.toLong() ?: 0L
+                    )
+                )
+                settled || status == "COMPLETED" -> {
+                    acknowledgeMatchedTicketCleanup(GameId.fromCode(session.gameId))
+                    Result.success(
+                        OnlineMatchSettlementResult.Settled(
+                            matchId = cleanId,
+                            winnerUid = res["winnerUid"] as? String,
+                            draw = (res["draw"] as? Boolean) ?: false,
+                            winnerReward = (res["winnerReward"] as? Number)?.toInt() ?: session.winnerReward.toInt(),
+                            platformFee = (res["platformFee"] as? Number)?.toInt() ?: session.platformFee.toInt()
+                        )
+                    )
+                }
+                else -> Result.success(
+                    OnlineMatchSettlementResult.AwaitingConfirmation(
+                        matchId = cleanId,
+                        confirmationDeadlineMs = (res["confirmationDeadlineMs"] as? Number)?.toLong() ?: 0L
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, sessionPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimMatchTimeoutResolution(
+        matchId: String,
+        outcome: String = "DRAW_REFUND"
+    ): Result<OnlineMatchSettlementResult> {
+        val cleanId = sanitizeDocId(matchId)
+        val sessionPath = "match_sessions/$cleanId"
+        return try {
+            requireUserId()
+            val res = callFunction(
+                "resolveMatchDispute",
+                mapOf(
+                    "matchId" to cleanId,
+                    "outcome" to outcome,
+                    "timeoutClaim" to true,
+                    "reason" to "Participant timeout claim after confirmation window"
+                )
+            )
+            val status = (res["status"] as? String).orEmpty().uppercase()
+            if (status == "CANCELLED") {
+                Result.success(OnlineMatchSettlementResult.Cancelled(cleanId))
+            } else {
+                Result.success(
+                    OnlineMatchSettlementResult.Settled(
+                        matchId = cleanId,
+                        winnerUid = res["winnerUid"] as? String,
+                        draw = (res["draw"] as? Boolean) ?: false,
+                        winnerReward = (res["winnerReward"] as? Number)?.toInt() ?: 0,
+                        platformFee = (res["platformFee"] as? Number)?.toInt() ?: 0
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, sessionPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminResolveMatchDispute(
+        matchId: String,
+        outcome: String,
+        reason: String
+    ): Result<OnlineMatchSettlementResult> {
+        val cleanId = sanitizeDocId(matchId)
+        val sessionPath = "match_sessions/$cleanId"
+        return try {
+            requireUserId()
+            val res = callFunction(
+                "resolveMatchDispute",
+                mapOf(
+                    "matchId" to cleanId,
+                    "outcome" to outcome,
+                    "timeoutClaim" to false,
+                    "reason" to reason.trim().ifBlank { "Admin dispute resolution" }.take(200)
+                )
+            )
+            val status = (res["status"] as? String).orEmpty().uppercase()
+            if (status == "CANCELLED") {
+                Result.success(OnlineMatchSettlementResult.Cancelled(cleanId))
+            } else {
+                Result.success(
+                    OnlineMatchSettlementResult.Settled(
+                        matchId = cleanId,
+                        winnerUid = res["winnerUid"] as? String,
+                        draw = (res["draw"] as? Boolean) ?: false,
+                        winnerReward = (res["winnerReward"] as? Number)?.toInt() ?: 0,
+                        platformFee = (res["platformFee"] as? Number)?.toInt() ?: 0
+                    )
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1997,7 +2331,9 @@ class FirebaseProductionRepository(
                             displayNameAr = doc.displayName.ifBlank { prev.displayNameAr },
                             displayNameEn = doc.displayName.ifBlank { prev.displayNameEn },
                             avatarTag = doc.avatarTag.ifBlank { prev.avatarTag },
-                            avatarMediaId = doc.photoUrl ?: prev.avatarMediaId,
+                            avatarMediaId = prev.avatarMediaId.takeIf { !it.startsWith("http") }.orEmpty(),
+                            photoUrl = doc.photoUrl?.takeIf { it.isNotBlank() } ?: prev.photoUrl,
+                            photoStoragePath = doc.photoStoragePath?.takeIf { it.isNotBlank() } ?: prev.photoStoragePath,
                             level = doc.level.toInt().coerceAtLeast(1),
                             xp = doc.xp.toInt().coerceAtLeast(0),
                             eloRating = doc.eloRating.toInt().coerceIn(100, 5000),
@@ -2028,7 +2364,9 @@ class FirebaseProductionRepository(
                             adminRoleName = AdminRole.NONE.name,
                             badgesJoined = "",
                             favoriteGameCode = doc.favoriteGame.ifBlank { GameId.BRAIN_DUEL.code },
-                            avatarMediaId = doc.photoUrl.orEmpty(),
+                            avatarMediaId = "",
+                            photoUrl = doc.photoUrl.orEmpty(),
+                            photoStoragePath = doc.photoStoragePath.orEmpty(),
                             accountStatusName = AccountStatus.ACTIVE.name,
                             createdAt = doc.createdAt?.toDate()?.time ?: nowMs,
                             lastLoginAt = doc.lastSeenAt?.toDate()?.time ?: nowMs
@@ -2231,7 +2569,9 @@ class FirebaseProductionRepository(
                     accountStatusName = status.name,
                     referralCode = priv?.referralCode ?: prev?.referralCode.orEmpty(),
                     referredByCode = priv?.referredByCode ?: prev?.referredByCode.orEmpty(),
-                    avatarMediaId = pub.photoUrl ?: prev?.avatarMediaId.orEmpty(),
+                    avatarMediaId = prev?.avatarMediaId?.takeIf { !it.startsWith("http") }.orEmpty(),
+                    photoUrl = pub.photoUrl?.takeIf { it.isNotBlank() } ?: prev?.photoUrl.orEmpty(),
+                    photoStoragePath = pub.photoStoragePath?.takeIf { it.isNotBlank() } ?: prev?.photoStoragePath.orEmpty(),
                     passwordHash = optionalPasswordHash.ifBlank { prev?.passwordHash.orEmpty() },
                     passwordSalt = optionalPasswordSalt.ifBlank { prev?.passwordSalt.orEmpty() },
                     recoveryKeyHash = prev?.recoveryKeyHash.orEmpty(),

@@ -12,13 +12,17 @@ const {
   handleAdminAdjustWallet,
   handleReserveMatchEntry,
   handleSettleMatch,
+  handleResolveMatchDispute,
   handleAdminSetAccountStatus,
   handleAttemptRealWithdrawal,
   handleRequestTestTopUp,
   handleAdminReviewTestTopUp,
+  handleResolveTransferRecipient,
   handleInternalTestTransfer,
   handleCancelMatchAndRefund,
   handleAdminAssignRole,
+  handleRequestWithdrawal,
+  handleAdvanceWithdrawalLifecycle,
 } = require('./lib/financialCore');
 
 const DATABASE_ID = 'ai-studio-android-1v1club-fd9b4690-6757-469f-911a-ae311ba0f8d8';
@@ -105,6 +109,27 @@ exports.settleMatch = wrapCallable((request) =>
     db,
     auth: request.auth,
     payload: request.data,
+    now,
+    serverTimestamp,
+  })
+);
+
+exports.submitMatchResult = wrapCallable((request) =>
+  handleSettleMatch({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
+    serverTimestamp,
+  })
+);
+
+exports.resolveMatchDispute = wrapCallable((request) =>
+  handleResolveMatchDispute({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
     serverTimestamp,
   })
 );
@@ -137,6 +162,16 @@ exports.requestTestTopUp = wrapCallable((request) =>
   })
 );
 
+exports.requestPointsPurchase = wrapCallable((request) =>
+  handleRequestTestTopUp({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
+    serverTimestamp,
+  })
+);
+
 exports.adminReviewTestTopUp = wrapCallable((request) =>
   handleAdminReviewTestTopUp({
     db,
@@ -144,6 +179,14 @@ exports.adminReviewTestTopUp = wrapCallable((request) =>
     payload: request.data,
     now,
     serverTimestamp,
+  })
+);
+
+exports.resolveTransferRecipient = wrapCallable((request) =>
+  handleResolveTransferRecipient({
+    db,
+    auth: request.auth,
+    payload: request.data,
   })
 );
 
@@ -171,6 +214,26 @@ exports.adminAssignRole = wrapCallable((request) =>
     db,
     auth: request.auth,
     payload: request.data,
+    serverTimestamp,
+  })
+);
+
+exports.requestWithdrawal = wrapCallable((request) =>
+  handleRequestWithdrawal({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
+    serverTimestamp,
+  })
+);
+
+exports.advanceWithdrawalLifecycle = wrapCallable((request) =>
+  handleAdvanceWithdrawalLifecycle({
+    db,
+    auth: request.auth,
+    payload: request.data,
+    now,
     serverTimestamp,
   })
 );

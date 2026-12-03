@@ -64,6 +64,7 @@ data class UserPublicProfileDoc(
     val displayName: String = "",
     val avatarTag: String = "1V",
     val photoUrl: String? = null,
+    val photoStoragePath: String? = null,
     val level: Long = 1L,
     val xp: Long = 0L,
     val eloRating: Long = 1200L,
@@ -89,6 +90,7 @@ data class UserPublicProfileDoc(
         "displayName" to displayName,
         "avatarTag" to avatarTag,
         "photoUrl" to photoUrl,
+        "photoStoragePath" to photoStoragePath,
         "level" to 1L,
         "xp" to 0L,
         "eloRating" to 1200L,
@@ -147,6 +149,8 @@ data class PlayerWalletDoc(
     val promoPoints: Long = 0L,
     val competitionPoints: Long = 0L,
     val walletMode: String = "TEST",
+    val mode: String = "SANDBOX_POINTS",
+    val unit: String = "CLUB_POINTS",
     @get:PropertyName("isRealMoney")
     @PropertyName("isRealMoney")
     val isRealMoney: Boolean = false,
@@ -178,6 +182,8 @@ data class PlayerWalletDoc(
         "promoPoints" to 0L,
         "competitionPoints" to 0L,
         "walletMode" to "TEST",
+        "mode" to "SANDBOX_POINTS",
+        "unit" to "CLUB_POINTS",
         "isRealMoney" to false,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
@@ -199,6 +205,8 @@ data class WalletTransactionDoc(
     val description: String = "",
     val status: String = "COMPLETED",
     val walletMode: String = "TEST",
+    val mode: String = "SANDBOX_POINTS",
+    val unit: String = "CLUB_POINTS",
     @get:PropertyName("isRealMoney")
     @PropertyName("isRealMoney")
     val isRealMoney: Boolean = false,
@@ -216,6 +224,8 @@ data class WalletTransactionDoc(
         "description" to description,
         "status" to status,
         "walletMode" to "TEST",
+        "mode" to "SANDBOX_POINTS",
+        "unit" to "CLUB_POINTS",
         "isRealMoney" to false,
         "createdAt" to FieldValue.serverTimestamp()
     )
@@ -445,6 +455,8 @@ data class TestTopUpRequestDoc(
     val note: String = "",
     val status: String = "PENDING_REVIEW",
     val walletMode: String = "TEST",
+    val mode: String = "SANDBOX_POINTS",
+    val unit: String = "CLUB_POINTS",
     @get:PropertyName("isRealMoney")
     @PropertyName("isRealMoney")
     val isRealMoney: Boolean = false,
@@ -483,4 +495,32 @@ data class UserNotificationDoc(
     @PropertyName("isRead")
     val isRead: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+sealed interface OnlineMatchSettlementResult {
+    data class Settled(
+        val matchId: String,
+        val winnerUid: String?,
+        val draw: Boolean,
+        val winnerReward: Int,
+        val platformFee: Int
+    ) : OnlineMatchSettlementResult
+
+    data class AwaitingConfirmation(
+        val matchId: String,
+        val confirmationDeadlineMs: Long = 0L
+    ) : OnlineMatchSettlementResult
+
+    data class Disputed(
+        val matchId: String,
+        val reason: String
+    ) : OnlineMatchSettlementResult
+
+    data class Cancelled(val matchId: String) : OnlineMatchSettlementResult
+}
+
+data class AdminUsersPage(
+    val users: List<com.example.domain.model.PlayerAccount>,
+    val lastSnapshot: com.google.firebase.firestore.DocumentSnapshot?,
+    val hasMore: Boolean
 )

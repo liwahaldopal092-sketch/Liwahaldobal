@@ -26,8 +26,8 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.i18n.v2Strings
 import com.example.ui.ClubUiState
+import com.example.ui.components.ClubAvatarImage
 import com.example.ui.components.GlassCard
-import com.example.ui.components.LocalMediaAssetImage
 import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.divisionColor
@@ -94,14 +94,15 @@ fun ProfileScreen(
                                 .background(Brush.linearGradient(listOf(ElectricPurple, ElectricCyan))),
                             contentAlignment = Alignment.Center
                         ) {
-                            val rendered = LocalMediaAssetImage(
-                                filePath = avatarPath,
+                            ClubAvatarImage(
+                                photoUrl = user?.photoUrl,
+                                localFilePath = avatarPath,
+                                avatarTag = user?.avatarTag ?: "1V1",
                                 contentDescription = user?.username ?: "Avatar",
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                fallbackTextStyle = MaterialTheme.typography.titleMedium,
+                                fallbackTextColor = MaterialTheme.colorScheme.onPrimary
                             )
-                            if (!rendered) {
-                                Text(user?.avatarTag ?: "1V1", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
-                            }
                         }
                         Column {
                             Text(
@@ -210,7 +211,7 @@ fun ProfileScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${v2.referralStatsLabel}: $completedCount • +${SypCurrencyFormatter.formatSyp(referralPointsEarned, lang)}",
+                    text = "${v2.referralStatsLabel}: $completedCount • +${SypCurrencyFormatter.formatClubPoints(referralPointsEarned, lang)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary
                 )

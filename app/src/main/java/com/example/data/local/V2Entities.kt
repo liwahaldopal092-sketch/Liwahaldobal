@@ -154,18 +154,22 @@ data class MediaAssetEntity(
     val targetId: String,
     val mimeType: String,
     val sizeBytes: Long,
-    val createdAt: Long
+    val createdAt: Long,
+    val remoteUrl: String = "",
+    val storagePath: String = ""
 ) {
     fun toDomain() = MediaAsset(
         id = id, titleAr = titleAr, titleEn = titleEn, filePath = filePath,
         placement = MediaPlacement.entries.firstOrNull { it.name == placementName } ?: MediaPlacement.GENERAL,
-        targetId = targetId, mimeType = mimeType, sizeBytes = sizeBytes, createdAt = createdAt
+        targetId = targetId, mimeType = mimeType, sizeBytes = sizeBytes, createdAt = createdAt,
+        remoteUrl = remoteUrl, storagePath = storagePath
     )
 
     companion object {
         fun fromDomain(m: MediaAsset) = MediaAssetEntity(
             m.id, m.titleAr, m.titleEn, m.filePath, m.placement.name,
-            m.targetId, m.mimeType, m.sizeBytes, m.createdAt
+            m.targetId, m.mimeType, m.sizeBytes, m.createdAt,
+            m.remoteUrl, m.storagePath
         )
     }
 }

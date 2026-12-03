@@ -43,6 +43,25 @@ object SypCurrencyFormatter {
         return if (language == AppLanguage.AR) "$sign$absNum ل.س (تجريبي)" else "${sign}SYP $absNum (TEST)"
     }
 
+    fun unitClubPointsShort(language: AppLanguage): String =
+        if (language == AppLanguage.AR) "نقطة نادي (اختباري)" else "CLUB POINTS (SANDBOX)"
+
+    fun formatClubPoints(amount: Int, language: AppLanguage): String {
+        val formatted = formatNumber(amount)
+        return if (language == AppLanguage.AR) "$formatted نقطة نادي (اختباري)" else "$formatted CLUB POINTS (SANDBOX)"
+    }
+
+    fun formatClubPointsCompact(amount: Int, language: AppLanguage): String {
+        val formatted = formatNumber(amount)
+        return if (language == AppLanguage.AR) "$formatted نقطة" else "$formatted CP"
+    }
+
+    fun formatSignedClubPoints(amount: Int, language: AppLanguage): String {
+        val sign = if (amount >= 0) "+" else "-"
+        val absNum = formatNumber(abs(amount))
+        return if (language == AppLanguage.AR) "$sign$absNum نقطة نادي (اختباري)" else "$sign$absNum CLUB POINTS (SANDBOX)"
+    }
+
     fun convertLegacyPointsToSyp(legacyPoints: Int, conversionRate: Double): Int {
         if (legacyPoints <= 0) return 0
         val safeRate = conversionRate.coerceIn(0.01, 100_000.0)

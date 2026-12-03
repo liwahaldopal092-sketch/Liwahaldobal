@@ -395,20 +395,30 @@ test('Matchmaking queue enforces deterministic key, atomic pairing, 25%/75% pool
     p1Db.collection('match_sessions').doc(matchId).update({
       hostScore: 5,
       guestScore: 3,
-      hostSubmitted: true,
-      guestSubmitted: true,
-      winnerUid: 'player_1',
-      status: 'COMPLETED',
       stateSeq: 2,
       updatedAt: tsPast(1000),
     })
   );
 
-  // Terminal state lock: participants cannot mutate scores after COMPLETED
+  // Zero-trust rule: participants CANNOT directly self-settle COMPLETED or DISPUTED (Cloud Functions Admin SDK only)
+  await assertFails(
+    p1Db.collection('match_sessions').doc(matchId).update({
+      hostScore: 5,
+      guestScore: 3,
+      hostSubmitted: true,
+      guestSubmitted: true,
+      winnerUid: 'player_1',
+      status: 'COMPLETED',
+      stateSeq: 3,
+      updatedAt: tsPast(800),
+    })
+  );
+
   await assertFails(
     p2Db.collection('match_sessions').doc(matchId).update({
       guestScore: 99,
       winnerUid: 'player_2',
+      status: 'COMPLETED',
       stateSeq: 3,
       updatedAt: tsPast(500),
     })
@@ -965,9 +975,45 @@ test('Granular admin permissions, SUPPORT role, test_topup_requests, admin_audit
     })
   );
 
+  // Owner can update photoUrl and photoStoragePath
+  await assertSucceeds(
+    p1Db.collection('users_public').doc('player_1').update({
+      photoUrl: 'https://firebasestorage.googleapis.com/v0/b/demo/o/avatar.jpg',
+      photoStoragePath: 'avatars/player_1/avatar_1.jpg',
+      updatedAt: tsPast(1100),
+    })
+  );
+
+  // Server-only financial core collections reject client writes while allowing scoped admin reads
+  await assertFails(
+    ownerDb.collection('platform_ledger').doc('led_1').set({
+      txId: 'led_1',
+      uid: 'player_1',
+      type: 'FORGED',
+      points: 1000,
+    })
+  );
+  await assertFails(
+    ownerDb.collection('platform_treasury').doc('club_points').set({
+      totalCommissionPoints: 99999,
+    })
+  );
+  await assertFails(
+    p1Db.collection('match_disputes').doc('m_disp_1').set({
+      matchId: 'm_disp_1',
+      participantUids: ['player_1', 'player_2'],
+      status: 'OPEN',
+    })
+  );
+  await assertFails(
+    p1Db.collection('withdrawal_requests').doc('wd_1').set({
+      userId: 'player_1',
+      amount: 500,
+      status: 'PENDING',
+    })
+  );
+
   // idempotencyKeys are locked against all client access (Cloud Functions Admin SDK only)
   await assertFails(ownerDb.collection('idempotencyKeys').doc('k1').set({ uid: 'owner_uid' }));
   await assertFails(p1Db.collection('idempotencyKeys').doc('k1').get());
 });
-
-

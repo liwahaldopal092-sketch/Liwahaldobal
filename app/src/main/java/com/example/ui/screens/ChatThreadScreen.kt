@@ -737,7 +737,12 @@ private fun ChatMessageBubble(
                         MessageType.IMAGE -> {
                             if (msg.attachmentPath.isNotBlank()) {
                                 Box(modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp))) {
-                                    LocalMediaAssetImage(filePath = msg.attachmentPath, contentDescription = "Shared Image", modifier = Modifier.fillMaxSize())
+                                    LocalMediaAssetImage(
+                                        filePath = msg.attachmentPath,
+                                        remoteUrl = msg.attachmentPath.takeIf { it.startsWith("http", ignoreCase = true) },
+                                        contentDescription = "Shared Image",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                             }
                             if (msg.bodyText.isNotBlank()) Text(msg.bodyText, style = MaterialTheme.typography.bodyMedium, color = OneVOneTheme.colors.textPrimary)

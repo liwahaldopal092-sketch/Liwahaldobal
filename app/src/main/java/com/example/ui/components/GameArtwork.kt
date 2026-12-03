@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -21,10 +24,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.domain.model.GameId
 import com.example.ui.theme.*
@@ -35,35 +42,108 @@ fun LocalMediaAssetImage(
     filePath: String?,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    remoteUrl: String? = null
 ): Boolean {
-    val bitmap = remember(filePath) {
-        if (filePath.isNullOrBlank()) null
-        else {
-            val file = File(filePath)
-            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() else null
+    val cleanRemote = remoteUrl?.trim()?.takeIf { it.startsWith("http", ignoreCase = true) }
+    val localFileExists = remember(filePath) {
+        !filePath.isNullOrBlank() && !filePath.startsWith("http", ignoreCase = true) && File(filePath).exists()
+    }
+    if (localFileExists) {
+        val bitmap = remember(filePath) {
+            runCatching { BitmapFactory.decodeFile(File(filePath!!).absolutePath)?.asImageBitmap() }.getOrNull()
+        }
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = modifier
+            )
+            return true
         }
     }
-    return if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = contentDescription,
-            contentScale = contentScale,
-            modifier = modifier
-        )
-        true
-    } else false
+    if (!cleanRemote.isNullOrBlank()) {
+        val context = LocalContext.current
+        var loadFailed by remember(cleanRemote) { mutableStateOf(false) }
+        if (!loadFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(cleanRemote)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                onError = { loadFailed = true },
+                modifier = modifier
+            )
+            return true
+        }
+    }
+    return false
+}
+
+@Composable
+fun ClubAvatarImage(
+    photoUrl: String?,
+    localFilePath: String?,
+    avatarTag: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    fallbackTextStyle: TextStyle = MaterialTheme.typography.titleSmall,
+    fallbackTextColor: Color = PureWhite
+) {
+    val cleanRemote = photoUrl?.trim()?.takeIf { it.startsWith("http", ignoreCase = true) }
+    val cleanLocal = localFilePath?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("http", ignoreCase = true) }
+    val context = LocalContext.current
+    val localFile = remember(cleanLocal) { cleanLocal?.let(::File)?.takeIf { it.exists() } }
+    var remoteFailed by remember(cleanRemote) { mutableStateOf(false) }
+
+    when {
+        !cleanRemote.isNullOrBlank() && !remoteFailed -> {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(cleanRemote)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { remoteFailed = true },
+                modifier = modifier
+            )
+        }
+        localFile != null -> {
+            val bitmap = remember(localFile.absolutePath) {
+                runCatching { BitmapFactory.decodeFile(localFile.absolutePath)?.asImageBitmap() }.getOrNull()
+            }
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = modifier
+                )
+            } else {
+                Text(avatarTag.ifBlank { "1V1" }, style = fallbackTextStyle, color = fallbackTextColor, fontWeight = FontWeight.Bold)
+            }
+        }
+        else -> {
+            Text(avatarTag.ifBlank { "1V1" }, style = fallbackTextStyle, color = fallbackTextColor, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @Composable
 fun GameCoverArtwork(
     gameId: GameId,
     modifier: Modifier = Modifier,
-    customMediaPath: String? = null
+    customMediaPath: String? = null,
+    remoteMediaUrl: String? = null
 ) {
     Box(modifier = modifier.background(DeepNavySurface)) {
         val renderedCustom = LocalMediaAssetImage(
             filePath = customMediaPath,
+            remoteUrl = remoteMediaUrl,
             contentDescription = "${gameId.code} custom cover",
             modifier = Modifier.fillMaxSize()
         )

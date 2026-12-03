@@ -206,14 +206,13 @@ fun PlayersDirectoryScreen(
                                         .background(Brush.linearGradient(listOf(ElectricPurple, ElectricCyan))),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    val rendered = LocalMediaAssetImage(
-                                        filePath = avatarPath,
+                                    ClubAvatarImage(
+                                        photoUrl = player.photoUrl,
+                                        localFilePath = avatarPath,
+                                        avatarTag = player.avatarTag,
                                         contentDescription = player.username,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    if (!rendered) {
-                                        Text(player.avatarTag, style = MaterialTheme.typography.titleSmall, color = PureWhite, fontWeight = FontWeight.Bold)
-                                    }
                                 }
                                 Box(
                                     modifier = Modifier
@@ -415,14 +414,14 @@ fun PlayerPublicProfileScreen(
                                         .background(Brush.linearGradient(listOf(ElectricPurple, ElectricCyan))),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    val rendered = LocalMediaAssetImage(
-                                        filePath = avatarPath,
+                                    ClubAvatarImage(
+                                        photoUrl = player.photoUrl,
+                                        localFilePath = avatarPath,
+                                        avatarTag = player.avatarTag,
                                         contentDescription = player.username,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
+                                        fallbackTextStyle = MaterialTheme.typography.titleLarge
                                     )
-                                    if (!rendered) {
-                                        Text(player.avatarTag, style = MaterialTheme.typography.titleLarge, color = PureWhite, fontWeight = FontWeight.Bold)
-                                    }
                                 }
                                 Column {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -466,7 +465,7 @@ fun PlayerPublicProfileScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("own_profile_points_banner")
                             ) {
                                 Text(
-                                    text = "${if (isAr) "رصيدك الخاص" else "Private Wallet Balance"}: ${SypCurrencyFormatter.formatSyp(state.wallet.currentPoints, lang)}",
+                                    text = "${if (isAr) "رصيدك الخاص" else "Private Wallet Balance"}: ${SypCurrencyFormatter.formatClubPoints(state.wallet.currentPoints, lang)}",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = EmeraldWin,
                                     modifier = Modifier.padding(10.dp)

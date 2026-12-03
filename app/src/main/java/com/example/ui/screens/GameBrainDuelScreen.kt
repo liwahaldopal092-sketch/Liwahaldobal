@@ -38,6 +38,7 @@ fun GameBrainDuelScreen(
     onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
     remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
+    onClaimOnlineTimeout: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -181,10 +182,13 @@ fun GameBrainDuelScreen(
             ) {
                 val finalRec = settledRecord
                 if (finalRec != null) {
+                    val mSessionId = setup.matchSessionId?.takeIf { it.isNotBlank() }
                     MatchSettlementCard(
                         record = finalRec,
                         onPlayAgain = { matchSessionKey++ },
-                        onExit = onBack
+                        onExit = onBack,
+                        onlineSettlement = if (mSessionId != null) state.lastOnlineSettlement else null,
+                        onClaimTimeout = mSessionId?.let { id -> { onClaimOnlineTimeout(id) } }
                     )
                 } else if (currentQuestion != null) {
                     // Scoreboard HUD

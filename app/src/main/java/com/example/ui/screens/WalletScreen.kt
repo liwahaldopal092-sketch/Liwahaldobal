@@ -1,15 +1,21 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -20,10 +26,12 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.i18n.v2Strings
 import com.example.ui.ClubUiState
+import com.example.ui.components.ClubAvatarImage
 import com.example.ui.components.GlassCard
 import com.example.ui.components.NeonGradientButton
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.*
+import java.util.UUID
 
 @Composable
 fun WalletScreen(
@@ -33,7 +41,9 @@ fun WalletScreen(
     onBlockedWithdrawClick: () -> Unit,
     onBlockedTransferClick: () -> Unit,
     onRequestTestTopUp: (Int, String) -> Unit = { _, _ -> },
-    onInternalTestTransfer: (String, Int, String) -> Unit = { _, _, _ -> }
+    onLookupTransferRecipient: (String) -> Unit = {},
+    onClearTransferPreview: () -> Unit = {},
+    onInternalTestTransfer: (String, Int, String, String?) -> Unit = { _, _, _, _ -> }
 ) {
     val s = LocalStrings.current
     val v2 = v2Strings(state.language)
@@ -50,6 +60,9 @@ fun WalletScreen(
     var transferRecipient by remember { mutableStateOf("") }
     var transferAmount by remember { mutableStateOf("250") }
     var transferNote by remember { mutableStateOf("") }
+    var draftIdempotencyKey by rememberSaveable {
+        mutableStateOf(UUID.randomUUID().toString().replace("-", "").take(24))
+    }
 
     val eligibleTransferPeers = remember(state.allPlayers, uid) {
         state.allPlayers.filter {
@@ -109,10 +122,19 @@ fun WalletScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = v2.testModeBanner,
+                    text = if (isAr)
+                        "نقاط نادي تجريبية (CLUB POINTS SANDBOX) — لا توجد أموال حقيقية مفعّلة"
+                    else
+                        "CLUB POINTS (SANDBOX) — No real money active",
                     style = MaterialTheme.typography.titleSmall,
                     color = AmberGold,
                     fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = v2.testModeBanner,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OneVOneTheme.colors.textSecondary
                 )
             }
         }
@@ -133,24 +155,24 @@ fun WalletScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    SypCurrencyFormatter.formatTestSyp(state.wallet.currentPoints, lang),
+                    SypCurrencyFormatter.formatClubPoints(state.wallet.currentPoints, lang),
                     style = MaterialTheme.typography.displayLarge,
                     color = OneVOneTheme.colors.textPrimary,
                     modifier = Modifier.testTag("wallet_total_points")
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CategoryChip(v2.purchasedPointsLabel, SypCurrencyFormatter.formatTestSyp(state.wallet.purchasedPoints, lang), OneVOneTheme.colors.blue, Modifier.weight(1f))
-                    CategoryChip(v2.promoPointsLabel, SypCurrencyFormatter.formatTestSyp(state.wallet.promoPoints, lang), OneVOneTheme.colors.gold, Modifier.weight(1f))
-                    CategoryChip(v2.competitionPointsLabel, SypCurrencyFormatter.formatTestSyp(state.wallet.competitionPoints, lang), OneVOneTheme.colors.win, Modifier.weight(1f))
+                    CategoryChip(v2.purchasedPointsLabel, SypCurrencyFormatter.formatClubPointsCompact(state.wallet.purchasedPoints, lang), OneVOneTheme.colors.blue, Modifier.weight(1f))
+                    CategoryChip(v2.promoPointsLabel, SypCurrencyFormatter.formatClubPointsCompact(state.wallet.promoPoints, lang), OneVOneTheme.colors.gold, Modifier.weight(1f))
+                    CategoryChip(v2.competitionPointsLabel, SypCurrencyFormatter.formatClubPointsCompact(state.wallet.competitionPoints, lang), OneVOneTheme.colors.win, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${s.availableLabel}: ${SypCurrencyFormatter.formatTestSyp(state.wallet.availablePoints, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.win)
-                    Text("${s.reservedLabel}: ${SypCurrencyFormatter.formatTestSyp(state.wallet.reservedPoints, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.gold)
+                    Text("${s.availableLabel}: ${SypCurrencyFormatter.formatClubPoints(state.wallet.availablePoints, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.win)
+                    Text("${s.reservedLabel}: ${SypCurrencyFormatter.formatClubPoints(state.wallet.reservedPoints, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.gold)
                 }
                 Spacer(Modifier.height(2.dp))
-                Text("${s.earnedLabel}: ${SypCurrencyFormatter.formatTestSyp(state.wallet.totalEarned, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.cyan)
+                Text("${s.earnedLabel}: ${SypCurrencyFormatter.formatClubPoints(state.wallet.totalEarned, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.cyan)
             }
         }
 
@@ -181,6 +203,46 @@ fun WalletScreen(
             }
         }
 
+        // Withdrawals Roadmap (Scaffolded - Sandbox Disabled)
+        item {
+            GlassCard(accentColor = SubtleDivider) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = AmberGold)
+                        Text(
+                            text = if (isAr) "خارطة السحب المالي (معطّلة في الاختبار)" else "Withdrawals Roadmap (Sandbox Disabled)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = OneVOneTheme.colors.textPrimary
+                        )
+                    }
+                    StatusBadge("withdrawalsEnabled = false", CrimsonAlert)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (isAr)
+                        "مراحل الطلب المعتمدة عند التفعيل المستقبلي: PENDING → UNDER_REVIEW → APPROVED → PROCESSING → PAID. حالياً الرصيد مخصص للاختبار فقط."
+                    else
+                        "Future settlement lifecycle: PENDING → UNDER_REVIEW → APPROVED → PROCESSING → PAID. Currently locked in CLUB POINTS sandbox mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OneVOneTheme.colors.textSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onBlockedWithdrawClick,
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("withdraw_roadmap_disabled_btn")
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isAr) "طلبات السحب مغلقة (نقاط اختبارية فقط)" else "Withdrawals Disabled (Sandbox Points Only)")
+                }
+            }
+        }
+
         // Request Simulated TEST Top-Up (Admin-Reviewed Cloud Workflow)
         item {
             GlassCard(accentColor = ElectricCyan) {
@@ -202,7 +264,7 @@ fun WalletScreen(
                     OutlinedTextField(
                         value = topUpAmount,
                         onValueChange = { topUpAmount = it.filter(Char::isDigit) },
-                        label = { Text(if (isAr) "المبلغ (ل.س تجريبي)" else "Amount (SYP TEST)") },
+                        label = { Text(if (isAr) "المبلغ (نقاط نادي)" else "Amount (CLUB POINTS)") },
                         singleLine = true,
                         modifier = Modifier.weight(0.45f).testTag("test_topup_amount_input")
                     )
@@ -248,7 +310,7 @@ fun WalletScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(SypCurrencyFormatter.formatTestSyp(req.amount, lang), style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                                Text(SypCurrencyFormatter.formatClubPoints(req.amount, lang), style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textPrimary, fontWeight = FontWeight.SemiBold)
                                 Text(req.reviewNote.ifBlank { req.note }, style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                             }
                             StatusBadge(req.status.name, statusColor)
@@ -268,9 +330,9 @@ fun WalletScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (isAr)
-                        "تحويل داخلي لأرصدة الاختبار (TEST) فقط بين حسابات اللاعبين النشطين."
+                        "تحويل داخلي لنقاط النادي التجريبية (CLUB POINTS) بين حسابات اللاعبين النشطين."
                     else
-                        "Transfer cloud TEST balance strictly between eligible active TEST accounts.",
+                        "Transfer sandbox CLUB POINTS strictly between verified active accounts.",
                     style = MaterialTheme.typography.bodySmall,
                     color = OneVOneTheme.colors.textSecondary
                 )
@@ -280,26 +342,107 @@ fun WalletScreen(
                         items(eligibleTransferPeers.take(10), key = { "tr_${it.id}" }) { peer ->
                             FilterChip(
                                 selected = transferRecipient.equals(peer.username, ignoreCase = true) || transferRecipient == peer.id,
-                                onClick = { transferRecipient = peer.username },
+                                onClick = {
+                                    transferRecipient = peer.username
+                                    onClearTransferPreview()
+                                },
                                 label = { Text("@${peer.username}") }
                             )
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = transferRecipient,
-                    onValueChange = { transferRecipient = it },
-                    label = { Text(if (isAr) "اسم المستخدم أو UID للمستلم" else "Recipient @username or UID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("internal_transfer_recipient_input")
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = transferRecipient,
+                        onValueChange = {
+                            transferRecipient = it
+                            onClearTransferPreview()
+                        },
+                        label = { Text(if (isAr) "اسم المستخدم أو UID للمستلم" else "Recipient @username or UID") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("internal_transfer_recipient_input")
+                    )
+                    OutlinedButton(
+                        onClick = { onLookupTransferRecipient(transferRecipient) },
+                        enabled = transferRecipient.isNotBlank() && !state.transferPreviewLoading,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("lookup_transfer_recipient_btn")
+                    ) {
+                        Text(if (isAr) "تحقق" else "Verify")
+                    }
+                }
+                if (state.transferPreviewLoading) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = if (isAr) "جارٍ التحقق من المستلم ومحفظته..." else "Verifying recipient and wallet...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OneVOneTheme.colors.textSecondary
+                        )
+                    }
+                }
+                state.transferPreviewError?.let { err ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = CrimsonAlert)
+                }
+                state.transferRecipientPreview?.let { preview ->
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        color = OneVOneTheme.colors.surfaceBg,
+                        border = BorderStroke(1.dp, if (preview.hasWallet) EmeraldWin else CrimsonAlert),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("transfer_recipient_preview_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(ElectricBlue.copy(alpha = 0.25f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ClubAvatarImage(
+                                    photoUrl = preview.photoUrl,
+                                    localFilePath = null,
+                                    avatarTag = preview.avatarTag,
+                                    contentDescription = preview.username,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${preview.displayName.ifBlank { preview.username }} (@${preview.username})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = OneVOneTheme.colors.textPrimary
+                                )
+                                Text(
+                                    text = "UID: ${preview.uid.take(12)} • ${preview.accountStatus}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OneVOneTheme.colors.mutedText
+                                )
+                            }
+                            StatusBadge(
+                                text = if (preview.hasWallet) (if (isAr) "محفظة جاهزة" else "WALLET OK") else (if (isAr) "بلا محفظة" else "NO WALLET"),
+                                color = if (preview.hasWallet) EmeraldWin else CrimsonAlert
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = transferAmount,
                         onValueChange = { transferAmount = it.filter(Char::isDigit) },
-                        label = { Text(if (isAr) "المبلغ (TEST)" else "Amount (TEST)") },
+                        label = { Text(if (isAr) "المبلغ (نقاط)" else "Amount (CP)") },
                         singleLine = true,
                         modifier = Modifier.weight(0.45f).testTag("internal_transfer_amount_input")
                     )
@@ -312,18 +455,24 @@ fun WalletScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                val isCloudSession = !state.cloudAuthUid.isNullOrBlank()
+                val walletBlockedByPreview = isCloudSession && state.transferRecipientPreview?.let { !it.hasWallet } == true
                 Button(
                     onClick = {
                         val amt = transferAmount.toIntOrNull() ?: 0
                         if (transferRecipient.isNotBlank() && amt > 0) {
-                            onInternalTestTransfer(transferRecipient, amt, transferNote)
+                            onInternalTestTransfer(transferRecipient, amt, transferNote, draftIdempotencyKey)
                             transferNote = ""
+                            draftIdempotencyKey = UUID.randomUUID().toString().replace("-", "").take(24)
                         }
                     },
-                    enabled = transferRecipient.isNotBlank() && (transferAmount.toIntOrNull() ?: 0) > 0,
+                    enabled = transferRecipient.isNotBlank() &&
+                        (transferAmount.toIntOrNull() ?: 0) > 0 &&
+                        !state.transferPreviewLoading &&
+                        !walletBlockedByPreview,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("submit_internal_transfer_btn")
                 ) {
-                    Text(if (isAr) "تنفيذ تحويل TEST داخلي" else "Send Internal TEST Transfer")
+                    Text(if (isAr) "تنفيذ تحويل نقاط اختباري" else "Send Sandbox CLUB POINTS")
                 }
             }
         }
@@ -343,7 +492,7 @@ fun WalletScreen(
                                     Text(if (lang == AppLanguage.AR) pkg.titleAr else pkg.titleEn, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                                     if (pkg.isLimitedTime) StatusBadge("LIMITED", OneVOneTheme.colors.gold)
                                 }
-                                Text("${SypCurrencyFormatter.formatTestSyp(pkg.points, lang)} + ${SypCurrencyFormatter.formatTestSyp(pkg.bonusPoints, lang)}", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.cyan)
+                                Text("${SypCurrencyFormatter.formatClubPoints(pkg.points, lang)} + ${SypCurrencyFormatter.formatClubPoints(pkg.bonusPoints, lang)}", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.cyan)
                                 Text(if (lang == AppLanguage.AR) pkg.priceLabelAr else pkg.priceLabelEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
                             }
                             NeonGradientButton(
@@ -421,7 +570,7 @@ fun WalletScreen(
                         Text(if (isAr) tx.descriptionAr else tx.descriptionEn, style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
                         Text("${tx.txRef} • ${tx.walletMode} • ${tx.pointCategory.name} • ${tx.status.name}", style = MaterialTheme.typography.labelSmall, color = OneVOneTheme.colors.mutedText)
                     }
-                    Text(SypCurrencyFormatter.formatSignedTestSyp(tx.amount, lang), style = MaterialTheme.typography.titleMedium, color = amtCol, fontWeight = FontWeight.Bold)
+                    Text(SypCurrencyFormatter.formatSignedClubPoints(tx.amount, lang), style = MaterialTheme.typography.titleMedium, color = amtCol, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -435,11 +584,11 @@ fun WalletScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(if (isAr) detail.descriptionAr else detail.descriptionEn)
-                    Text("Mode: ${detail.walletMode} (Non-withdrawable)")
+                    Text("Mode: ${detail.walletMode} (CLUB POINTS Sandbox — Non-withdrawable)")
                     Text("Type: ${detail.type.name}")
                     Text("Category: ${detail.pointCategory.name}")
-                    Text("Before: ${SypCurrencyFormatter.formatTestSyp(detail.balanceBefore, lang)} -> After: ${SypCurrencyFormatter.formatTestSyp(detail.balanceAfter, lang)}")
-                    Text("Fee: ${SypCurrencyFormatter.formatTestSyp(detail.feeAmount, lang)} | Method: ${detail.paymentMethod}")
+                    Text("Before: ${SypCurrencyFormatter.formatClubPoints(detail.balanceBefore, lang)} -> After: ${SypCurrencyFormatter.formatClubPoints(detail.balanceAfter, lang)}")
+                    Text("Fee: ${SypCurrencyFormatter.formatClubPoints(detail.feeAmount, lang)} | Method: ${detail.paymentMethod}")
                     Text("Status: ${detail.status.name}")
                     if (detail.metadata.isNotBlank()) Text("Meta: ${detail.metadata}")
                 }

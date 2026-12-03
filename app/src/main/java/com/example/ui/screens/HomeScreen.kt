@@ -184,7 +184,7 @@ fun HomeScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(s.dailyLoginReward, style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
-                                    Text("+${SypCurrencyFormatter.formatSyp(state.economyConfig.dailyLoginPoints, lang)} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.gold)
+                                    Text("+${SypCurrencyFormatter.formatClubPoints(state.economyConfig.dailyLoginPoints, lang)} • +${state.economyConfig.dailyLoginXp} XP", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.gold)
                                 }
                                 Button(
                                     onClick = onClaimDailyLogin,
@@ -242,6 +242,7 @@ fun HomeScreen(
                                     GameCoverArtwork(
                                         gameId = game.id,
                                         customMediaPath = mediaById[game.coverMediaId]?.filePath,
+                                        remoteMediaUrl = mediaById[game.coverMediaId]?.remoteUrl,
                                         modifier = Modifier.fillMaxWidth().height(115.dp).clip(RoundedCornerShape(12.dp))
                                     )
                                     Spacer(Modifier.height(10.dp))
@@ -249,7 +250,7 @@ fun HomeScreen(
                                     Text(if (lang == AppLanguage.AR) game.subtitleAr else game.subtitleEn, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.blue, maxLines = 1)
                                     Spacer(Modifier.height(8.dp))
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        StatusBadge(SypCurrencyFormatter.formatSyp(game.entryFeeDemo, lang), OneVOneTheme.colors.purple)
+                                        StatusBadge(SypCurrencyFormatter.formatClubPointsCompact(game.entryFeeDemo, lang), OneVOneTheme.colors.purple)
                                         Text(s.playNow, style = MaterialTheme.typography.labelLarge, color = OneVOneTheme.colors.cyan)
                                     }
                                 }
@@ -275,6 +276,7 @@ fun HomeScreen(
                                         GameCoverArtwork(
                                             gameId = game.id,
                                             customMediaPath = mediaById[game.coverMediaId]?.filePath,
+                                            remoteMediaUrl = mediaById[game.coverMediaId]?.remoteUrl,
                                             modifier = Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(10.dp))
                                         )
                                         Spacer(Modifier.height(6.dp))

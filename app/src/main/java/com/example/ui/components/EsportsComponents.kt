@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.data.remote.OnlineMatchSettlementResult
 import com.example.domain.economy.CompetitionEconomy
 import com.example.domain.economy.SypCurrencyFormatter
 import com.example.domain.model.*
@@ -213,19 +214,15 @@ fun TopPlayerHudBar(
                         .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
                     contentAlignment = Alignment.Center
                 ) {
-                    val hasPhoto = LocalMediaAssetImage(
-                        filePath = avatarMediaPath,
+                    ClubAvatarImage(
+                        photoUrl = user?.photoUrl,
+                        localFilePath = avatarMediaPath,
+                        avatarTag = user?.avatarTag ?: "1V1",
                         contentDescription = user?.username ?: "Avatar",
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        fallbackTextStyle = MaterialTheme.typography.titleSmall,
+                        fallbackTextColor = MaterialTheme.colorScheme.onPrimary
                     )
-                    if (!hasPhoto) {
-                        Text(
-                            text = user?.avatarTag ?: "1V1",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
@@ -296,7 +293,7 @@ fun TopPlayerHudBar(
                     ) {
                         Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = AmberGold, modifier = Modifier.size(16.dp))
                         Text(
-                            text = SypCurrencyFormatter.formatSyp(points, language),
+                            text = SypCurrencyFormatter.formatClubPointsCompact(points, language),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -402,10 +399,18 @@ fun EmptyStateBox(
 fun MatchSettlementCard(
     record: MatchRecord,
     onPlayAgain: () -> Unit,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    onlineSettlement: OnlineMatchSettlementResult? = null,
+    onClaimTimeout: (() -> Unit)? = null
 ) {
     val s = LocalStrings.current
+    val lang = if (s.navHome == "الرئيسية") AppLanguage.AR else AppLanguage.EN
+    val isAr = lang == AppLanguage.AR
+    val isPendingConfirm = onlineSettlement is OnlineMatchSettlementResult.AwaitingConfirmation
+    val isDisputed = onlineSettlement is OnlineMatchSettlementResult.Disputed
     val accent = when {
+        isPendingConfirm -> AmberGold
+        isDisputed -> CrimsonAlert
         record.won -> EmeraldWin
         record.draw -> ElectricBlue
         else -> CrimsonAlert
@@ -418,6 +423,8 @@ fun MatchSettlementCard(
         ) {
             Text(
                 text = when {
+                    isPendingConfirm -> if (isAr) "بانتظار تأكيد الخصم" else "Awaiting Opponent Confirmation"
+                    isDisputed -> if (isAr) "تعارض نتائج — قيد المراجعة" else "Result Disputed — Under Review"
                     record.won -> s.victoryTitle
                     record.draw -> s.drawTitle
                     else -> s.defeatTitle
@@ -444,19 +451,51 @@ fun MatchSettlementCard(
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.matchSummary, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
-                val lang = if (s.navHome == "الرئيسية") AppLanguage.AR else AppLanguage.EN
-                if (record.mode == GameMode.PRACTICE || record.entryFeePerPlayer == 0) {
-                    Text(
-                        text = "${s.modePractice} • ${SypCurrencyFormatter.formatSyp(0, lang)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text("${s.totalPoolLabel}: ${SypCurrencyFormatter.formatSyp(record.totalPool, lang)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${s.platformCommissionLabel}: ${SypCurrencyFormatter.formatSyp(record.platformCommission, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
-                    Text("${s.winnerRewardLabel}: ${SypCurrencyFormatter.formatSyp(record.winnerReward, lang)}", style = MaterialTheme.typography.labelLarge, color = EmeraldWin)
+                when (onlineSettlement) {
+                    is OnlineMatchSettlementResult.AwaitingConfirmation -> {
+                        Text(
+                            text = if (isAr)
+                                "تم إرسال نتيجتك إلى الخادم. يُفرج عن المكافأة فقط بعد تطابق إرسال الخصم أو انتهاء نافذة التأكيد (دقيقتين)."
+                            else
+                                "Your result report is logged. Escrow settles once your opponent submits a matching report or the 2-minute confirmation window expires.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AmberGold
+                        )
+                        if (onClaimTimeout != null) {
+                            Spacer(Modifier.height(4.dp))
+                            OutlinedButton(
+                                onClick = onClaimTimeout,
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(if (isAr) "مطالبة بتسوية انتهاء المهلة" else "Claim Timeout Settlement")
+                            }
+                        }
+                    }
+                    is OnlineMatchSettlementResult.Disputed -> {
+                        Text(
+                            text = if (isAr)
+                                "لم تتطابق تقارير النتيجة بين اللاعبين. تم تجميد الضمان المالي وإحالة المواجهة لمراجعة الإدارة: ${onlineSettlement.reason}"
+                            else
+                                "Player score reports conflicted. Escrow is frozen for admin dispute review: ${onlineSettlement.reason}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CrimsonAlert
+                        )
+                    }
+                    else -> {
+                        if (record.mode == GameMode.PRACTICE || record.entryFeePerPlayer == 0) {
+                            Text(
+                                text = "${s.modePractice} • ${SypCurrencyFormatter.formatClubPoints(0, lang)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text("${s.totalPoolLabel}: ${SypCurrencyFormatter.formatClubPoints(record.totalPool, lang)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${s.platformCommissionLabel}: ${SypCurrencyFormatter.formatClubPoints(record.platformCommission, lang)}", style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.mutedText)
+                            Text("${s.winnerRewardLabel}: ${SypCurrencyFormatter.formatClubPoints(record.winnerReward, lang)}", style = MaterialTheme.typography.labelLarge, color = EmeraldWin)
+                        }
+                    }
                 }
-                if (record.eloDelta != 0) {
+                if (record.eloDelta != 0 && !isPendingConfirm && !isDisputed) {
                     val sign = if (record.eloDelta > 0) "+" else ""
                     Text("Elo: $sign${record.eloDelta}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
@@ -594,7 +633,7 @@ fun ClubUnifiedTopHeader(
                         ) {
                             Icon(Icons.Default.Bolt, contentDescription = s.pointsLabel, tint = AmberGold, modifier = Modifier.size(15.dp))
                             Text(
-                                text = SypCurrencyFormatter.formatTestSyp(points, language),
+                                text = SypCurrencyFormatter.formatClubPointsCompact(points, language),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -635,19 +674,15 @@ fun ClubUnifiedTopHeader(
                                 .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
                             contentAlignment = Alignment.Center
                         ) {
-                            val hasPhoto = LocalMediaAssetImage(
-                                filePath = avatarMediaPath,
+                            ClubAvatarImage(
+                                photoUrl = user?.photoUrl,
+                                localFilePath = avatarMediaPath,
+                                avatarTag = user?.avatarTag ?: "1V1",
                                 contentDescription = user?.username ?: "Avatar",
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                fallbackTextStyle = MaterialTheme.typography.labelMedium,
+                                fallbackTextColor = MaterialTheme.colorScheme.onPrimary
                             )
-                            if (!hasPhoto) {
-                                Text(
-                                    text = user?.avatarTag ?: "1V1",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                         }
                     }
                 }
@@ -701,18 +736,19 @@ fun ClubSidebarDrawerContent(
                             .background(Brush.linearGradient(listOf(ElectricPurple, ElectricCyan))),
                         contentAlignment = Alignment.Center
                     ) {
-                        val hasPhoto = LocalMediaAssetImage(
-                            filePath = avatarMediaPath,
+                        ClubAvatarImage(
+                            photoUrl = user?.photoUrl,
+                            localFilePath = avatarMediaPath,
+                            avatarTag = user?.avatarTag ?: "1V1",
                             contentDescription = user?.username ?: "Avatar",
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            fallbackTextStyle = MaterialTheme.typography.titleSmall,
+                            fallbackTextColor = PureWhite
                         )
-                        if (!hasPhoto) {
-                            Text(user?.avatarTag ?: "1V1", style = MaterialTheme.typography.titleSmall, color = PureWhite, fontWeight = FontWeight.Bold)
-                        }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(user?.username ?: "Player", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("${s.levelLabel} ${user?.level ?: 1} • ${SypCurrencyFormatter.formatTestSyp(points, language)}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
+                        Text("${s.levelLabel} ${user?.level ?: 1} • ${SypCurrencyFormatter.formatClubPoints(points, language)}", style = MaterialTheme.typography.bodySmall, color = AmberGold)
                     }
                 }
             }

@@ -75,7 +75,9 @@ interface UserRepository {
         email: String,
         phone: String,
         favoriteGame: GameId,
-        avatarMediaId: String
+        avatarMediaId: String,
+        photoUrl: String? = null,
+        photoStoragePath: String? = null
     ): Result<PlayerAccount>
     suspend fun setPlayerSuspended(adminToken: String, playerId: String, suspended: Boolean): Result<Unit>
     suspend fun setPlayerAccountStatus(adminToken: String, playerId: String, status: AccountStatus): Result<Unit>
@@ -194,7 +196,9 @@ interface CmsRepository {
         titleAr: String,
         titleEn: String,
         placement: MediaPlacement,
-        targetId: String
+        targetId: String,
+        remoteUrl: String = "",
+        storagePath: String = ""
     ): Result<MediaAsset>
     suspend fun registerPrebuiltOrFileMedia(adminToken: String, asset: MediaAsset): Result<MediaAsset>
     suspend fun updateMediaAssignment(adminToken: String, mediaId: String, placement: MediaPlacement, targetId: String): Result<Unit>

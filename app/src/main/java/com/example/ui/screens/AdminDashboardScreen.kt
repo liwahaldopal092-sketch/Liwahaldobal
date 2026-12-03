@@ -65,7 +65,8 @@ fun AdminDashboardScreen(
     onExitAdminRole: () -> Unit,
     onClearBackupPreview: () -> Unit,
     onBack: () -> Unit,
-    onUnauthorizedRedirect: () -> Unit = {}
+    onUnauthorizedRedirect: () -> Unit = {},
+    onLoadAdminUsersPage: (Boolean) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val s = LocalStrings.current
@@ -202,7 +203,7 @@ fun AdminDashboardScreen(
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             when (selectedModule) {
                                 AdminModule.OVERVIEW -> AdminOverviewModule(state, visibleModules) { selectedModule = it }
-                                AdminModule.USERS -> AdminUsersModule(state, actions)
+                                AdminModule.USERS -> AdminUsersModule(state, actions, onLoadAdminUsersPage)
                                 AdminModule.GAMES -> AdminGamesModule(state, actions)
                                 AdminModule.GAME_SETTINGS -> AdminIndividualGameSettingsModule(state, actions)
                                 AdminModule.LUCK -> AdminLuckActivitiesModule(state, actions)

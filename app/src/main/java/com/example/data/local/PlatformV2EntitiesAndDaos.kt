@@ -364,3 +364,19 @@ val ONEVONE_MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+val ONEVONE_MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        try {
+            db.execSQL("ALTER TABLE `players` ADD COLUMN `photoUrl` TEXT NOT NULL DEFAULT ''")
+        } catch (_: Exception) { }
+        try {
+            db.execSQL("ALTER TABLE `players` ADD COLUMN `photoStoragePath` TEXT NOT NULL DEFAULT ''")
+        } catch (_: Exception) { }
+        try {
+            db.execSQL("ALTER TABLE `media_assets` ADD COLUMN `remoteUrl` TEXT NOT NULL DEFAULT ''")
+        } catch (_: Exception) { }
+        try {
+            db.execSQL("ALTER TABLE `media_assets` ADD COLUMN `storagePath` TEXT NOT NULL DEFAULT ''")
+        } catch (_: Exception) { }
+    }
+}

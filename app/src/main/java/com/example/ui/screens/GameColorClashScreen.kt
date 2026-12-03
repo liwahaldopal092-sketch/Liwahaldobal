@@ -41,6 +41,7 @@ fun GameColorClashScreen(
     onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
     remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
+    onClaimOnlineTimeout: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -256,7 +257,14 @@ fun GameColorClashScreen(
                         .padding(18.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    MatchSettlementCard(record = finalRec, onPlayAgain = { sessionKey++ }, onExit = onBack)
+                    val mSessionId = setup.matchSessionId?.takeIf { it.isNotBlank() }
+                    MatchSettlementCard(
+                        record = finalRec,
+                        onPlayAgain = { sessionKey++ },
+                        onExit = onBack,
+                        onlineSettlement = if (mSessionId != null) state.lastOnlineSettlement else null,
+                        onClaimTimeout = mSessionId?.let { id -> { onClaimOnlineTimeout(id) } }
+                    )
                 }
             }
         }

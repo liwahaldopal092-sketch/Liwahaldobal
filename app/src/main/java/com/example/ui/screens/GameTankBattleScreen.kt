@@ -44,6 +44,7 @@ fun GameTankBattleScreen(
     onPublishScore: (score: Int, seq: Long) -> Unit = { _, _ -> },
     remoteOpponentScore: Int? = null,
     onSettleMatch: (playerScore: Int, opponentScore: Int) -> MatchRecord?,
+    onClaimOnlineTimeout: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -270,7 +271,14 @@ fun GameTankBattleScreen(
         if (finalRec != null) {
             Box(modifier = Modifier.fillMaxSize().background(ObsidianGraphite.copy(alpha = 0.85f)).padding(24.dp), contentAlignment = Alignment.Center) {
                 Box(modifier = Modifier.widthIn(max = 520.dp)) {
-                    MatchSettlementCard(record = finalRec, onPlayAgain = { sessionKey++ }, onExit = onBack)
+                    val mSessionId = setup.matchSessionId?.takeIf { it.isNotBlank() }
+                    MatchSettlementCard(
+                        record = finalRec,
+                        onPlayAgain = { sessionKey++ },
+                        onExit = onBack,
+                        onlineSettlement = if (mSessionId != null) state.lastOnlineSettlement else null,
+                        onClaimTimeout = mSessionId?.let { id -> { onClaimOnlineTimeout(id) } }
+                    )
                 }
             }
         } else {

@@ -424,6 +424,86 @@ fun CallScreen(
                     }
                 }
 
+                val signalingDiagState = remember(isFirebaseAvailable, state.cloudAuthUid) {
+                    CallSignalingConfig.signalingState(isFirebaseAvailable, state.cloudAuthUid)
+                }
+                val turnDiagState = remember { CallSignalingConfig.turnState() }
+                GlassCard(
+                    accentColor = when {
+                        signalingDiagState == SignalingTransportState.FIRESTORE_READY && turnDiagState == TurnConfigurationState.CONFIGURED -> EmeraldWin
+                        signalingDiagState == SignalingTransportState.FIREBASE_UNAVAILABLE -> CrimsonAlert
+                        else -> AmberGold
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("call_webrtc_diagnostics_card")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (isAr) "تشخيص شبكة WebRTC والإشارة" else "WebRTC & Network Diagnostics",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isAr) "ناقل الإشارة" else "Signaling Transport",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = when (signalingDiagState) {
+                                    SignalingTransportState.FIRESTORE_READY -> if (isAr) "Firestore جاهز" else "FIRESTORE_READY"
+                                    SignalingTransportState.SIGN_IN_REQUIRED -> if (isAr) "يتطلب تسجيل Google" else "SIGN_IN_REQUIRED"
+                                    SignalingTransportState.FIREBASE_UNAVAILABLE -> if (isAr) "Firebase غير متاح" else "FIREBASE_UNAVAILABLE"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when (signalingDiagState) {
+                                    SignalingTransportState.FIRESTORE_READY -> EmeraldWin
+                                    SignalingTransportState.SIGN_IN_REQUIRED -> AmberGold
+                                    SignalingTransportState.FIREBASE_UNAVAILABLE -> CrimsonAlert
+                                }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isAr) "حالة مرحّل TURN" else "TURN Relay State",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = when (turnDiagState) {
+                                    TurnConfigurationState.CONFIGURED -> if (isAr) "مهيأ" else "CONFIGURED"
+                                    TurnConfigurationState.INCOMPLETE -> if (isAr) "غير مكتمل" else "INCOMPLETE"
+                                    TurnConfigurationState.NOT_CONFIGURED -> if (isAr) "غير مهيأ (P2P STUN)" else "NOT_CONFIGURED"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when (turnDiagState) {
+                                    TurnConfigurationState.CONFIGURED -> EmeraldWin
+                                    TurnConfigurationState.INCOMPLETE -> AmberGold
+                                    TurnConfigurationState.NOT_CONFIGURED -> CrimsonAlert
+                                }
+                            )
+                        }
+                        if (turnDiagState != TurnConfigurationState.CONFIGURED) {
+                            Text(
+                                text = if (isAr) {
+                                    "تحذير NAT: بدون بيانات TURN الكاملة قد تفشل المكالمات عبر شبكات الجوال/NAT الصارمة."
+                                } else {
+                                    "Strict NAT Warning: P2P STUN calls can fail on carrier/symmetric NAT without full TURN credentials."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberGold
+                            )
+                        }
+                    }
+                }
+
                 if (!callError.isNullOrBlank()) {
                     Text(
                         text = callError!!,

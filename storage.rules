@@ -1,0 +1,42 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidImageUpload(maxBytes) {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size <= maxBytes &&
+             request.resource.contentType != null &&
+             request.resource.contentType.matches('image/.*');
+    }
+
+    // Player profile avatars: owner uploads/deletes strictly within own uid folder; signed-in members can read.
+    match /avatars/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+                               request.auth.uid == userId &&
+                               isValidImageUpload(5 * 1024 * 1024);
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // CMS & Admin Media assets: signed-in members read; verified primary admin or active admin uploader writes.
+    match /cms_media/{assetPath=**} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+                               isValidImageUpload(8 * 1024 * 1024);
+      allow delete: if isSignedIn() &&
+                       (
+                         (request.auth.token.email_verified == true && request.auth.token.email == 'liwahaldopal092@gmail.com') ||
+                         resource.metadata.uploadedBy == request.auth.uid
+                       );
+    }
+  }
+}

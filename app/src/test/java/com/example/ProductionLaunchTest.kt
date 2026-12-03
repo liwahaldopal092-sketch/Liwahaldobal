@@ -12,6 +12,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.ONEVONE_MIGRATION_8_9
+import com.example.data.local.ONEVONE_MIGRATION_9_10
 import com.example.data.local.OneVOneDatabase
 import com.example.data.local.SeedData
 import com.example.domain.economy.CompetitionEconomy
@@ -124,6 +125,51 @@ class ProductionLaunchTest {
             assertEquals(0, c.getInt(0))
             assertEquals(0, c.getInt(1))
             assertEquals(0, c.getInt(2))
+        }
+        rawDb.close()
+        app.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun `migration 9 to 10 preserves existing player and wallet rows while adding cloud media columns`() {
+        val app = ApplicationProvider.getApplicationContext<OneVOneApplication>()
+        val dbName = "migration_9_10_test.db"
+        app.deleteDatabase(dbName)
+
+        val config = SupportSQLiteOpenHelper.Configuration.builder(app)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS players (id TEXT NOT NULL PRIMARY KEY, username TEXT NOT NULL DEFAULT '')")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS wallet_state (id TEXT NOT NULL PRIMARY KEY, userId TEXT NOT NULL DEFAULT '', currentPoints INTEGER NOT NULL DEFAULT 0)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS media_assets (id TEXT NOT NULL PRIMARY KEY, titleEn TEXT NOT NULL DEFAULT '')")
+                    db.execSQL("INSERT INTO players (id, username) VALUES ('uid_real_1', 'RealPlayerOne')")
+                    db.execSQL("INSERT INTO wallet_state (id, userId, currentPoints) VALUES ('uid_real_1', 'uid_real_1', 2500)")
+                    db.execSQL("INSERT INTO media_assets (id, titleEn) VALUES ('media_1', 'Hero Banner')")
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+            })
+            .build()
+
+        val rawDb = FrameworkSQLiteOpenHelperFactory().create(config).writableDatabase
+        ONEVONE_MIGRATION_9_10.migrate(rawDb)
+
+        rawDb.query("SELECT username, photoUrl, photoStoragePath FROM players WHERE id = 'uid_real_1'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("RealPlayerOne", c.getString(0))
+            assertEquals("", c.getString(1))
+            assertEquals("", c.getString(2))
+        }
+        rawDb.query("SELECT currentPoints FROM wallet_state WHERE id = 'uid_real_1'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(2500, c.getInt(0))
+        }
+        rawDb.query("SELECT titleEn, remoteUrl, storagePath FROM media_assets WHERE id = 'media_1'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Hero Banner", c.getString(0))
+            assertEquals("", c.getString(1))
+            assertEquals("", c.getString(2))
         }
         rawDb.close()
         app.deleteDatabase(dbName)

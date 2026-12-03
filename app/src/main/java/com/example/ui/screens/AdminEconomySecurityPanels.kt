@@ -34,7 +34,11 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
     var selectedPlayerId by remember(state.allPlayers) { mutableStateOf(state.currentUser?.id ?: state.allPlayers.firstOrNull()?.id.orEmpty()) }
     var selectedCategory by remember { mutableStateOf(PointCategory.PROMO) }
     var adjustDelta by remember { mutableStateOf("500") }
-    var adjustReason by remember { mutableStateOf("Admin TEST Wallet Adjustment") }
+    var adjustReason by remember { mutableStateOf("Admin CLUB POINTS Sandbox Adjustment") }
+    var disputeMatchId by remember { mutableStateOf("") }
+    var disputeOutcome by remember { mutableStateOf("HOST_WIN") }
+    var disputeReason by remember { mutableStateOf("") }
+    val disputeOutcomes = remember { listOf("HOST_WIN", "GUEST_WIN", "DRAW_REFUND", "CANCEL_REFUND") }
 
     val humanPlayers = remember(state.allPlayers) {
         state.allPlayers.filter { !it.isBot && it.id != OFFICIAL_SUPPORT_USER_ID }
@@ -50,13 +54,13 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
         item {
             GlassCard(accentColor = AmberGold) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isAr) "إدارة المحفظة التجريبية (TEST)" else "TEST Wallet Economy Controls", style = MaterialTheme.typography.titleMedium, color = AmberGold)
-                    StatusBadge("TEST MODE", ElectricCyan)
+                    Text(if (isAr) "إدارة اقتصاد نقاط النادي (SANDBOX)" else "CLUB POINTS Economy Controls (SANDBOX)", style = MaterialTheme.typography.titleMedium, color = AmberGold)
+                    StatusBadge("SANDBOX", ElectricCyan)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (isAr) "جميع التعديلات والاعتمادات تخص أرصدة SYP (TEST) فقط وغير قابلة للسحب النقدي."
-                    else "All credits, deductions, and top-up approvals manage cloud SYP (TEST) credits only — never real money.",
+                    if (isAr) "جميع التعديلات والاعتمادات تخص نقاط النادي التجريبية (CLUB POINTS) فقط وغير قابلة للسحب النقدي."
+                    else "All credits, deductions, and top-up approvals manage cloud CLUB POINTS (SANDBOX) only — real-money withdrawals disabled.",
                     style = MaterialTheme.typography.bodySmall,
                     color = OneVOneTheme.colors.textSecondary
                 )
@@ -67,10 +71,10 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Text("Commission, Daily Login & Payment Sandbox", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = commission, onValueChange = { commission = it.filter(Char::isDigit) }, label = { Text("Commission %") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = dailyLoginPts, onValueChange = { dailyLoginPts = it.filter(Char::isDigit) }, label = { Text("Daily Login (SYP TEST)") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = dailyLoginPts, onValueChange = { dailyLoginPts = it.filter(Char::isDigit) }, label = { Text("Daily Login (CLUB POINTS)") }, modifier = Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sham Cash Sandbox Workflow", color = OneVOneTheme.colors.textSecondary)
+                    Text("Verification Queue Workflow", color = OneVOneTheme.colors.textSecondary)
                     Switch(checked = shamEnabled, onCheckedChange = { shamEnabled = it })
                 }
                 NeonGradientButton(
@@ -85,7 +89,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
         }
         item {
             GlassCard(accentColor = AmberGold) {
-                Text(if (isAr) "شحن / خصم رصيد لاعب (SYP TEST)" else "Credit / Deduct Player TEST Wallet", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
+                Text(if (isAr) "شحن / خصم رصيد لاعب (CLUB POINTS)" else "Credit / Deduct Player CLUB POINTS", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(6.dp))
                 if (humanPlayers.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -105,7 +109,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
                     }
                 }
                 OutlinedTextField(value = selectedPlayerId, onValueChange = { selectedPlayerId = it }, label = { Text("Target User ID") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = adjustDelta, onValueChange = { adjustDelta = it }, label = { Text("Amount (SYP TEST)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = adjustDelta, onValueChange = { adjustDelta = it }, label = { Text("Amount (CLUB POINTS)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = adjustReason, onValueChange = { adjustReason = it }, label = { Text("Audit Reason") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -117,7 +121,7 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
                             }
                         },
                         enabled = selectedPlayerId.isNotBlank() && rawAmt > 0,
-                        modifier = Modifier.weight(1f).testTag("admin_credit_wallet_btn")
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("admin_credit_wallet_btn")
                     ) {
                         Text(if (isAr) "+ شحن ($rawAmt)" else "+ Credit ($rawAmt)")
                     }
@@ -128,18 +132,77 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
                             }
                         },
                         enabled = selectedPlayerId.isNotBlank() && rawAmt > 0,
-                        modifier = Modifier.weight(1f).testTag("admin_deduct_wallet_btn")
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("admin_deduct_wallet_btn")
                     ) {
                         Text(if (isAr) "- خصم ($rawAmt)" else "- Deduct ($rawAmt)", color = CrimsonAlert)
                     }
                 }
             }
         }
+        item {
+            GlassCard(accentColor = ElectricCyan) {
+                Text(
+                    text = if (isAr) "حسم نزاعات المباريات (Escrow)" else "Admin Match Dispute Resolution",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OneVOneTheme.colors.textPrimary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (isAr)
+                        "عند تضارب نتائج اللاعبين تُجمّد نقاط الدخول في الحالة DISPUTED حتى يقوم المشرف بالحسم."
+                    else
+                        "When opponent score reports conflict, escrow holds stay locked in DISPUTED until resolved here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OneVOneTheme.colors.textSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = disputeMatchId,
+                    onValueChange = { disputeMatchId = it },
+                    label = { Text(if (isAr) "معرّف المباراة (Match ID)" else "Disputed Match ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("admin_dispute_match_id_input")
+                )
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(disputeOutcomes, key = { "disp_$it" }) { outcome ->
+                        FilterChip(
+                            selected = disputeOutcome == outcome,
+                            onClick = { disputeOutcome = outcome },
+                            label = { Text(outcome, maxLines = 1) },
+                            modifier = Modifier.testTag("admin_dispute_outcome_$outcome")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = disputeReason,
+                    onValueChange = { disputeReason = it },
+                    label = { Text(if (isAr) "سبب القرار الإداري" else "Resolution Reason / Audit Note") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("admin_dispute_reason_input")
+                )
+                Spacer(Modifier.height(8.dp))
+                NeonGradientButton(
+                    text = if (isAr) "تنفيذ قرار حسم النزاع" else "Resolve Match Dispute",
+                    enabled = disputeMatchId.isNotBlank(),
+                    onClick = {
+                        actions.adminResolveMatchDispute(
+                            matchId = disputeMatchId.trim(),
+                            outcome = disputeOutcome,
+                            reason = disputeReason.trim()
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "admin_resolve_dispute_btn"
+                )
+            }
+        }
         if (pendingTestTopUps.isNotEmpty()) {
             item {
                 Text(
-                    if (isAr) "طلبات الشحن التجريبية بانتظار المراجعة (${pendingTestTopUps.size})"
-                    else "Pending TEST Top-Up Requests (${pendingTestTopUps.size})",
+                    if (isAr) "طلبات شحن النقاط بانتظار المراجعة (${pendingTestTopUps.size})"
+                    else "Pending Sandbox Top-Up Requests (${pendingTestTopUps.size})",
                     style = MaterialTheme.typography.titleMedium,
                     color = ElectricCyan
                 )
@@ -149,18 +212,18 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
                 GlassCard(accentColor = ElectricCyan) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("@$playerName", style = MaterialTheme.typography.titleSmall, color = OneVOneTheme.colors.textPrimary)
-                        StatusBadge(SypCurrencyFormatter.formatTestSyp(req.amount, state.language), AmberGold)
+                        StatusBadge(SypCurrencyFormatter.formatClubPoints(req.amount, state.language), AmberGold)
                     }
-                    Text(req.note.ifBlank { "Simulated TEST top-up request" }, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
+                    Text(req.note.ifBlank { "Sandbox CLUB POINTS top-up request" }, style = MaterialTheme.typography.bodySmall, color = OneVOneTheme.colors.textSecondary)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { actions.reviewTestTopUpRequest(req.id, true, "Approved by Finance Admin") },
-                            modifier = Modifier.weight(1f).testTag("approve_test_topup_${req.id}")
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("approve_test_topup_${req.id}")
                         ) { Text(s.approveAction) }
                         OutlinedButton(
                             onClick = { actions.reviewTestTopUpRequest(req.id, false, "Rejected by Finance Admin") },
-                            modifier = Modifier.weight(1f).testTag("reject_test_topup_${req.id}")
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("reject_test_topup_${req.id}")
                         ) { Text(s.rejectAction, color = CrimsonAlert) }
                     }
                 }
@@ -176,10 +239,10 @@ fun AdminWalletEconomyModule(state: ClubUiState, actions: V2ViewModelActions) {
             }
             items(pendingSham, key = { it.id }) { tx ->
                 GlassCard(accentColor = AmberGold) {
-                    Text("${tx.txRef} • ${SypCurrencyFormatter.formatTestSyp(tx.amount, state.language)} • ${tx.evidenceNote}", color = OneVOneTheme.colors.textPrimary)
+                    Text("${tx.txRef} • ${SypCurrencyFormatter.formatClubPoints(tx.amount, state.language)} • ${tx.evidenceNote}", color = OneVOneTheme.colors.textPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { actions.reviewShamCash(tx.id, true) }, modifier = Modifier.weight(1f)) { Text(s.approveAction) }
-                        OutlinedButton(onClick = { actions.reviewShamCash(tx.id, false) }, modifier = Modifier.weight(1f)) { Text(s.rejectAction, color = CrimsonAlert) }
+                        Button(onClick = { actions.reviewShamCash(tx.id, true) }, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)) { Text(s.approveAction) }
+                        OutlinedButton(onClick = { actions.reviewShamCash(tx.id, false) }, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)) { Text(s.rejectAction, color = CrimsonAlert) }
                     }
                 }
             }
@@ -261,8 +324,8 @@ fun AdminReferralsModule(state: ClubUiState, actions: V2ViewModelActions) {
                     Switch(checked = enabled, onCheckedChange = { enabled = it })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = referrerReward, onValueChange = { referrerReward = it.filter(Char::isDigit) }, label = { Text("Referrer SYP") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = inviteeReward, onValueChange = { inviteeReward = it.filter(Char::isDigit) }, label = { Text("Welcome SYP") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = referrerReward, onValueChange = { referrerReward = it.filter(Char::isDigit) }, label = { Text("Referrer PTS") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = inviteeReward, onValueChange = { inviteeReward = it.filter(Char::isDigit) }, label = { Text("Welcome PTS") }, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = maxRefs, onValueChange = { maxRefs = it.filter(Char::isDigit) }, label = { Text("Max/User") }, modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
@@ -303,10 +366,10 @@ fun AdminRewardsModule(state: ClubUiState, actions: V2ViewModelActions) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(if (lang == AppLanguage.AR) m.titleAr else m.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
-                        Text("${m.type.name} • +${SypCurrencyFormatter.formatTestSyp(m.rewardPoints, lang)} • +${m.rewardXp} XP", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
+                        Text("${m.type.name} • +${SypCurrencyFormatter.formatClubPoints(m.rewardPoints, lang)} • +${m.rewardXp} XP", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { actions.upsertMission(m.copy(rewardPoints = m.rewardPoints + 50)) }) { Text("+50 SYP") }
+                        OutlinedButton(onClick = { actions.upsertMission(m.copy(rewardPoints = m.rewardPoints + 50)) }) { Text("+50 PTS") }
                         Switch(checked = m.active, onCheckedChange = { actions.upsertMission(m.copy(active = it)) })
                     }
                 }
@@ -341,7 +404,7 @@ fun AdminTransactionsModule(state: ClubUiState) {
                         Text("${tx.walletMode} • ${tx.type.name} • ${tx.pointCategory.name} • Before ${tx.balanceBefore} -> After ${tx.balanceAfter}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
                     Text(
-                        text = SypCurrencyFormatter.formatSignedTestSyp(tx.amount, state.language),
+                        text = SypCurrencyFormatter.formatSignedClubPoints(tx.amount, state.language),
                         color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert,
                         style = MaterialTheme.typography.titleSmall
                     )

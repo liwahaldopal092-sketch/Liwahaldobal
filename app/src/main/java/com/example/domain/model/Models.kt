@@ -110,6 +110,8 @@ data class PlayerAccount(
     val referralCode: String = "",
     val referredByCode: String = "",
     val avatarMediaId: String = "",
+    val photoUrl: String = "",
+    val photoStoragePath: String = "",
     val passwordHash: String = "",
     val passwordSalt: String = "",
     val recoveryKeyHash: String = "",
@@ -117,6 +119,31 @@ data class PlayerAccount(
     val lastLoginAt: Long = 0L,
     val isPrimarySuperAdmin: Boolean = false,
     val customPermissions: Set<com.example.domain.security.AdminPermission>? = null
+)
+
+enum class RegistrationStage(val titleAr: String, val titleEn: String) {
+    IDLE("جاهز", "Idle"),
+    AUTH_VERIFIED("تم التحقق من الهوية", "Auth Verified"),
+    PUBLIC_PROFILE_WRITTEN("تم حفظ الملف العام", "Public Profile Written"),
+    PRIVATE_PROFILE_WRITTEN("تم حفظ الملف الخاص", "Private Profile Written"),
+    WALLET_CREATED("تم إنشاء المحفظة", "Wallet Created"),
+    ROOM_SYNCED("تمت المزامنة المحلية", "Room Synced"),
+    FAILED("فشل التسجيل", "Registration Failed")
+}
+
+data class RegistrationDiagnostic(
+    val stage: RegistrationStage = RegistrationStage.IDLE,
+    val message: String = ""
+)
+
+data class TransferRecipientPreview(
+    val uid: String,
+    val username: String,
+    val displayName: String,
+    val avatarTag: String = "1V",
+    val photoUrl: String = "",
+    val accountStatus: String = "ACTIVE",
+    val hasWallet: Boolean = false
 )
 
 data class GameCatalogItem(

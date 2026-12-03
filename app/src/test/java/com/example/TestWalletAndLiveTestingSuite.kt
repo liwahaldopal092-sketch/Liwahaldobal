@@ -45,6 +45,13 @@ class TestWalletAndLiveTestingSuite {
         // Preserve canonical non-TEST formatter contract
         assertEquals("7,770 ل.س", SypCurrencyFormatter.formatSyp(7770, AppLanguage.AR))
         assertEquals("SYP 7,770", SypCurrencyFormatter.formatSyp(7770, AppLanguage.EN))
+        // New CLUB POINTS (SANDBOX) formatter contract
+        assertEquals("1,500 نقطة نادي (اختباري)", SypCurrencyFormatter.formatClubPoints(1500, AppLanguage.AR))
+        assertEquals("1,500 CLUB POINTS (SANDBOX)", SypCurrencyFormatter.formatClubPoints(1500, AppLanguage.EN))
+        assertEquals("1,500 نقطة", SypCurrencyFormatter.formatClubPointsCompact(1500, AppLanguage.AR))
+        assertEquals("1,500 CP", SypCurrencyFormatter.formatClubPointsCompact(1500, AppLanguage.EN))
+        assertEquals("+250 نقطة نادي (اختباري)", SypCurrencyFormatter.formatSignedClubPoints(250, AppLanguage.AR))
+        assertEquals("-250 CLUB POINTS (SANDBOX)", SypCurrencyFormatter.formatSignedClubPoints(-250, AppLanguage.EN))
     }
 
     @Test

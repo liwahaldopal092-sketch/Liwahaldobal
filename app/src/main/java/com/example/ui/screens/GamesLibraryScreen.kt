@@ -97,7 +97,7 @@ fun GamesLibraryScreen(
 
         items(filteredGames, key = { it.id.code }) { game ->
             val levelMet = userLevel >= game.minLevelRequired
-            val coverPath = mediaById[game.coverMediaId]?.filePath
+            val coverAsset = mediaById[game.coverMediaId]
             val announcement = if (lang == AppLanguage.AR) game.announcementAr else game.announcementEn
 
             GlassCard(
@@ -114,7 +114,8 @@ fun GamesLibraryScreen(
                 ) {
                     GameCoverArtwork(
                         gameId = game.id,
-                        customMediaPath = coverPath,
+                        customMediaPath = coverAsset?.filePath,
+                        remoteMediaUrl = coverAsset?.remoteUrl,
                         modifier = Modifier
                             .size(width = 112.dp, height = 96.dp)
                             .clip(RoundedCornerShape(14.dp))
@@ -159,7 +160,7 @@ fun GamesLibraryScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "${game.roundsCount} ${if (lang == AppLanguage.AR) "جولات" else "Rounds"} • ${game.roundDurationSec}s • ${if (lang == AppLanguage.AR) "الدخول:" else "Entry:"} ${SypCurrencyFormatter.formatSyp(game.entryFeeDemo, lang)}",
+                    text = "${game.roundsCount} ${if (lang == AppLanguage.AR) "جولات" else "Rounds"} • ${game.roundDurationSec}s • ${if (lang == AppLanguage.AR) "الدخول:" else "Entry:"} ${SypCurrencyFormatter.formatClubPoints(game.entryFeeDemo, lang)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = OneVOneTheme.colors.cyan
                 )

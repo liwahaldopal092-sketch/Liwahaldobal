@@ -238,6 +238,7 @@ fun OneVOneClubRoot(
                             verifiedEmail = activeUser.email.orEmpty(),
                             games = state.games,
                             language = state.language,
+                            registrationDiagnostic = state.registrationDiagnostic,
                             onToggleLanguage = { viewModel.toggleLanguage() },
                             onRegisterPlayer = { uName, dName, phone, favGame, refCode, avatarUri, onRes ->
                                 viewModel.registerProductionPlayer(
@@ -937,7 +938,9 @@ fun OneVOneClubRoot(
                                                 onBlockedWithdrawClick = { viewModel.attemptBlockedWithdraw() },
                                                 onBlockedTransferClick = { viewModel.attemptBlockedTransfer() },
                                                 onRequestTestTopUp = { amt, note -> viewModel.requestSimulatedTestTopUp(amt, note) },
-                                                onInternalTestTransfer = { target, amt, note -> viewModel.executeInternalTestTransfer(target, amt, note) }
+                                                onLookupTransferRecipient = { viewModel.lookupTransferRecipient(it) },
+                                                onClearTransferPreview = { viewModel.clearTransferPreview() },
+                                                onInternalTestTransfer = { target, amt, note, idem -> viewModel.executeInternalTestTransfer(target, amt, note, idem) }
                                             )
                                         }
                                         composable(Routes.REWARDS) {
@@ -1032,7 +1035,8 @@ fun OneVOneClubRoot(
                                                         popUpTo(Routes.ADMIN) { inclusive = true }
                                                         launchSingleTop = true
                                                     }
-                                                }
+                                                },
+                                                onLoadAdminUsersPage = { viewModel.loadAdminUsersPage(it) }
                                             )
                                         }
                                         composable(Routes.BRAIN_DUEL) {
@@ -1056,6 +1060,7 @@ fun OneVOneClubRoot(
                                                 onSettleMatch = { pScore, bScore ->
                                                     viewModel.settleSkillMatch(GameId.BRAIN_DUEL, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
+                                                onClaimOnlineTimeout = { viewModel.claimOnlineMatchTimeout(it) },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
@@ -1086,6 +1091,7 @@ fun OneVOneClubRoot(
                                                 onSettleMatch = { pScore, bScore ->
                                                     viewModel.settleSkillMatch(GameId.TANK_BATTLE, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
+                                                onClaimOnlineTimeout = { viewModel.claimOnlineMatchTimeout(it) },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
@@ -1127,6 +1133,7 @@ fun OneVOneClubRoot(
                                                 onSettleMatch = { pScore, bScore ->
                                                     viewModel.settleSkillMatch(GameId.ARENA_FIGHT, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
+                                                onClaimOnlineTimeout = { viewModel.claimOnlineMatchTimeout(it) },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
@@ -1156,6 +1163,7 @@ fun OneVOneClubRoot(
                                                 onSettleMatch = { pScore, bScore ->
                                                     viewModel.settleSkillMatch(GameId.ROCKET_DUEL, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
+                                                onClaimOnlineTimeout = { viewModel.claimOnlineMatchTimeout(it) },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
@@ -1183,6 +1191,7 @@ fun OneVOneClubRoot(
                                                 onSettleMatch = { pScore, bScore ->
                                                     viewModel.settleSkillMatch(GameId.BILLIARDS, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
+                                                onClaimOnlineTimeout = { viewModel.claimOnlineMatchTimeout(it) },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }
@@ -1212,6 +1221,7 @@ fun OneVOneClubRoot(
                                                 onSettleMatch = { pScore, bScore ->
                                                     viewModel.settleSkillMatch(GameId.COLOR_CLASH, setup.mode, setup.playStyle, oppName, setup.bot != null, setup.opponentRating, pScore, bScore)
                                                 },
+                                                onClaimOnlineTimeout = { viewModel.claimOnlineMatchTimeout(it) },
                                                 onBack = { navController.popBackStack() }
                                             )
                                         }

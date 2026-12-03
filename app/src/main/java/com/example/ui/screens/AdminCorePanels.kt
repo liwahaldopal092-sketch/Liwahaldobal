@@ -92,8 +92,8 @@ fun AdminOverviewModule(
         }
         item {
             GlassCard(accentColor = ElectricCyan) {
-                Text("TEST Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${SypCurrencyFormatter.formatTestSyp(state.wallet.currentPoints, lang)}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Text("Purchased: ${SypCurrencyFormatter.formatTestSyp(state.wallet.purchasedPoints, lang)} • Promo: ${SypCurrencyFormatter.formatTestSyp(state.wallet.promoPoints, lang)} • Competition: ${SypCurrencyFormatter.formatTestSyp(state.wallet.competitionPoints, lang)}", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Text("Sandbox Wallet Circulation (${state.currentUser?.username ?: "Active"}): ${SypCurrencyFormatter.formatClubPoints(state.wallet.currentPoints, lang)}", color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text("Purchased: ${SypCurrencyFormatter.formatClubPoints(state.wallet.purchasedPoints, lang)} • Promo: ${SypCurrencyFormatter.formatClubPoints(state.wallet.promoPoints, lang)} • Competition: ${SypCurrencyFormatter.formatClubPoints(state.wallet.competitionPoints, lang)}", color = OneVOneTheme.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
                 Text("CMS Sections: ${state.cmsSections.count { it.visible }}/${state.cmsSections.size} • Media Assets: ${state.mediaAssets.size} • Chat Threads: ${state.conversations.size}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -105,7 +105,7 @@ fun AdminOverviewModule(
                         Text(if (isAr) tx.descriptionAr else tx.descriptionEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
                         Text("${tx.txRef} • ${tx.walletMode} • ${tx.pointCategory.name} • ${tx.status.name}", color = OneVOneTheme.colors.mutedText, style = MaterialTheme.typography.labelSmall)
                     }
-                    Text(SypCurrencyFormatter.formatSignedTestSyp(tx.amount, lang), color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
+                    Text(SypCurrencyFormatter.formatSignedClubPoints(tx.amount, lang), color = if (tx.amount >= 0) EmeraldWin else CrimsonAlert, style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
@@ -122,29 +122,73 @@ private fun AdminKpi(title: String, value: String, color: Color, modifier: Modif
 }
 
 @Composable
-fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
+fun AdminUsersModule(
+    state: ClubUiState,
+    actions: V2ViewModelActions,
+    onLoadUsersPage: (Boolean) -> Unit = {}
+) {
     val isAr = state.language == AppLanguage.AR
     var search by remember { mutableStateOf("") }
-    val filtered = remember(state.allPlayers, search) {
-        state.allPlayers.filter {
+
+    LaunchedEffect(state.cloudAuthUid) {
+        if (!state.cloudAuthUid.isNullOrBlank() && state.adminPagedUsers.isEmpty() && !state.adminUsersLoading) {
+            onLoadUsersPage(true)
+        }
+    }
+
+    val sourcePlayers = remember(state.adminPagedUsers, state.allPlayers) {
+        state.adminPagedUsers.ifEmpty { state.allPlayers }
+    }
+    val filtered = remember(sourcePlayers, search) {
+        sourcePlayers.filter {
             it.username.contains(search, true) || it.email.contains(search, true) || it.referralCode.contains(search, true)
         }
     }
-    val currentOperator = remember(state.allPlayers, state.activeAdminSession?.userId) {
-        state.allPlayers.firstOrNull { it.id == state.activeAdminSession?.userId }
+    val currentOperator = remember(sourcePlayers, state.allPlayers, state.activeAdminSession?.userId) {
+        sourcePlayers.firstOrNull { it.id == state.activeAdminSession?.userId }
+            ?: state.allPlayers.firstOrNull { it.id == state.activeAdminSession?.userId }
     }
     val canDelegateRoles = state.activeAdminRole == AdminRole.SUPER_ADMIN &&
         currentOperator?.isPrimarySuperAdmin == true
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                label = { Text(if (isAr) "بحث باسم المستخدم / البريد / رمز الإحالة" else "Search Username / Email / Referral") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text(if (isAr) "بحث باسم المستخدم / البريد / رمز الإحالة" else "Search Username / Email / Referral") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("admin_users_search_input")
+                )
+                OutlinedButton(
+                    onClick = { onLoadUsersPage(true) },
+                    enabled = !state.adminUsersLoading,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("admin_users_refresh_btn")
+                ) {
+                    Text(if (isAr) "تحديث" else "Refresh")
+                }
+            }
+        }
+        if (state.adminUsersLoading) {
+            item {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (!state.adminUsersError.isNullOrBlank()) {
+            item {
+                GlassCard(accentColor = CrimsonAlert) {
+                    Text(
+                        text = state.adminUsersError,
+                        color = CrimsonAlert,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
         }
         items(filtered, key = { it.id }) { p ->
             val refCount = state.referralRecords.count { it.referrerUserId == p.id }
@@ -208,6 +252,17 @@ fun AdminUsersModule(state: ClubUiState, actions: V2ViewModelActions) {
                 }
             }
         }
+        if (state.adminUsersHasMore) {
+            item {
+                OutlinedButton(
+                    onClick = { onLoadUsersPage(false) },
+                    enabled = !state.adminUsersLoading,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("admin_users_load_more_btn")
+                ) {
+                    Text(if (isAr) "تحميل المزيد (50)" else "Load More (50)")
+                }
+            }
+        }
     }
 }
 
@@ -223,7 +278,7 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
                 Text("Platform Economy & Performance Report", style = MaterialTheme.typography.titleMedium, color = OneVOneTheme.colors.textPrimary)
                 Spacer(Modifier.height(6.dp))
                 Text("Total Matches Recorded: ${state.matchHistory.size} (Player Wins: $winsCount)", color = OneVOneTheme.colors.textSecondary)
-                Text("Total Luck Attempts: ${state.luckAttempts.size} (Total Luck Payouts: ${SypCurrencyFormatter.formatTestSyp(luckPayoutTotal, state.language)})", color = AmberGold)
+                Text("Total Luck Attempts: ${state.luckAttempts.size} (Total Luck Payouts: ${SypCurrencyFormatter.formatClubPoints(luckPayoutTotal, state.language)})", color = AmberGold)
                 Text("Total Referrals Logged: ${state.referralRecords.size}", color = EmeraldWin)
                 Spacer(Modifier.height(10.dp))
                 NeonGradientButton(
@@ -240,7 +295,7 @@ fun AdminReportsModule(state: ClubUiState, actions: V2ViewModelActions, onClearB
             GlassCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(g.titleEn, color = OneVOneTheme.colors.textPrimary, style = MaterialTheme.typography.titleSmall)
-                    Text("$cnt matches • Entry ${SypCurrencyFormatter.formatTestSyp(g.entryFeeDemo, state.language)}", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
+                    Text("$cnt matches • Entry ${SypCurrencyFormatter.formatClubPoints(g.entryFeeDemo, state.language)}", color = ElectricCyan, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
