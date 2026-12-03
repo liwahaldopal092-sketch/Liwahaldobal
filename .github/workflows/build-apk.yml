@@ -301,32 +301,58 @@ jobs:
 
           echo "Release keystore SHA-256 verified ($ACTUAL_SHA256)."
 
-          python3 -c '
+          python3 - <<'PY'
           import os, subprocess, tempfile
 
-          ks = os.path.join(os.environ["RUNNER_TEMP"], "1v1club-release.jks")
-          sp = os.environ["STORE_PASSWORD"]
-          kp = os.environ["KEY_PASSWORD"]
+          env = os.environ.copy()
+          env["KS_PATH"] = os.path.join(os.environ["RUNNER_TEMP"], "1v1club-release.jks")
+          sp_raw = env.get("STORE_PASSWORD", "")
+          kp_raw = env.get("KEY_PASSWORD", "")
+          if sp_raw != sp_raw.strip():
+              print("::warning::RELEASE_STORE_PASSWORD had leading/trailing whitespace; trimmed to match Gradle.")
+          if kp_raw != kp_raw.strip():
+              print("::warning::RELEASE_KEY_PASSWORD had leading/trailing whitespace; trimmed to match Gradle.")
+          env["STORE_PASSWORD"] = sp_raw.strip()
+          env["KEY_PASSWORD"] = kp_raw.strip()
+
           code = """
           import java.io.*;
           import java.security.*;
           public class VerifyKs {
-              public static void main(String[] args) throws Exception {
-                  BufferedReader br = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
-                  String p = br.readLine();
-                  char[] sp = br.readLine().toCharArray();
-                  char[] kp = br.readLine().toCharArray();
-                  KeyStore ks = KeyStore.getInstance("JKS");
-                  try (FileInputStream fis = new FileInputStream(p)) {
-                      ks.load(fis, sp);
+              public static void main(String[] args) {
+                  String p = System.getenv("KS_PATH");
+                  String spStr = System.getenv("STORE_PASSWORD");
+                  String kpStr = System.getenv("KEY_PASSWORD");
+                  if (p == null || spStr == null || kpStr == null || spStr.isEmpty() || kpStr.isEmpty()) {
+                      System.err.println("Missing keystore path or signing password environment variables.");
+                      System.exit(1);
                   }
-                  if (!ks.containsAlias("upload") || !ks.isKeyEntry("upload")) {
-                      throw new IllegalStateException("Missing PrivateKeyEntry alias upload");
+                  KeyStore ks;
+                  try {
+                      ks = KeyStore.getInstance("JKS");
+                      try (FileInputStream fis = new FileInputStream(p)) {
+                          ks.load(fis, spStr.toCharArray());
+                      }
+                  } catch (Exception e) {
+                      System.err.println("Store password verification failed (" + e.getClass().getSimpleName() + ": " + e.getMessage() + "). Verify RELEASE_STORE_PASSWORD.");
+                      System.exit(1);
+                      return;
                   }
-                  if (ks.getKey("upload", kp) == null) {
-                      throw new IllegalStateException("Key password invalid for alias upload");
+                  try {
+                      if (!ks.containsAlias("upload") || !ks.isKeyEntry("upload")) {
+                          System.err.println("Missing PrivateKeyEntry alias 'upload' in keystore.");
+                          System.exit(1);
+                      }
+                      if (ks.getKey("upload", kpStr.toCharArray()) == null) {
+                          System.err.println("Returned null key for alias 'upload'. Verify RELEASE_KEY_PASSWORD.");
+                          System.exit(1);
+                      }
+                  } catch (Exception e) {
+                      System.err.println("Key password verification failed for alias 'upload' (" + e.getClass().getSimpleName() + ": " + e.getMessage() + "). Verify RELEASE_KEY_PASSWORD.");
+                      System.exit(1);
+                      return;
                   }
-                  System.out.println("Verified JKS keystore, alias upload PrivateKeyEntry, and key password.");
+                  System.out.println("Verified JKS keystore, alias upload PrivateKeyEntry, store password, and key password.");
               }
           }
           """
@@ -334,11 +360,12 @@ jobs:
               jf = os.path.join(td, "VerifyKs.java")
               with open(jf, "w", encoding="utf-8") as f:
                   f.write(code)
-              res = subprocess.run(["java", jf], input=ks + "\n" + sp + "\n" + kp + "\n", text=True, capture_output=True)
+              res = subprocess.run(["java", jf], env=env, text=True, capture_output=True)
               if res.returncode != 0:
-                  raise SystemExit("Keystore validation failed: " + (res.stderr.strip().splitlines()[-1] if res.stderr.strip() else "unknown error"))
+                  msg = (res.stderr.strip() or res.stdout.strip() or "unknown error")
+                  raise SystemExit("::error::Keystore validation failed: " + msg)
               print(res.stdout.strip())
-          '
+          PY
 
           echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
 
@@ -409,20 +436,19 @@ jobs:
           KS_CERT_SHA256=$(python3 - <<'PY'
           import os, subprocess, tempfile
 
-          ks = os.environ["KEYSTORE_PATH"]
-          sp = os.environ["STORE_PASSWORD"]
+          env = os.environ.copy()
+          env["STORE_PASSWORD"] = env.get("STORE_PASSWORD", "").strip()
           code = """
           import java.io.*;
           import java.security.*;
           import java.security.cert.Certificate;
           public class CertSha {
               public static void main(String[] args) throws Exception {
-                  BufferedReader br = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
-                  String p = br.readLine();
-                  char[] sp = br.readLine().toCharArray();
+                  String p = System.getenv("KEYSTORE_PATH");
+                  String sp = System.getenv("STORE_PASSWORD");
                   KeyStore ks = KeyStore.getInstance("JKS");
                   try (FileInputStream fis = new FileInputStream(p)) {
-                      ks.load(fis, sp);
+                      ks.load(fis, sp.toCharArray());
                   }
                   Certificate cert = ks.getCertificate("upload");
                   if (cert == null) {
@@ -441,9 +467,9 @@ jobs:
               jf = os.path.join(td, "CertSha.java")
               with open(jf, "w", encoding="utf-8") as f:
                   f.write(code)
-              res = subprocess.run(["java", jf], input=ks + "\n" + sp + "\n", text=True, capture_output=True)
+              res = subprocess.run(["java", jf], env=env, text=True, capture_output=True)
               if res.returncode != 0:
-                  raise SystemExit("Keystore cert extraction failed: " + (res.stderr.strip().splitlines()[-1] if res.stderr.strip() else "unknown error"))
+                  raise SystemExit("Keystore cert extraction failed: " + (res.stderr.strip().splitlines()[0] if res.stderr.strip() else "unknown error"))
               print(res.stdout.strip().lower())
           PY
           )
